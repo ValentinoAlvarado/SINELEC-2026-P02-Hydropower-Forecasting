@@ -1,0 +1,1 @@
+Cada ejecución crea un manifiesto JSON con identificador único. No sobrescribir corridas previas. Los artefactos de modelos/métricas se almacenarán en subdirectorios del mismo run_id cuando se implemente el entrenamiento.
