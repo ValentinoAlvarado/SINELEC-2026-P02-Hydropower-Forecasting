@@ -1,34 +1,41 @@
 # SINELEC 2026 — P02
 ## Pronóstico probabilístico de generación hidroeléctrica en centrales seleccionadas del SEIN, condicionado por variables hidrológicas y régimen de regulación
 
-Repositorio experimental para evaluar pronósticos *day-ahead* de generación hidroeléctrica con validación temporal y cuantificación de incertidumbre.
+Paquete Python independiente. El repositorio se encuentra en fase de establecimiento de ingeniería y auditoría de datos; todavía no hay resultados predictivos reales.
 
-**Estado:** scaffold inicial. No contiene todavía datasets hidroeléctricos verificados ni resultados empíricos. No interpretar las pruebas sintéticas como evidencia del SEIN.
-
-## Principios
-- Separar datos observados de datos disponibles al emitir el pronóstico.
-- Comparar escenarios A (generación + calendario) y B (A + hidrología admisible) con idénticos folds.
-- No asignar una estación a una central sin trazabilidad espacial/hidrológica.
-- Mantener estados PASS / FAIL / HOLD para evidencias y metadatos.
-- Nunca imputar, escalar o seleccionar variables usando información futura.
-
-## Inicio
+## Entorno
+Objetivo: **Python 3.13.2**. Crear un entorno virtual dentro del repositorio:
 ```bash
+py -3.13 -m venv .venv
+.venv\\Scripts\\activate
+python -m pip install --upgrade pip
 python -m pip install -e ".[dev]"
-python scripts/validate_data.py
-python scripts/run_pipeline.py --config configs/experiment.yaml
-pytest
+python -m pytest -q
 ```
+Registra las versiones efectivas con `python --version` y `python -m pip freeze`. No se afirma compatibilidad de wheels hasta instalar y probar en el entorno objetivo.
 
-Consulte [docs/INITIAL_AUDIT.md](docs/INITIAL_AUDIT.md), [docs/DATA_CONTRACT.md](docs/DATA_CONTRACT.md) y [docs/EXPERIMENT_PROTOCOL.md](docs/EXPERIMENT_PROTOCOL.md).
+PyTorch es opcional y no se instala por defecto. Solo si un modelo concreto lo requiere:
+```bash
+python -m pip install "torch==2.9.0" --index-url https://download.pytorch.org/whl/cu128
+python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
+```
+No instalar torchvision sin dependencia concreta. La inferencia CPU debe seguir siendo posible.
 
-## Estructura
-- `configs/`: configuración versionable de experimentos y centrales.
-- `data/raw/`: datos originales, no versionados.
-- `data/manifests/`: procedencia, hashes y disponibilidad.
-- `src/hydropower_forecasting/`: código de dominio y pipeline.
-- `notebooks/01_experiment.ipynb`: orquestador, sin algoritmos centrales.
-- `outputs/`: métricas, figuras, tablas y modelos generados.
+## Ejecución
+```bash
+python scripts/run_pipeline.py --config configs/experiment.yaml
+```
+El pipeline actual audita datos y genera manifiesto de ejecución. Si faltan datos o la etapa experimental no está habilitada, devuelve HOLD/FAIL y no entrena modelos.
 
-## Alcance
-Pronóstico probabilístico de generación. No realiza despacho, optimización de embalses ni control de centrales.
+## Arquitectura
+- `src/`: lógica reusable.
+- `scripts/`: puntos de entrada.
+- `configs/`: configuración YAML.
+- `notebooks/01_experiment.ipynb`: único notebook, solo orquestación.
+- `tests/`: pruebas.
+- `data/raw/`: fuentes originales inmutables y excluidas de Git.
+- `data/manifests/`: trazabilidad.
+- `outputs/runs/`: manifiestos únicos por ejecución.
+- `outputs/`: artefactos experimentales.
+
+Consulte `docs/INITIAL_AUDIT.md`, `docs/DATA_CONTRACT.md`, `docs/EXPERIMENT_PROTOCOL.md` y `docs/SOFTWARE_STANDARD.md`.
