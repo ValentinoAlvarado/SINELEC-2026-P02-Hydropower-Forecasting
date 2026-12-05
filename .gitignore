@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.pytest_cache/
+.ruff_cache/
+data/raw/*
+!data/raw/README.md
+data/interim/*
+data/processed/*
+outputs/metrics/*
+outputs/figures/*
+outputs/tables/*
+outputs/models/*
+outputs/reports/*
