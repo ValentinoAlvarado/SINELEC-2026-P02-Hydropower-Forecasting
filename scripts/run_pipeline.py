@@ -1,12 +1,21 @@
-from pathlib import Path
+"""Run the P02 data audit from the repository root."""
+from __future__ import annotations
+
 import argparse
-from hydropower_forecasting.pipeline import run_pipeline
+import logging
+from pathlib import Path
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-parser = argparse.ArgumentParser()
+sys.path.insert(0, str(ROOT / "src"))
+
+from hydropower_forecasting.pipeline import run_pipeline  # noqa: E402
+
+parser = argparse.ArgumentParser(description="Audit P02 inputs and create a run manifest.")
 parser.add_argument("--config", default="configs/experiment.yaml")
 args = parser.parse_args()
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 result = run_pipeline(ROOT / args.config)
-print(result)
-if result["status"] == "HOLD":
-    raise SystemExit("HOLD: acquire and validate real data before model training.")
+logging.info("Run result: %s", result)
+if result["status"] != "PASS":
+    raise SystemExit(f"{result['status']}: {result.get('reason', result.get('errors'))}")
