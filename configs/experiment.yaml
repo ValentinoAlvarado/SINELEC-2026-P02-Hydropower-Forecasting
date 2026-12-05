@@ -6,6 +6,11 @@ project:
   forecast_horizon_days: [1]
   target_variable: generation_energy_mwh
   random_seed: 20261205
+execution:
+  device: auto
+  deterministic: true
+  log_level: INFO
+  runs_dir: outputs/runs
 data:
   raw_dir: data/raw
   interim_dir: data/interim
