@@ -1,0 +1,21 @@
+sources:
+  coes_generation:
+    institution: COES
+    status: HOLD
+    url: "https://www.coes.org.pe/Portal/"
+    variables: [generation]
+  coes_hydrology:
+    institution: COES
+    status: HOLD
+    url: "https://sicoes.coes.org.pe/Portal/Operacion/HistoricoHidrologia/Index"
+    variables: [inflow, turbine_flow, discharge, reservoir_level, stored_volume]
+  ana:
+    institution: ANA
+    status: HOLD
+    url: "https://snirh.ana.gob.pe/"
+    variables: [streamflow, river_level]
+  senamhi:
+    institution: SENAMHI
+    status: HOLD
+    url: "https://www.senamhi.gob.pe/"
+    variables: [precipitation, streamflow, river_level, hydrological_forecast]
