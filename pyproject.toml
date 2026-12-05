@@ -1,16 +1,23 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=75", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "sinelec-p02-hydropower-forecasting"
 version = "0.1.0"
 description = "Probabilistic day-ahead hydropower generation forecasting for selected SEIN plants"
-requires-python = ">=3.10"
-dependencies = ["numpy>=1.24", "pandas>=2.0", "PyYAML>=6.0", "scikit-learn>=1.3"]
+requires-python = ">=3.13,<3.14"
+dependencies = [
+  "numpy>=2.1",
+  "pandas>=2.2",
+  "PyYAML>=6.0",
+  "scikit-learn>=1.6",
+]
 
 [project.optional-dependencies]
-dev = ["pytest>=7.4", "ruff>=0.4", "nbformat>=5.9"]
+dev = ["pytest>=8.3", "ruff>=0.9", "nbformat>=5.10", "ipykernel>=6.29"]
+# Install only when a concrete GPU model requires PyTorch.
+torch = ["torch==2.9.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -21,4 +28,4 @@ addopts = "-q"
 
 [tool.ruff]
 line-length = 100
-target-version = "py310"
+target-version = "py313"
