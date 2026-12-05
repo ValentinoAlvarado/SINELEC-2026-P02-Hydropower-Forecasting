@@ -1,0 +1,8 @@
+# No central is promoted to an experimental cohort until primary evidence is attached.
+plants: []
+candidate_notes:
+  - id: mantaro_complex
+    name: "Complejo Hidroeléctrico Mantaro"
+    classification: "seasonal_regulation_cascade_system"
+    evidence_status: HOLD
+    note: "Regulación estacional documentada a escala del complejo; no asignar volúmenes individuales sin ficha primaria."
