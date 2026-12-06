@@ -322,6 +322,7 @@ def walk_forward_autogluon_evaluate(
         records.append(row)
         board = predictor.leaderboard(silent=True).copy()
         board["entity_id"], board["timestamp"] = str(entity_id), test.iloc[0]["observed_at"]
+        board["horizon_days"] = int(horizon_days)
         leaderboard_rows.append(board)
     predictions = pd.DataFrame(records)
     metrics: dict[str, float] = {}
