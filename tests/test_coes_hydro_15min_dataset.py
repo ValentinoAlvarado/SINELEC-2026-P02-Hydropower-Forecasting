@@ -41,8 +41,12 @@ def test_builds_96_quarter_hour_intervals_with_interval_end_timestamps(tmp_path)
     assert len(frame) == 96
     assert frame.iloc[0]["active_power_mw_15min"] == 1.0
     assert frame.iloc[0]["observed_at"] == pd.Timestamp("2025-03-01 00:15:00", tz="America/Lima")
+    assert frame.iloc[0]["interval_start"] == pd.Timestamp("2025-03-01 00:00:00", tz="America/Lima")
+    assert frame.iloc[0]["interval_end"] == pd.Timestamp("2025-03-01 00:15:00", tz="America/Lima")
+    assert frame.iloc[0]["forecast_origin"] == pd.Timestamp("2025-03-01 00:00:00", tz="America/Lima")
     assert frame.iloc[-1]["observed_at"] == pd.Timestamp("2025-03-02 00:00:00", tz="America/Lima")
     assert manifest["interval_minutes"] == 15
+    assert manifest["forecast_origin_semantics"] == "interval_start_before_target_interval"
     assert manifest["training_authorized"] is True
 
 
