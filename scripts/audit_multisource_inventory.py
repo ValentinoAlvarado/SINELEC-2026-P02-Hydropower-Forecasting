@@ -203,7 +203,7 @@ def run_audit(summary_path: Path, raw_dir: Path, output_dir: Path) -> dict[str, 
     for record in records:
         try:
             audited.append(audit_asset(raw_dir, record))
-        except Exception as exc:
+        except (OSError, ValueError, TypeError, KeyError, pd.errors.ParserError, InventoryAuditError) as exc:
             errors.append({
                 "source_id": record.get("source_id"), "filename": record.get("filename"),
                 "error": f"{type(exc).__name__}: {exc}",
@@ -281,7 +281,7 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     try:
         report = run_audit(ROOT / args.summary, ROOT / args.raw_dir, ROOT / args.output_dir)
-    except Exception as exc:
+    except (OSError, ValueError, TypeError, InventoryAuditError) as exc:
         LOG.error("HOLD: %s: %s", type(exc).__name__, exc)
         return 2
     LOG.info(
