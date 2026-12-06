@@ -13,11 +13,28 @@ jobs:
         with:
           python-version: "3.13.2"
           cache: pip
+      - name: Runtime diagnostics
+        run: |
+          python --version
+          python -m pip --version
       - name: Install package and development dependencies
         run: python -m pip install -e ".[dev]"
+      - name: Dependency consistency
+        run: python -m pip check
       - name: Import smoke test
         run: python -c "import hydropower_forecasting; from hydropower_forecasting.runtime import resolve_device; assert resolve_device('cpu') == 'cpu'"
+      - name: Validate notebook format
+        run: python -c "import nbformat; nb=nbformat.read('notebooks/01_experimentation.ipynb', as_version=4); nbformat.validate(nb); print('Notebook format PASS')"
       - name: Run tests
-        run: python -m pytest -q
+        run: |
+          mkdir -p outputs/test-results
+          python -m pytest -vv --tb=long --junitxml=outputs/test-results/junit.xml
       - name: Validate data pipeline state
         run: python scripts/validate_data.py
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p02-quality-results
+          path: outputs/test-results/junit.xml
+          if-no-files-found: ignore
