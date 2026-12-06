@@ -1,0 +1,63 @@
+# Official source catalogue. Acquisition status is distinct from scientific validity.
+sources:
+  osinergmin_hydro_plants:
+    institution: OSINERGMIN
+    kind: ArcGIS FeatureServer layer
+    url: https://gisem.osinergmin.gob.pe/serverch/rest/services/Electricidad/Electricidad/MapServer/3
+    query_url: https://gisem.osinergmin.gob.pe/serverch/rest/services/Electricidad/Electricidad/MapServer/3/query
+    source_vintage: "2014, as stated in layer description"
+    variables:
+      - plant_name
+      - company
+      - system_type
+      - installed_capacity_MW
+      - effective_capacity
+      - turbine_type
+      - head_m
+      - flow_M3_unspecified_time_basis
+      - latitude
+      - longitude
+    license: not_explicitly_specified
+    rights_status: HOLD_FOR_REUSE_REVIEW
+    role: historical inventory and corroboration only
+    training_authorized: false
+  minem_installed_capacity:
+    institution: MINEM
+    dataset_id: minem-capacidad-instalada-de-generaci%C3%B3n-el%C3%A9ctrica
+    metadata_url: https://www.datosabiertos.gob.pe/dataset/minem-capacidad-instalada-de-generaci%C3%B3n-el%C3%A9ctrica
+    license: Open Data Commons Attribution License
+    role: plant and capacity metadata
+    training_authorized: false
+  minem_company_directory:
+    institution: MINEM
+    dataset_id: minem-directorio-de-empresas-del-sector-en-energ%C3%ADas-y-minas
+    metadata_url: https://www.datosabiertos.gob.pe/dataset/minem-directorio-de-empresas-del-sector-en-energ%C3%ADas-y-minas
+    license: Open Data Commons Attribution License
+    role: company-name normalization and corroboration
+    training_authorized: false
+  minem_annual_electricity_2024:
+    institution: MINEM
+    publication_url: https://www.gob.pe/institucion/minem/informes-publicaciones/7324144-anuario-estadistico-de-electricidad-2024
+    resources:
+      - chapter_3_generation_2024_xlsx
+      - annex_6_generation_units_2024_xlsx
+      - annex_7_monthly_energy_production_2024_xlsx
+    role: annual/monthly cross-check; inspect workbook sheet semantics before use
+    acquisition_status: catalogued_download_links_to_resolve
+    training_authorized: false
+  senamhi_hydrometeorology:
+    institution: SENAMHI
+    catalog_url: https://www.datosabiertos.gob.pe/dataset/datos-hidrometeorol%C3%B3gicos-de-libre-acceso
+    download_service: https://www.senamhi.gob.pe/?p=descarga-datos-hidrometeorologicos
+    access_constraint: registration_required_for_historical_daily_meteorological_download
+    variables: [precipitation, temperature_max, temperature_min, station_metadata]
+    license: not_specified_in_catalog
+    acquisition_status: manual_authenticated_export_required
+    training_authorized: false
+  ana_snirh:
+    institution: ANA
+    portal_url: https://snirh.ana.gob.pe/observatoriosnirh/Index.aspx
+    variables_to_discover: [river_level, streamflow, basin_metadata, station_metadata]
+    acquisition_status: portal_export_and_station_variable_audit_required
+    license: verify_per_resource
+    training_authorized: false
