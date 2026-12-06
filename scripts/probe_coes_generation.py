@@ -1,8 +1,8 @@
-"""Probe COES generation meters and resolve measurement-point metadata.
+"""Probe COES generation meters and inspect measurement-point metadata.
 
-This script compares GET/POST responses, reads the COES measurement-point
-catalogue, and joins point identifiers without guessing plant identities.
-It does not infer dates, units, or convert interval power into energy.
+Compares GET/POST generation-meter responses with the COES measurement-point
+catalogue. It preserves raw payloads and reports schemas and join diagnostics.
+It never infers timestamps, units, plant identities, or converts power to energy.
 """
 
 from __future__ import annotations
@@ -28,13 +28,10 @@ INVALID = (None, "", "0001-01-01T00:00:00")
 def request_json(path: str, params: dict[str, str] | None = None,
                  method: str = "GET") -> tuple[bytes, str]:
     query = f"?{urlencode(params)}" if params else ""
-    url = f"{API_ROOT}/{path}{query}"
     request = Request(
-        url,
-        headers={
-            "Accept": "application/json",
-            "User-Agent": "SINELEC-P02-research/1.0",
-        },
+        f"{API_ROOT}/{path}{query}",
+        headers={"Accept": "application/json",
+                 "User-Agent": "SINELEC-P02-research/1.0"},
         method=method,
         data=b"" if method == "POST" else None,
     )
@@ -59,13 +56,21 @@ def parse_records(payload: bytes, label: str) -> list[dict]:
 
 
 def field(row: dict, *names: str):
-    """Return the first matching field, ignoring case."""
     index = {str(key).casefold(): value for key, value in row.items()}
     for name in names:
         value = index.get(name.casefold())
         if value not in INVALID:
             return value
     return None
+
+
+def normalize_code(value) -> str | None:
+    if value in INVALID:
+        return None
+    text = str(value).strip()
+    if text.endswith(".0") and text[:-2].isdigit():
+        text = text[:-2]
+    return text or None
 
 
 def save_raw(stem: str, payload: bytes) -> dict:
@@ -86,87 +91,101 @@ def main() -> int:
     for method in ("GET", "POST"):
         try:
             payload, content_type = request_json(
-                "MedidoresGeneracion",
-                {"fechaInicio": DATE},
-                method,
+                "MedidoresGeneracion", {"fechaInicio": DATE}, method
             )
             records = parse_records(payload, f"{method} MedidoresGeneracion")
-            saved = save_raw(
-                f"coes_medidores_{method.lower()}_{YEAR}", payload
-            )
-            point_codes = [
-                field(row, "Ptomedicodi", "PTOMEDICODI")
-                for row in records
-            ]
-            point_codes = [str(code) for code in point_codes if code is not None]
+            saved = save_raw(f"coes_medidores_{method.lower()}_{YEAR}", payload)
+            codes = {
+                code for row in records
+                if (code := normalize_code(field(row, "Ptomedicodi"))) is not None
+            }
             types = Counter(
-                str(field(row, "Tipoinfocodidesc", "tipoinfocodidesc")).strip()
+                str(value).strip()
                 for row in records
-                if field(row, "Tipoinfocodidesc", "tipoinfocodidesc") is not None
+                if (value := field(row, "Tipoinfocodidesc")) is not None
             )
+            selected_fields = (
+                "Ptomedicodi", "TptoMediCodi", "tipoinfocodidesc",
+                "tptomedinomb", "Medifecha", "DatePeriodo", "FechaFila",
+                "Central", "Equinomb", "Emprnomb", "h1", "h96",
+            )
+            sample = [
+                {name: field(row, name) for name in selected_fields}
+                for row in records[:3]
+            ]
             results[method] = {
                 "record_count": len(records),
                 "content_type": content_type,
                 "fields": sorted({key for row in records for key in row}),
-                "records_with_point_code": len(point_codes),
-                "unique_point_codes": sorted(set(point_codes)),
+                "records_with_point_code": sum(
+                    normalize_code(field(row, "Ptomedicodi")) is not None
+                    for row in records
+                ),
+                "unique_point_codes": sorted(codes),
                 "records_with_date": sum(
                     field(row, "Medifecha", "DatePeriodo", "FechaFila") is not None
                     for row in records
                 ),
-                "records_with_h1": sum(
-                    field(row, "H1", "h1") is not None for row in records
-                ),
-                "records_with_h96": sum(
-                    field(row, "H96", "h96") is not None for row in records
-                ),
+                "records_with_h1": sum(field(row, "H1", "h1") is not None for row in records),
+                "records_with_h96": sum(field(row, "H96", "h96") is not None for row in records),
                 "measurement_types": dict(types),
+                "sample_records": sample,
                 **saved,
             }
             print(f"\n{method}: {len(records)} records")
-            print("Unique measurement point codes:", len(set(point_codes)))
+            print("Unique point codes:", len(codes))
             print("Records with usable date:", results[method]["records_with_date"])
             print("Measurement types:", dict(types))
+            print("First three records:")
+            print(json.dumps(sample, ensure_ascii=False, indent=2))
         except RuntimeError as exc:
             errors[method] = str(exc)
             print(f"\n{method} ERROR:", exc)
 
-    catalogue_info = {}
+    catalogue_info: dict = {}
     catalogue_by_code: dict[str, dict] = {}
     try:
         payload, content_type = request_json("Mediciones")
         catalogue = parse_records(payload, "GET Mediciones catalogue")
+        saved = save_raw("coes_measurement_points_catalogue", payload)
+        catalogue_fields = sorted({key for row in catalogue for key in row})
+        for row in catalogue:
+            code = normalize_code(field(row, "Ptomedicodi"))
+            if code is not None:
+                catalogue_by_code[code] = row
+
+        get_codes = set(results.get("GET", {}).get("unique_point_codes", []))
+        catalogue_codes = set(catalogue_by_code)
+        matched = sorted(get_codes & catalogue_codes)
+        only_generation = sorted(get_codes - catalogue_codes)
+        only_catalogue = sorted(catalogue_codes - get_codes)
+        matched_points = []
+        for code in matched:
+            row = catalogue_by_code[code]
+            matched_points.append({
+                "ptomedicodi": code,
+                "record": row,
+            })
+
         catalogue_info = {
             "record_count": len(catalogue),
             "content_type": content_type,
-            **save_raw("coes_measurement_points_catalogue", payload),
-        }
-        for row in catalogue:
-            code = field(row, "Ptomedicodi", "PTOMEDICODI")
-            if code is not None:
-                catalogue_by_code[str(code)] = row
-
-        get_codes = set(results.get("GET", {}).get("unique_point_codes", []))
-        matched = sorted(get_codes.intersection(catalogue_by_code))
-        resolved = []
-        for code in matched:
-            row = catalogue_by_code[code]
-            resolved.append({
-                "ptomedicodi": code,
-                "ptomedielenomb": field(row, "Ptomedielenomb"),
-                "ptomedidesc": field(row, "Ptomedidesc"),
-                "equicodi": field(row, "Equicodi"),
-                "lastdate": field(row, "Lastdate"),
-            })
-        catalogue_info.update({
-            "unique_point_codes": len(catalogue_by_code),
+            "fields": catalogue_fields,
+            "unique_point_codes": len(catalogue_codes),
             "matched_get_point_codes": len(matched),
-            "matched_points": resolved,
-        })
+            "matched_points": matched_points,
+            "generation_codes_without_catalogue_match_sample": only_generation[:30],
+            "catalogue_codes_without_generation_match_sample": only_catalogue[:30],
+            "sample_records": catalogue[:5],
+            **saved,
+        }
         print("\nCATALOGUE records:", len(catalogue))
-        print("Matched GET point codes:", len(matched))
-        for point in resolved[:20]:
-            print(json.dumps(point, ensure_ascii=False))
+        print("Catalogue fields:", ", ".join(catalogue_fields))
+        print("Catalogue first five records:")
+        print(json.dumps(catalogue[:5], ensure_ascii=False, indent=2))
+        print("GET/catalogue code overlap:", len(matched))
+        print("GET-only code sample:", only_generation[:30])
+        print("Catalogue-only code sample:", only_catalogue[:30])
     except RuntimeError as exc:
         errors["catalogue"] = str(exc)
         print("\nCATALOGUE ERROR:", exc)
@@ -185,9 +204,9 @@ def main() -> int:
         "interpretation": {
             "get_point_codes_available": get_result.get("records_with_point_code", 0) > 0,
             "catalogue_join_available": catalogue_info.get("matched_get_point_codes", 0) > 0,
-            "post_central_and_date_available": (
+            "post_has_any_plant_and_date": (
                 post_result.get("records_with_date", 0) > 0
-                and any("Central" in name for name in post_result.get("fields", []))
+                and any("central" == name.casefold() for name in post_result.get("fields", []))
             ),
         },
         "status": "HOLD",
@@ -195,18 +214,15 @@ def main() -> int:
         "temporal_granularity_status": "UNVERIFIED",
         "license_status": "REVIEW_REQUIRED",
         "limitations": [
-            "The GET DTO documents 96 quarter-hour intervals but does not expose an observation date in its documented schema.",
-            "A measurement-point catalogue join identifies points, not necessarily generating plants.",
-            "The POST response must be checked for non-null date and plant fields in actual records.",
+            "The response contains 96 interval values but the observation date is not yet established.",
+            "A measurement-point code is not itself a generating-plant identity.",
+            "Catalogue joins must be supported by matching identifiers and verified semantics.",
             "No interval values are converted to MWh and no daily series is constructed.",
             "Training remains blocked until plant identity, timestamps, units, coverage, and licensing are evidenced.",
         ],
     }
     audit_path = OUTPUT_DIR / f"coes_medidores_{YEAR}_catalogue_audit.json"
-    audit_path.write_text(
-        json.dumps(report, indent=2, ensure_ascii=False),
-        encoding="utf-8",
-    )
+    audit_path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     print("\n========== FINAL AUDIT ==========")
     print(json.dumps(report, indent=2, ensure_ascii=False))
     print("Audit file:", audit_path)
