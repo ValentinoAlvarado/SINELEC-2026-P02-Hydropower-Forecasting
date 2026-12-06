@@ -65,9 +65,21 @@ def _slot_timestamp(medifecha: pd.Timestamp, slot_index: int) -> pd.Timestamp:
     return local_date + pd.Timedelta(minutes=15 * (slot_index + 1))
 
 
-def build_target(raw_paths: list[Path], crosswalk_path: Path, unit_status: str) -> tuple[pd.DataFrame, dict]:
+def build_target(
+    raw_paths: list[Path],
+    crosswalk_path: Path,
+    unit_status: str,
+    availability_field: str | None = None,
+    availability_semantics_status: str = "UNVERIFIED",
+) -> tuple[pd.DataFrame, dict]:
     if unit_status != "VERIFIED":
         raise ValueError("MW unit is not verified. Refusing to label source-native values as MW.")
+    if not availability_field or availability_semantics_status != "VERIFIED":
+        raise ValueError(
+            "Target publication time is not scientifically verified. Configure an official "
+            "availability source field only after documenting its semantics; do not infer it "
+            "from Medifecha, interval_end or local retrieval time."
+        )
     crosswalk = load_approved_crosswalk(crosswalk_path, require_verified_unit=True)
     records: list[dict[str, Any]] = []
     source_audit = []
@@ -96,6 +108,17 @@ def build_target(raw_paths: list[Path], crosswalk_path: Path, unit_status: str) 
                 timestamp = timestamp.tz_localize("America/Lima")
             else:
                 timestamp = timestamp.tz_convert("America/Lima")
+            raw_available = _get(row, availability_field)
+            if raw_available is None or str(raw_available).strip()[:10] in SENTINEL_DATES:
+                raise ValueError(
+                    f"{path} row {row_index}: missing/sentinel {availability_field}; "
+                    "cannot set target_available_at."
+                )
+            target_available_at = pd.Timestamp(raw_available)
+            if target_available_at.tzinfo is None:
+                target_available_at = target_available_at.tz_localize("America/Lima")
+            else:
+                target_available_at = target_available_at.tz_convert("America/Lima")
             for index, slot in enumerate(SLOTS):
                 raw_value = _get(row, slot)
                 if raw_value is None or str(raw_value).strip() == "":
@@ -109,14 +132,20 @@ def build_target(raw_paths: list[Path], crosswalk_path: Path, unit_status: str) 
                         value = math.nan
                 interval_end = _slot_timestamp(timestamp, index)
                 interval_start = interval_end - pd.Timedelta(minutes=15)
+                if target_available_at < interval_end:
+                    raise ValueError(
+                        f"{path} row {row_index}: {availability_field} precedes interval end; "
+                        "it cannot prove target publication availability."
+                    )
                 records.append({
                     "entity_id": mapping["entity_id"],
                     "plant_name": mapping["plant_name"],
                     "ptomedicodi": point,
                     "interval_start": interval_start,
                     "interval_end": interval_end,
-                    "forecast_origin": interval_start,
+                    "forecast_origin": interval_start - pd.Timedelta(1, unit="ns"),
                     "observed_at": interval_end,
+                    "target_available_at": target_available_at,
                     "active_power_mw_15min": value,
                     "measurement_type": label,
                     "source_file": path.name,
@@ -134,11 +163,17 @@ def build_target(raw_paths: list[Path], crosswalk_path: Path, unit_status: str) 
         "unit_status": "VERIFIED_BY_CONFIG_AND_APPROVED_CROSSWALK",
         "interval_minutes": 15,
         "timestamp_semantics": "interval_end",
-        "forecast_origin_semantics": "interval_start_before_target_interval",
+        "forecast_origin_semantics": "interval_start_minus_1ns",
+        "target_availability": {
+            "source_field": availability_field,
+            "semantics_status": availability_semantics_status,
+            "rule": "source-published value must be at or after the target interval end",
+        },
         "temporal_columns": {
             "interval_start": "inclusive start of 15-minute target interval",
             "interval_end": "exclusive end of 15-minute target interval",
-            "forecast_origin": "information cutoff; covariates must be available_at <= this timestamp",
+            "forecast_origin": "strict information cutoff immediately before interval_start; covariates must be available_at <= this timestamp",
+            "target_available_at": "source publication timestamp for the target label; never inferred from interval timestamps",
             "observed_at": "backward-compatible alias of interval_end",
         },
         "row_count": len(frame),
@@ -164,9 +199,14 @@ def main() -> int:
     config = yaml.safe_load((ROOT / args.config).read_text(encoding="utf-8"))
     paths = [p for pattern in config["data"]["coes_meter_glob"].split(";")
              for p in ROOT.glob(pattern)]
+    availability = config.get("target", {}).get("availability", {})
     try:
         frame, manifest = build_target(
-            paths, ROOT / config["data"]["point_crosswalk"], args.unit_status
+            paths,
+            ROOT / config["data"]["point_crosswalk"],
+            args.unit_status,
+            availability_field=availability.get("source_field"),
+            availability_semantics_status=availability.get("semantics_status", "UNVERIFIED"),
         )
     except (FileNotFoundError, ValueError, json.JSONDecodeError) as exc:
         print(json.dumps({"status": "BLOCKED", "reason": str(exc)}, indent=2))
