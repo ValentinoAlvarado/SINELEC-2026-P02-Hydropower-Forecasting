@@ -1,7 +1,7 @@
 """Probe and preserve annual COES generation-meter API responses.
 
-This is acquisition/profiling, not a training-data converter. COES documents
-96 quarter-hour slots, but units and plant identity are not established here.
+The COES response uses case-sensitive JSON keys (e.g. Ptomedicodi, h1-h96).
+Profiling is case-insensitive but raw responses are never transformed here.
 """
 from __future__ import annotations
 import argparse, hashlib, json, time
@@ -12,45 +12,63 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 API_ROOT = "https://appserver.coes.org.pe/waMediciones/api/MedidoresGeneracion"
-INTERVAL_FIELDS = tuple(f"H{i}" for i in range(1, 97))
-POINT_FIELD = "PTOMEDICODI"
+INTERVAL_FIELDS = tuple(f"h{i}" for i in range(1, 97))
+POINT_FIELD = "ptomedicodi"
+DESCRIPTION_FIELD = "tipoinfocodidesc"
+POINT_NAME_FIELD = "tptomedinomb"
+
+def _casefold_row(row: dict) -> dict[str, object]:
+    """Return a lowercase-key view while preserving the original raw payload."""
+    return {str(key).casefold(): value for key, value in row.items()}
 
 def parse_rows(payload: bytes) -> list[dict]:
     value = json.loads(payload.decode("utf-8-sig"))
     if isinstance(value, dict):
-        for key in ("data", "Data", "value", "Value", "d"):
-            if key in value:
-                value = value[key]
+        lowered = {str(k).casefold(): k for k in value}
+        for key in ("data", "value", "d"):
+            if key in lowered:
+                value = value[lowered[key]]
                 break
     if not isinstance(value, list):
         raise ValueError(f"Expected JSON array, received {type(value).__name__}")
     return [row for row in value if isinstance(row, dict) and "$ref" not in row]
 
 def profile_rows(rows: list[dict]) -> dict:
-    field_counts, field_types, points, intervals, descriptions = {}, {}, set(), {}, {}
+    field_counts, field_types = {}, {}
+    points, point_names, descriptions = set(), {}, {}
+    intervals, present_fields = {}, set()
     for row in rows:
+        normalized = _casefold_row(row)
         for name, value in row.items():
             field_counts[name] = field_counts.get(name, 0) + 1
             field_types.setdefault(name, set()).add("null" if value is None else type(value).__name__)
-        point = row.get(POINT_FIELD)
+            present_fields.add(str(name).casefold())
+        point = normalized.get(POINT_FIELD)
         if point is not None and str(point).strip():
             points.add(str(point).strip())
-        description = row.get("Tipoinfocodidesc")
+        point_name = normalized.get(POINT_NAME_FIELD)
+        if point is not None and point_name is not None:
+            point_names[str(point).strip()] = str(point_name).strip()
+        description = normalized.get(DESCRIPTION_FIELD)
         if description is not None:
             key = str(description).strip()
             descriptions[key] = descriptions.get(key, 0) + 1
         for name in INTERVAL_FIELDS:
-            if row.get(name) is not None:
+            if normalized.get(name) is not None:
                 intervals[name] = intervals.get(name, 0) + 1
     return {
         "record_count": len(rows),
         "field_names": sorted(field_counts),
         "field_record_counts": field_counts,
         "field_value_types": {k: sorted(v) for k, v in sorted(field_types.items())},
+        "point_code_field_detected": POINT_FIELD in present_fields,
+        "point_name_field_detected": POINT_NAME_FIELD in present_fields,
+        "measurement_description_field_detected": DESCRIPTION_FIELD in present_fields,
         "distinct_ptomedicodi_values": len(points),
+        "point_code_name_pairs": len(point_names),
         "measurement_descriptions": descriptions,
-        "interval_fields_present": [f for f in INTERVAL_FIELDS if field_counts.get(f)],
-        "interval_non_null_record_counts": intervals,
+        "interval_fields_present": [f.upper() for f in INTERVAL_FIELDS if f in present_fields],
+        "interval_non_null_record_counts": {k.upper(): v for k, v in intervals.items()},
     }
 
 def fetch_year(year: int, output_dir: Path, retries: int = 3) -> dict:
@@ -79,8 +97,9 @@ def fetch_year(year: int, output_dir: Path, retries: int = 3) -> dict:
                 "status": "HOLD_FOR_SOURCE_AND_SCHEMA_REVIEW", "training_ready": False,
                 "limitations": [
                     "Raw response bytes are preserved without transformation.",
+                    "JSON field matching is case-insensitive; original field names remain recorded.",
                     "The published response schema does not establish the engineering unit.",
-                    "The point code is not a verified hydropower-plant identity.",
+                    "A point-code/name pair is not independently verified as a hydropower plant.",
                     "No daily MWh aggregation, canonical observations or model training is performed.",
                     "Source licence/terms require review before redistribution."
                 ]
