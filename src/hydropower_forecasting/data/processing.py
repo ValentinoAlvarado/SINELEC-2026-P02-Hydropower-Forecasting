@@ -58,6 +58,13 @@ def build_causal_generation_features(frame: pd.DataFrame, target: str,
         raise ProcessingError(f"Causal features require columns: {sorted(required)}")
     if forecast_horizon_days < 1 or any(x < 1 for x in lags + windows):
         raise ProcessingError("Horizon, lags and windows must be positive integers.")
+    for column in ("observed_at", "available_at"):
+        try:
+            aware = all(pd.Timestamp(value).tzinfo is not None for value in frame[column].dropna())
+        except (TypeError, ValueError):
+            aware = False
+        if not aware:
+            raise ProcessingError(f"{column} must contain timezone-aware timestamps.")
     data = frame.copy()
     data["observed_at"] = pd.to_datetime(data["observed_at"], utc=True)
     data["available_at"] = pd.to_datetime(data["available_at"], utc=True)
