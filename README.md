@@ -73,3 +73,18 @@ AutoGluon se entrena por origen dentro del expanding-window walk-forward existen
 - `outputs/`: artefactos experimentales.
 
 Consulte `docs/INITIAL_AUDIT.md`, `docs/DATA_CONTRACT.md`, `docs/EXPERIMENT_PROTOCOL.md` y `docs/SOFTWARE_STANDARD.md`.
+
+## COES historical dispatch extraction and profiling
+
+The annual COES extraction is kept separate from the model-training pipeline. It preserves the original API responses in `data/raw/coes/dispatch_year/`, queries inclusive windows of no more than seven days, and writes a SHA-256 digest for every raw chunk.
+
+Run from the repository root after installing the project environment:
+
+```powershell
+python scripts/download_coes_dispatch_year.py 2025 6
+python scripts/profile_coes_dispatch_year.py
+```
+
+The profiler verifies every chunk against the annual audit manifest before producing catalogue, candidate, coverage, interval-statistics, data-quality and source-manifest outputs under `data/interim/coes_dispatch_year/`. The raw and generated data directories are intentionally excluded from Git; commit code and metadata, not bulk source observations.
+
+The candidate list is only a name-prefix screen (`C.H.` / `P.C.H.`) and is explicitly marked `UNVERIFIED`. The quality report remains `HOLD`: dispatch is not automatically plant-metered generation, interval timing is not established, and MW is not MWh. Do not train AutoGluon from these files until primary source documentation validates plant identity, interval semantics, units, licensing and target construction.
