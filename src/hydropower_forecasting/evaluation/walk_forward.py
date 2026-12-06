@@ -30,6 +30,8 @@ def walk_forward_evaluate(frame: pd.DataFrame, target: str, feature_columns: lis
     data = data.sort_values("observed_at").reset_index(drop=True)
     if data["observed_at"].duplicated().any():
         raise EvaluationError("Duplicate timestamps are invalid for one entity.")
+    if not data["observed_at"].diff().dropna().eq(pd.Timedelta(days=1)).all():
+        raise EvaluationError("Input must be a complete daily series; resolve gaps before evaluation.")
     data = data.dropna(subset=[target, *feature_columns]).reset_index(drop=True)
     if len(data) <= min_train_days:
         raise EvaluationError("Insufficient complete observations for walk-forward evaluation.")
