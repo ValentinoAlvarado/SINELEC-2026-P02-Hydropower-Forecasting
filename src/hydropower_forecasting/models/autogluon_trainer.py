@@ -456,10 +456,35 @@ def run_autogluon_experiment(config_path: str | Path) -> dict[str, Any]:
     baseline_manifest_path = Path(baseline_result["manifest_path"])
     baseline_manifest = json.loads(baseline_manifest_path.read_text(encoding="utf-8"))
     source_manifests = baseline_manifest.get("source_manifests", [])
-    if not source_manifests:
+    input_files = baseline_manifest.get("input_files", [])
+    source_ids = set(baseline_manifest.get("source_ids", []))
+    if not source_manifests or not source_ids:
         return finish("BLOCKED", "source_provenance_manifest_missing")
-    if not baseline_manifest.get("input_files"):
+    if not input_files:
         return finish("BLOCKED", "input_file_hash_manifest_missing")
+    input_by_name = {Path(item["path"]).name: item for item in input_files}
+    manifest_source_ids = set()
+    required_provenance = (
+        "source_id", "institution", "source_url", "retrieved_at_utc",
+        "source_version", "license", "units", "filename", "bytes", "sha256",
+    )
+    for source_manifest in source_manifests:
+        missing = [key for key in required_provenance if not source_manifest.get(key)]
+        if missing:
+            return finish("BLOCKED", f"incomplete_source_provenance:{source_manifest.get('source_id')}:{missing}")
+        if (str(source_manifest["license"]).strip().lower()
+                in {"unknown", "not found", "not_found", "unspecified", "none", "hold"}):
+            return finish("BLOCKED", f"unresolved_source_license:{source_manifest['source_id']}")
+        if not isinstance(source_manifest["units"], dict) or not source_manifest["units"]:
+            return finish("BLOCKED", f"source_units_missing:{source_manifest['source_id']}")
+        if not str(source_manifest["source_url"]).startswith("https://"):
+            return finish("BLOCKED", f"source_url_not_https:{source_manifest['source_id']}")
+        file_record = input_by_name.get(str(source_manifest["filename"]))
+        if not file_record or file_record["sha256"] != source_manifest["sha256"]:
+            return finish("BLOCKED", f"source_file_hash_mismatch:{source_manifest['source_id']}")
+        manifest_source_ids.add(str(source_manifest["source_id"]))
+    if not source_ids.issubset(manifest_source_ids):
+        return finish("BLOCKED", "observation_source_ids_not_fully_provenanced")
     features_path = Path(baseline_result["output_dir"]) / "causal_features.csv"
     if not features_path.is_file() or not baseline_manifest.get("processed_features"):
         return finish("BLOCKED", "shared_causal_feature_artifact_missing")
