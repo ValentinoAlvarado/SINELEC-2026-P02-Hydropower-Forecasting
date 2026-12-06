@@ -355,11 +355,26 @@ def _interval_metrics(
     return metrics
 
 
-def run_experiment(config_path: str | Path) -> dict[str, Any]:
+def run_experiment(
+    config_path: str | Path,
+    prediction_length_steps: int | None = None,
+) -> dict[str, Any]:
     """Fit one Chronos-2 target profile with a common-origin chronological holdout."""
     started = time.monotonic()
     config_path = Path(config_path).resolve()
     config = load_config(config_path)
+    if prediction_length_steps is not None:
+        allowed_horizons = (
+            config.get("project", {}).get("sensitivity_horizons_steps")
+            or config.get("project", {}).get("forecast_horizon_steps")
+            or [config.get("model", {}).get("prediction_length_steps")]
+        )
+        if prediction_length_steps not in allowed_horizons:
+            raise TimeSeriesExperimentError(
+                f"prediction_length_steps={prediction_length_steps} is not in the "
+                f"preconfigured horizon set {allowed_horizons!r}."
+            )
+        config.setdefault("model", {})["prediction_length_steps"] = prediction_length_steps
     gates = config.get("scientific_gates", {})
     failed_gates = [name for name in REQUIRED_GATES if gates.get(name) is not True]
     if failed_gates:
@@ -423,6 +438,14 @@ def run_experiment(config_path: str | Path) -> dict[str, Any]:
     train = data.loc[data[timestamp_column] <= last_train_timestamp].copy()
     # Historical target labels are admitted only after actual publication.
     train = train.loc[train[target_available_column] <= common_origin].copy()
+    missing_training_entities = (
+        set(test[ID_COLUMN].astype(str)) - set(train[ID_COLUMN].astype(str))
+    )
+    if missing_training_entities:
+        raise TimeSeriesExperimentError(
+            "No causally available training history for test entities: "
+            f"{sorted(missing_training_entities)}."
+        )
     minimum_history = int(config.get("validation", {}).get(
         "minimum_training_steps", max(2 * horizon, 2)
     ))
@@ -532,12 +555,18 @@ def run_experiment(config_path: str | Path) -> dict[str, Any]:
         columns={ID_COLUMN: AG_ID_COLUMN, timestamp_column: AG_TIME_COLUMN}
     ).copy()
     expected_test[AG_TIME_COLUMN] = _to_ag_timestamp(expected_test[AG_TIME_COLUMN])
-    expected_keys = set(
-        map(tuple, expected_test.astype({AG_ID_COLUMN: str})[[AG_ID_COLUMN, AG_TIME_COLUMN]].to_numpy())
-    )
-    actual_keys = set(
-        map(tuple, future_frame.astype({AG_ID_COLUMN: str})[[AG_ID_COLUMN, AG_TIME_COLUMN]].to_numpy())
-    )
+    expected_keys = {
+        (str(item_id), pd.Timestamp(timestamp))
+        for item_id, timestamp in expected_test[
+            [AG_ID_COLUMN, AG_TIME_COLUMN]
+        ].itertuples(index=False, name=None)
+    }
+    actual_keys = {
+        (str(item_id), pd.Timestamp(timestamp))
+        for item_id, timestamp in future_frame[
+            [AG_ID_COLUMN, AG_TIME_COLUMN]
+        ].itertuples(index=False, name=None)
+    }
     if expected_keys != actual_keys:
         raise TimeSeriesExperimentError(
             "AutoGluon future timestamps do not exactly match the reserved test horizon."
