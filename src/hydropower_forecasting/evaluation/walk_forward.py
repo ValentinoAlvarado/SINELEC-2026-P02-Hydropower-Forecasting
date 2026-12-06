@@ -48,6 +48,8 @@ def walk_forward_evaluate(frame: pd.DataFrame, target: str, feature_columns: lis
         for name in model_names:
             if name == "persistence":
                 pred = persistence_forecast(y_train)
+            elif name == "seasonal_naive":
+                pred = seasonal_naive_forecast(y_train, season_length=7)
             else:
                 estimator = build_point_model(name, seed)
                 estimator.fit(x_train, y_train)
