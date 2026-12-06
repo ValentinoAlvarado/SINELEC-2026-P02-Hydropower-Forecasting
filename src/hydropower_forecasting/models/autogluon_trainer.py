@@ -371,6 +371,17 @@ def walk_forward_autogluon_evaluate(
             "leaderboard_rows": len(leaderboard_rows)}
 
 
+def _dependency_versions() -> dict[str, str]:
+    """Capture versions relevant to reproducibility without importing optional stacks."""
+    versions: dict[str, str] = {}
+    for package in ("numpy", "pandas", "scikit-learn", "PyYAML", "autogluon.tabular"):
+        try:
+            versions[package] = importlib.metadata.version(package)
+        except importlib.metadata.PackageNotFoundError:
+            continue
+    return versions
+
+
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
@@ -417,7 +428,8 @@ def run_autogluon_experiment(
         "software_version": "0.1.0",
         "hardware": {"processor": platform.processor(), "machine": platform.machine(),
                      "cpu_only": True},
-        "autogluon_version": None, "config": config, "config_sha256": _sha256(config_path),
+        "autogluon_version": None, "dependency_versions": _dependency_versions(),
+        "config": config, "config_sha256": _sha256(config_path),
         "experiment_config_sha256": _sha256(experiment_path) if experiment_path.is_file() else None,
         "plants_config_sha256": _sha256(plants_path) if plants_path.is_file() else None,
         "target": TARGET, "problem_type": config["problem_type"],
@@ -651,7 +663,15 @@ def run_autogluon_experiment(
                 baseline_rows.append(rowq)
     if baseline_rows:
         pd.DataFrame(baseline_rows).to_csv(out / "baseline_comparison.csv", index=False)
-    manifest["models"] = ["AutoGluon Tabular quantile predictor"]
+    manifest["models"] = [{
+        "engine": "AutoGluon Tabular",
+        "model_types": sorted(config["hyperparameters"]),
+        "problem_type": config["problem_type"],
+        "eval_metric": config["eval_metric"],
+        "quantile_levels": config["quantile_levels"],
+        "presets": config["presets"],
+        "time_limit_seconds_per_fold": config["time_limit"],
+    }]
     model_dir_name = Path(config.get("models_dir", "models")).name or "models"
     manifest["seed_application"] = "base_seed + outer_origin_index, applied as sklearn random_state on RF/XT"
     manifest["folds"] = [
