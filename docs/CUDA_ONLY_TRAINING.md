@@ -22,20 +22,20 @@ Install into the existing environment:
 
 ```powershell
 uv sync --python .\.venv\Scripts\python.exe --extra dev --extra autogluon --extra torch
-` ```
+```
 
 Verify the active interpreter and CUDA device:
 
 ```powershell
 .\.venv\Scripts\python.exe -c "import sys, torch; print(sys.executable); print(torch.__version__); print(torch.version.cuda); print(torch.cuda.is_available()); print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'NO CUDA DEVICE')"
-` ```
+```
 
 Run the real quantile fit/predict/reload integration test:
 
 ```powershell
 $env:PYTHONPATH = "$PWD\src"
 .\.venv\Scripts\python.exe -m pytest -vv tests/test_autogluon.py -k real_autogluon_quantile_fit_predict_and_reload
-` ```
+```
 
 The integration test uses a synthetic fixture only to validate the model engine. It is not
 an empirical SEIN result.
