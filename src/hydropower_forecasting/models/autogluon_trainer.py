@@ -147,6 +147,7 @@ def train_quantile_predictor(
         train_data=train_data,
         tuning_data=tuning_data,
         presets=config["presets"],
+        hyperparameters=config.get("hyperparameters", {"RF": {}, "XT": {}}),
         time_limit=float(config["time_limit"]),
         num_bag_folds=0,
         num_stack_levels=0,
