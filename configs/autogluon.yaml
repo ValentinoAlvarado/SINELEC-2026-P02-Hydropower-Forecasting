@@ -10,16 +10,19 @@ problem_type: quantile
 eval_metric: pinball_loss
 quantile_levels: [0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95]
 
-# Conservative CPU-only tree portfolio; avoids optional neural/GPU/foundation models.
+# Strict CUDA-only PyTorch neural quantile model. CPU fallback is forbidden.
 presets: medium_quality
+device: cuda
+num_gpus: 1
 hyperparameters:
-  GBM: {num_boost_round: 200, learning_rate: 0.05, num_leaves: 15}
+  NN_TORCH: {num_epochs: 100, learning_rate: 0.001, batch_size: 64}
 time_limit: 30
 max_runtime_seconds: 540  # Global budget; leaves 60 s for finalization within the 10 min cap.
 num_bag_folds: 0
 num_stack_levels: 0
 inner_validation_fraction: 0.15
 seed: 20261205
+require_cuda: true
 verbosity: 1
 feature_importance: false
 feature_columns: from_project
