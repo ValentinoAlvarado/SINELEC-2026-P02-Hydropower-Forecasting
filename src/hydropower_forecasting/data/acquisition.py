@@ -41,6 +41,9 @@ def acquire_source(source: dict[str, Any], raw_dir: str | Path, manifest_dir: st
     manifests.mkdir(parents=True, exist_ok=True)
     destination = raw / name.name
     expected = source.get("expected_sha256")
+    if expected and (len(str(expected)) != 64 or
+                     any(char not in "0123456789abcdefABCDEF" for char in str(expected))):
+        raise AcquisitionError("expected_sha256 must be a 64-character hexadecimal digest.")
     if destination.is_file():
         actual = sha256_file(destination)
         provenance_file = manifests / (str(source["source_id"]) + ".json")
@@ -72,12 +75,20 @@ def acquire_source(source: dict[str, Any], raw_dir: str | Path, manifest_dir: st
             with urllib.request.urlopen(request, timeout=timeout) as response:
                 if response.status != 200:
                     raise AcquisitionError(f"Unexpected HTTP status {response.status}.")
+                content_type = response.headers.get("Content-Type")
+                expected_type = source.get("expected_content_type")
+                if expected_type and not (content_type or "").lower().startswith(str(expected_type).lower()):
+                    raise AcquisitionError("HTTP Content-Type does not match expected_content_type.")
+                etag = response.headers.get("ETag")
+                last_modified = response.headers.get("Last-Modified")
                 with temporary.open("wb") as stream:
                     while True:
                         chunk = response.read(1024 * 1024)
                         if not chunk:
                             break
                         stream.write(chunk)
+            if temporary.stat().st_size == 0:
+                raise AcquisitionError("Downloaded file is empty.")
             actual = sha256_file(temporary)
             if expected and actual.lower() != str(expected).lower():
                 raise AcquisitionError("Downloaded SHA-256 does not match expected_sha256.")
@@ -88,6 +99,7 @@ def acquire_source(source: dict[str, Any], raw_dir: str | Path, manifest_dir: st
                 "source_version": source.get("source_version"), "license": source["license"],
                 "units": source["units"], "filename": destination.name,
                 "bytes": destination.stat().st_size, "sha256": actual, "http_status": 200,
+                "content_type": content_type, "etag": etag, "last_modified": last_modified,
                 "auth_env_used": bool(auth_env),
             }
             (manifests / (str(source["source_id"]) + ".json")).write_text(
