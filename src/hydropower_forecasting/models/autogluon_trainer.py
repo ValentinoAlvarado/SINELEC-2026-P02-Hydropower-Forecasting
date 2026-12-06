@@ -187,6 +187,8 @@ def train_quantile_predictor(
         for parameters in parameter_sets:
             if isinstance(parameters, dict):
                 parameters["seed"] = int(seed)
+                parameters["deterministic"] = True
+                parameters["force_col_wise"] = True
     predictor.fit(
         train_data=train_data,
         tuning_data=tuning_data,
