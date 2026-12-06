@@ -20,7 +20,7 @@ El predictor se construye con:
 - `eval_metric="pinball_loss"`
 - `quantile_levels=[0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95]`
 
-La API TabularPredictor reconoce `quantile` como problem type y `pinball_loss` como métrica predeterminada. El código exige que `predict()` devuelva una matriz/tabla con una columna por nivel configurado. Si devuelve una serie puntual, el fold falla; nunca se interpreta un pronóstico puntual como probabilístico.
+La API TabularPredictor reconoce `quantile` como problem type y `pinball_loss` como métrica predeterminada. El código llama `predict(..., as_pandas=False)` y exige una matriz bidimensional con una columna por nivel configurado; la API documenta `as_pandas` como selector entre objeto pandas y `numpy.ndarray`. Si devuelve una serie puntual, el fold falla; nunca se interpreta un pronóstico puntual como probabilístico.
 
 ## Integridad de la partición temporal
 
