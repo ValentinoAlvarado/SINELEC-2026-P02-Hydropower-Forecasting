@@ -43,8 +43,20 @@ def acquire_source(source: dict[str, Any], raw_dir: str | Path, manifest_dir: st
     expected = source.get("expected_sha256")
     if destination.is_file():
         actual = sha256_file(destination)
-        if expected and actual.lower() != str(expected).lower():
-            raise AcquisitionError("Existing original has a different hash; preserved.")
+        provenance_file = manifests / (str(source["source_id"]) + ".json")
+        if expected:
+            if actual.lower() != str(expected).lower():
+                raise AcquisitionError("Existing original has a different hash; preserved.")
+        elif provenance_file.is_file():
+            try:
+                prior = json.loads(provenance_file.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                raise AcquisitionError("Existing provenance manifest is unreadable; original preserved.") from exc
+            if prior.get("sha256") != actual or prior.get("source_url") != url:
+                raise AcquisitionError("Existing file does not match its provenance manifest; preserved.")
+        else:
+            raise AcquisitionError("Existing file has no expected hash or provenance manifest; "
+                                   "cannot mark it valid, original preserved.")
         return {"status": "SKIPPED_VALID", "path": str(destination), "sha256": actual}
     request = urllib.request.Request(url, headers={"User-Agent": "SINELEC-P02/0.1"})
     auth_env = source.get("auth_env")
