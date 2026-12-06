@@ -181,7 +181,9 @@ def build_target(
         "date_min": str(frame["observed_at"].min()),
         "date_max": str(frame["observed_at"].max()),
         "sources": source_audit,
-        "training_authorized": True,
+        "target_dataset_status": "BUILT_WITH_SOURCE_GATED_TARGET",
+        "training_authorized": False,
+        "training_authorization_reason": "Target dataset construction does not approve station crosswalks, covariate vintages or the complete scientific gates.",
         "limitations": [
             "Only approved hydro point mappings are admitted.",
             "Source records must carry a valid Medifecha; the fechaInicio request parameter is not substituted for row dates.",
