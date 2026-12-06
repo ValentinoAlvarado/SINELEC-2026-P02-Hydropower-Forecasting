@@ -129,6 +129,7 @@ def quality_control_panel(
         "input_rows": int(len(frame)),
         "entities": 0,
         "checks": {},
+        "scientific_gates": config.get("scientific_gates", {}),
         "blocking_issues": [],
         "warnings": [],
         "policy": {
@@ -167,9 +168,14 @@ def quality_control_panel(
     for column in base_time_columns:
         data[column] = pd.to_datetime(data[column], utc=True, errors="coerce")
     invalid_time_count = int(data[base_time_columns].isna().any(axis=1).sum())
+    invalid_timezone = any(
+        issue.startswith("invalid_timestamp_timezone:")
+        for issue in report["blocking_issues"]
+    )
     report["checks"]["timestamp_validity"] = {
-        "status": "PASS" if invalid_time_count == 0 else "FAIL",
+        "status": "PASS" if invalid_time_count == 0 and not invalid_timezone else "FAIL",
         "rows_with_invalid_timestamps": invalid_time_count,
+        "timezone_aware_offsets_verified": not invalid_timezone,
     }
     if invalid_time_count:
         report["blocking_issues"].append("null_or_invalid_panel_timestamps")
@@ -268,6 +274,11 @@ def quality_control_panel(
     }
     if target_nonfinite.any() or target_negative.any():
         report["blocking_issues"].append("target_has_nonfinite_or_negative_values")
+    report["checks"]["target_numeric_and_physical"] = {
+        "status": "PASS" if not (target_nonfinite.any() or target_negative.any()) else "FAIL",
+        "non_finite_rows": int(target_nonfinite.sum()),
+        "negative_rows": int(target_negative.sum()),
+    }
     if target_missing_count:
         report["blocking_issues"].append("target_missingness_blocks_training")
 
@@ -321,16 +332,36 @@ def quality_control_panel(
                 report["blocking_issues"].append(
                     f"negative_physically_invalid_covariate:{feature}"
                 )
+    report["checks"]["past_covariates_numeric_and_physical"] = {
+        "status": "FAIL" if any(feature_nonfinite_counts.values()) or any(
+            issue.startswith("negative_physically_invalid_covariate:")
+            for issue in report["blocking_issues"]
+        ) else "PASS",
+        "nonfinite_by_feature": feature_nonfinite_counts,
+    }
+    per_entity_coverage = []
+    for entity, group in data.groupby(ID_COLUMN, sort=True, dropna=False):
+        entity_record: dict[str, Any] = {
+            "entity_id": str(entity),
+            "rows": int(len(group)),
+            "target_missing_fraction": float(target_missing.loc[group.index].mean()),
+        }
+        for feature in past_features:
+            numeric_values = pd.to_numeric(group[feature], errors="coerce")
+            entity_record[f"missing_fraction__{feature}"] = float(numeric_values.isna().mean())
+        per_entity_coverage.append(entity_record)
     report["past_covariate_quality"] = {
         "missing_by_feature": feature_missing_counts,
         "nonfinite_by_feature": feature_nonfinite_counts,
         "rows_with_any_selected_missing": int(selected_missing.sum()),
         "imputation_applied": False,
+        "per_entity_coverage": per_entity_coverage,
     }
     if selected_missing.any():
         report["blocking_issues"].append("selected_past_covariate_missingness_blocks_training")
 
     source_prefixes = sorted({feature.split("__", 1)[0] for feature in past_features})
+    source_quality: dict[str, Any] = {}
     for source_id in source_prefixes:
         event_column = f"{source_id}__event_time"
         available_column = f"{source_id}__available_at"
@@ -358,7 +389,14 @@ def quality_control_panel(
             report["blocking_issues"].append(f"future_event_time:{source_id}")
         if late_publication.any():
             report["blocking_issues"].append(f"late_available_at:{source_id}")
+        source_quality[source_id] = {
+            "rows_with_values": int(has_value.sum()),
+            "missing_provenance_rows": int(missing_provenance.sum()),
+            "future_event_time_rows": int(future_event.sum()),
+            "late_publication_rows": int(late_publication.sum()),
+        }
 
+    report["source_provenance_quality"] = source_quality
     report["checks"]["source_provenance_and_causality"] = {
         "status": "FAIL" if any(
             item.startswith((
