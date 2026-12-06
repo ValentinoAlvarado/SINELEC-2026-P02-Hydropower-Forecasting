@@ -19,7 +19,7 @@ No se permite convertir ni renombrar:
 - `dispatch_mean_mw` como generación hidroeléctrica medida;
 - `installed_capacity_mw` como target de generación.
 
-El objetivo primario del paper sigue siendo energía diaria MWh por central. El entrenador AutoGluon-TimeSeries que existe hoy está acotado al perfil exploratorio de 15 minutos. El proxy CDispatch conserva su entrenador Tabular separado.
+El objetivo primario del paper sigue siendo energía diaria MWh por central. El entrenador AutoGluon-TimeSeries acepta perfiles independientes por target y frecuencia: daily MWh y exploratory 15-min MW usan configuraciones y predictores separados. El proxy CDispatch conserva su entrenador Tabular separado.
 
 ## 3. Covariables del target exploratorio de 15 minutos
 
@@ -68,7 +68,7 @@ Solo se podrán activar cuando exista una vintage emitida antes del origen y val
 | `observed_at` | Alias de fin del intervalo observado |
 | `interval_start` | Inicio del intervalo de potencia de 15 min |
 | `interval_end` | Fin del intervalo; timestamp de la fila objetivo |
-| `forecast_origin` | Momento de corte para construir covariables de esa fila; debe coincidir con `interval_start` |
+| `forecast_origin` | Momento de corte para construir covariables de esa fila; se fija en `interval_start - 1 ns` para que sea estrictamente anterior al intervalo objetivo |
 | `event_time` | Momento del fenómeno medido por una covariable |
 | `available_at` | Momento en que esa covariable pudo ser utilizada |
 | `target_available_at` | Momento en que la etiqueta target estuvo disponible para el sistema de pronóstico |
@@ -78,15 +78,15 @@ Reglas:
 2. Para entrenar el origen externo, cada etiqueta histórica debe cumplir `target_available_at <= forecast_origin`.
 3. Las filas del holdout se reservan para scoring. Sus targets nunca entran a `predict()`.
 4. Las past covariates del horizonte futuro no se proporcionan al modelo.
-5. Las known covariates futuras deben cubrir exactamente los timestamps de los 96 pasos y todos los `item_id`.
+5. Las known covariates futuras deben cubrir exactamente los timestamps del horizonte configurado y todos los `item_id`.
 
-El recurso COES documenta `FechaUltimoEnvio`, `EnvioFechaPeriodoAct` y campos de fecha como tipos `date`, pero el Help público no define cuál representa la primera disponibilidad operacional del valor ni su granularidad temporal. Por ello no se mapea automáticamente ninguno de esos campos a `target_available_at`. Se requiere evidencia semántica del servicio y validación de valores antes de usarlo. Véase [COES MedidoresGeneracion POST Help](https://appserver.coes.org.pe/waMediciones/Help/Api/POST-api-MedidoresGeneracion_fechaInicio).
+El recurso COES documenta `FechaUltimoEnvio`, `EnvioFechaPeriodoAct` y otros campos como tipos `date`, pero el Help público no establece de forma suficiente cuál representa la primera disponibilidad del valor medido ni su granularidad. Ninguno se asigna automáticamente a `target_available_at`. Las capturas POST 2024/2025 disponibles no contienen fechas válidas por fila; por ello el target builder exige un campo de publicación explícitamente documentado y mantiene el entrenamiento bloqueado mientras no exista esa evidencia. Véase [COES MedidoresGeneracion POST Help](https://appserver.coes.org.pe/waMediciones/Help/Api/POST-api-MedidoresGeneracion_fechaInicio).
 
 ## 5. Modelo AutoGluon seleccionado
 
-Se fija `Chronos2` de `autogluon.timeseries==1.6.3` para el modelo multivariante porque admite nativamente past-only y known-future covariates. DeepAR admite covariables conocidas y static features, pero no past-only covariates; no debe ser el único modelo cuando el objetivo científico exige utilizar caudales y meteorología observados. La matriz oficial de capacidades está en [AutoGluon TimeSeries Model Zoo](https://auto.gluon.ai/1.6/tutorials/timeseries/forecasting-model-zoo.html).
+Se fija `Chronos2` de `autogluon.timeseries==1.6.3` para los perfiles multivariantes porque admite nativamente past-only y known-future covariates. DeepAR no admite covariables exclusivamente pasadas y, por tanto, no es el motor principal para este contrato hidrológico. La matriz oficial de capacidades está en [AutoGluon TimeSeries Model Zoo](https://auto.gluon.ai/1.6/tutorials/timeseries/forecasting-model-zoo.html).
 
-La configuración selecciona Chronos-2 con CUDA y fine-tuning LoRA. El entrenador debe pasar:
+La configuración selecciona Chronos-2 en CUDA, inicialmente en modo zero-shot (`fine_tune: false`). No se activa fine-tuning automáticamente: primero debe existir una cohorte con suficientes series y cobertura; una comparación zero-shot/fine-tuned se registra como experimento aparte. El entrenador debe pasar:
 - `train_data`: target + past covariates + known covariates históricos;
 - `known_covariates_names`: únicamente las columnas conocidas durante todo el horizonte;
 - `predict(data=train_data, known_covariates=future_known)`: sin past covariates futuras.
@@ -105,7 +105,17 @@ Para estimar el aporte incremental sin cambiar origen ni target:
 
 Los modelos A/B/C deben usar exactamente las mismas entidades, timestamps de test, origen, horizonte y target. Debe reportarse la pérdida de cobertura por disponibilidad de covariables. No se debe comparar A con B si B se evalúa en un subconjunto temporal diferente sin reportar y controlar esa diferencia.
 
-## 7. Instalación
+## 7. Perfiles y horizontes independientes
+
+- `configs/experiment_daily_mwh_autogluon.yaml`: target primario `generation_energy_mwh`, MWh/día, horizonte de un paso.
+- `configs/experiment_15min_multisource.yaml`: target exploratorio `active_power_mw_15min`, MW/15 min, horizonte principal de 96 pasos (24 h), con sensibilidades 1, 4, 8, 24 y 96 pasos.
+- `configs/autogluon_target_registry.yaml`: catálogo consolidado de los perfiles y de las covariables disponibles/candidatas.
+
+Un `TimeSeriesPredictor` tiene un único target y un único `prediction_length`. El CLI permite seleccionar un horizonte solo si está incluido en la lista preespecificada del perfil. Cada combinación target/horizonte produce una ejecución y un directorio de artefactos distinto. El comando predeterminado usa el target diario MWh.
+
+La energía diaria MWh puede obtenerse de datos de potencia únicamente si se confirma que cada valor es potencia media del intervalo, la frontera de medición es la misma, la unidad MW está certificada y la cobertura temporal del día es completa. Para intervalos de 15 min, la integración sería `sum(P_interval_average_MW * 0.25 h)` sobre los 96 intervalos. No se integra potencia instantánea ni se imputan huecos para fabricar MWh.
+
+## 8. Instalación
 
 Se añadió el extra `autogluon-timeseries` fijado a 1.6.3 en `pyproject.toml`. Como el lockfile debe reflejar esta dependencia adicional, desde la raíz del repositorio se debe regenerar y revisar `uv.lock` antes de usar modo bloqueado:
 
