@@ -12,6 +12,7 @@ def observations_to_wide(frame: pd.DataFrame) -> pd.DataFrame:
     if errors:
         raise ProcessingError(f"Invalid observations: {errors}")
     data = frame.copy()
+    data["value"] = pd.to_numeric(data["value"], errors="raise")
     data["observed_at"] = pd.to_datetime(data["observed_at"], utc=True)
     if data.duplicated(["entity_id", "observed_at", "variable"]).any():
         raise ProcessingError("Duplicate entity/time/variable cells require explicit source resolution.")
