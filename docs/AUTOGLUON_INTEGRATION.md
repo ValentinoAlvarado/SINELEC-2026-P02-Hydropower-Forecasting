@@ -1,0 +1,87 @@
+# Integración AutoGluon Tabular
+
+## Decisión de compatibilidad
+
+La integración usa la distribución modular `autogluon.tabular==1.6.4` como extra opcional. La documentación y el repositorio oficial de AutoGluon 1.6.x indican soporte para Python 3.10–3.13 y Windows. Esto es una declaración del proveedor; no sustituye una instalación real ni una prueba de wheels en el Windows/Python 3.13.2 de destino.
+
+Referencias del proveedor:
+- Instalación modular: https://auto.gluon.ai/dev/install.html
+- API TabularPredictor: https://auto.gluon.ai/dev/api/autogluon.tabular.TabularPredictor.html
+- API fit: https://auto.gluon.ai/dev/api/autogluon.tabular.TabularPredictor.fit.html
+- API predict: https://auto.gluon.ai/dev/api/autogluon.tabular.TabularPredictor.predict.html
+- Repositorio y compatibilidad: https://github.com/autogluon/autogluon
+
+No se instala `autogluon` completo, `autogluon.timeseries`, `torch` ni paquetes opcionales de GPU. La cartera inicial se limita a Random Forest (`RF`) y Extra Trees (`XT`), documentados como compatibles con el problema cuantílico. Los modelos que requieran LightGBM, CatBoost, XGBoost, FastAI, redes neuronales o modelos fundacionales no se habilitan.
+
+## Definición probabilística
+
+El predictor se construye con:
+- `problem_type="quantile"`
+- `eval_metric="pinball_loss"`
+- `quantile_levels=[0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95]`
+
+La API TabularPredictor reconoce `quantile` como problem type y `pinball_loss` como métrica predeterminada. El código exige que `predict()` devuelva una matriz/tabla con una columna por nivel configurado. Si devuelve una serie puntual, el fold falla; nunca se interpreta un pronóstico puntual como probabilístico.
+
+## Integridad de la partición temporal
+
+Cada entidad se evalúa mediante el mismo expanding-window diario utilizado por `evaluation.walk_forward`:
+1. Construir el origen con la función existente `_origin_time`.
+2. Tomar únicamente observaciones anteriores al día objetivo.
+3. Exigir `available_at <= origin_time` para etiquetas y features históricas.
+4. Ordenar el train por `observed_at`.
+5. Reservar la cola cronológica del train como `tuning_data` interno.
+6. Entrenar AutoGluon en la parte temprana y usar la cola solo para selección interna.
+7. Ejecutar `refit_full=True` para volver a ajustar el predictor con el train externo completo, todavía anterior al origen.
+8. Predecir exclusivamente el registro del test externo de ese origen.
+
+El test externo nunca se pasa a `fit`, `tuning_data`, calibración, selección de modelo ni ajuste de hiperparámetros. La comparación con baselines se hace por intersección de `entity_id`, `timestamp`, `origin_time` y `actual`.
+
+AutoGluon bagging/stacking con divisiones internas aleatorias no es compatible con el protocolo temporal aprobado. Por ello la configuración exige `num_bag_folds=0` y `num_stack_levels=0`; se usa una validación interna cronológica explícita. Estos parámetros quedan visibles en YAML y en el manifiesto, pero valores distintos se rechazan hasta diseñar y validar un esquema de folds temporales para AutoGluon.
+
+## Columnas excluidas
+
+Los únicos predictores admitidos son los generados por el constructor causal existente:
+- rezagos de `generation_energy_mwh`;
+- medias móviles causales;
+- `day_of_week`, `month`, `day_of_year`.
+
+Se excluyen del predictor:
+- target;
+- `entity_id`, `plant_id`, `acquisition_id`;
+- `source_id`, `record_id`, `measurement_id`;
+- `observed_at`, `available_at`, `origin_time`, `timestamp`;
+- nombres de archivo, IDs de run/fold y etiquetas de partición.
+
+La central se procesa en una llamada independiente. Por tanto, no se utiliza un identificador de central como predictor ni se permite que un identificador de adquisición filtre la etiqueta.
+
+## Métricas y artefactos
+
+Las métricas externas se calculan fuera de AutoGluon con las funciones científicas existentes o sus definiciones equivalentes: MAE, RMSE, Pinball Loss, WQL, cobertura, anchura y tasa de cruces cuantílicos. El leaderboard de AutoGluon es un diagnóstico de selección interna y no reemplaza las métricas externas.
+
+Por run se guardan:
+- `training_manifest.json`;
+- predicciones cuantílicas por entidad;
+- leaderboard por entidad/fold;
+- modelos persistidos en subdirectorios únicos;
+- comparación con los baselines en timestamps comunes;
+- hashes SHA-256 de archivos de entrada y configuraciones.
+
+La importancia de variables es opcional y, si se habilita, se calcula con el tuning interno; nunca con el test externo.
+
+## Ejecución
+
+```powershell
+python -m pip install -e ".[dev,autogluon]"
+python -m pip check
+python -m pytest -q
+python scripts/train_autogluon.py --config configs/autogluon.yaml
+```
+
+Si falta AutoGluon, datos CSV reales, metadatos válidos, centrales con evidencia PASS o folds elegibles, la CLI devuelve `BLOCKED` y deja un manifiesto sin métricas científicas.
+
+## Limitaciones conocidas
+
+- Entrenar un predictor por entidad y por origen diario puede ser costoso. `time_limit` aplica a cada fold, no al experimento completo.
+- La compatibilidad declarada del proveedor no significa que el entorno local haya sido probado.
+- No hay evidencia empírica hasta disponer de datos hidroeléctricos validados y ejecutar el pipeline en el entorno objetivo.
+- La configuración por defecto no activa importancia de variables; debe habilitarse conscientemente.
