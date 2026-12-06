@@ -38,6 +38,11 @@ class AutoGluonIntegrationError(ValueError):
 def load_autogluon_config(path: str | Path) -> dict[str, Any]:
     """Load and validate the AutoGluon YAML configuration."""
     config = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    return load_autogluon_config_from_mapping(config)
+
+
+def load_autogluon_config_from_mapping(config: dict[str, Any]) -> dict[str, Any]:
+    """Validate a parsed AutoGluon configuration mapping."""
     if not isinstance(config, dict):
         raise AutoGluonIntegrationError("AutoGluon config must be a YAML mapping.")
     required = {"enabled", "problem_type", "eval_metric", "presets", "time_limit",
@@ -57,14 +62,12 @@ def load_autogluon_config(path: str | Path) -> dict[str, Any]:
         raise AutoGluonIntegrationError("inner_validation_fraction must be in (0, 0.5).")
     if float(config["time_limit"]) <= 0:
         raise AutoGluonIntegrationError("time_limit must be positive.")
-    # Random bagging/stacking splits rows internally and is not the approved
-    # chronological model-selection protocol for this daily forecasting task.
     if int(config["num_bag_folds"]) != 0 or int(config["num_stack_levels"]) != 0:
         raise AutoGluonIntegrationError(
             "Temporal protocol requires num_bag_folds=0 and num_stack_levels=0; "
             "use chronological tuning_data and refit_full instead."
         )
-    if not config["presets"] in {"medium_quality", "good_quality"}:
+    if config["presets"] not in {"medium_quality", "good_quality"}:
         raise AutoGluonIntegrationError("Only medium_quality or good_quality presets are approved.")
     return config
 
