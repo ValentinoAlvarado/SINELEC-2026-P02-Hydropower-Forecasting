@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import json
 import logging
@@ -46,20 +47,56 @@ def candidate_fields(columns: list[str]) -> dict[str, list[str]]:
     return result
 
 
-def read_csv(path: Path) -> tuple[pd.DataFrame, str]:
+def read_csv(path: Path) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """Read every CSV record, retaining ragged rows instead of dropping malformed lines."""
     errors = []
     for encoding in ("utf-8-sig", "cp1252", "latin-1"):
         try:
-            frame = pd.read_csv(
-                path, sep=None, engine="python", encoding=encoding, dtype=str,
-                keep_default_na=False, on_bad_lines="error",
-            )
-            if len(frame.columns) == 1 and any(
-                delimiter in str(frame.columns[0]) for delimiter in (";", "\t", "|")
-            ):
-                raise InventoryAuditError("Delimiter sniffing produced one ambiguous column.")
-            return frame, encoding
-        except (UnicodeDecodeError, pd.errors.ParserError, InventoryAuditError) as exc:
+            with path.open("r", encoding=encoding, newline="") as stream:
+                sample = stream.read(65536)
+                stream.seek(0)
+                try:
+                    dialect = csv.Sniffer().sniff(sample, delimiters=",;\\t|")
+                    delimiter = dialect.delimiter
+                except csv.Error:
+                    delimiter = ";"
+                reader = csv.reader(stream, delimiter=delimiter, strict=False)
+                rows = list(reader)
+            if not rows:
+                raise InventoryAuditError("CSV is empty.")
+            header = [str(value).strip() for value in rows[0]]
+            body = rows[1:]
+            width = max([len(header), *(len(row) for row in body)], default=len(header))
+            if width == 0:
+                raise InventoryAuditError("CSV has no columns.")
+            original_width = len(header)
+            if width > original_width:
+                header.extend(f"__extra_field_{index}" for index in range(1, width - original_width + 1))
+            ragged = []
+            normalized = []
+            for line_number, row in enumerate(body, start=2):
+                if len(row) != original_width:
+                    ragged.append({
+                        "line_number": line_number,
+                        "observed_fields": len(row),
+                        "expected_fields": original_width,
+                        "extra_fields": max(0, len(row) - original_width),
+                        "missing_fields": max(0, original_width - len(row)),
+                    })
+                normalized.append(row + [""] * (width - len(row)))
+            frame = pd.DataFrame(normalized, columns=header, dtype=str).fillna("")
+            return frame, {
+                "encoding": encoding,
+                "delimiter": delimiter,
+                "header_field_count": original_width,
+                "normalized_field_count": width,
+                "records_read": len(body),
+                "ragged_record_count": len(ragged),
+                "ragged_records_preview": ragged[:100],
+                "ragged_records_preview_truncated": len(ragged) > 100,
+                "record_width_policy": "preserve_all_records; pad short rows; expose extra columns",
+            }
+        except (UnicodeDecodeError, csv.Error, OSError, InventoryAuditError) as exc:
             errors.append(f"{encoding}: {exc}")
     raise InventoryAuditError("CSV parse failed: " + " | ".join(errors))
 
@@ -67,7 +104,7 @@ def read_csv(path: Path) -> tuple[pd.DataFrame, str]:
 def audit_tabular(path: Path, record: dict[str, Any]) -> dict[str, Any]:
     sheets = []
     if path.suffix.lower() == ".csv":
-        frame, encoding = read_csv(path)
+        frame, parser = read_csv(path)
         sheets.append({
             "sheet": None,
             "row_count": len(frame),
@@ -81,7 +118,6 @@ def audit_tabular(path: Path, record: dict[str, Any]) -> dict[str, Any]:
             },
             "preview": frame.head(5).to_dict(orient="records"),
         })
-        parser = {"encoding": encoding, "delimiter_detection": "sniffed"}
     else:
         try:
             workbook = pd.ExcelFile(path, engine="openpyxl")
