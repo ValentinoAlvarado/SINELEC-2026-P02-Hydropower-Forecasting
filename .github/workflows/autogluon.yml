@@ -1,7 +1,7 @@
 name: autogluon-compatibility
 on:
   push:
-    branches: [feature/p02-autogluon]
+    branches: [main]
   pull_request:
     branches: [main]
     paths:
