@@ -359,7 +359,7 @@ def main(argv: list[str] | None = None) -> int:
     }
     manifest_dir.mkdir(parents=True, exist_ok=True)
     summary_path.write_text(
-        json.dumps(summary, ensure_ascii=False, indent=2) + "\\n",
+        json.dumps(summary, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
     print(f"SUMMARY: {summary_path}")
