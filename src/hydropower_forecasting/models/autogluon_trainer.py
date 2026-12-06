@@ -196,7 +196,8 @@ def _extract_quantile_predictions(predictor: Any, x_test: pd.DataFrame,
         raise AutoGluonIntegrationError("Prediction source is not configured as quantile regression.")
     if tuple(float(q) for q in predictor.quantile_levels) != tuple(float(q) for q in quantiles):
         raise AutoGluonIntegrationError("Predictor quantile levels do not match requested levels.")
-    result = predictor.predict(x_test)
+    # For quantile regression, request the raw matrix; as_pandas=True may expose only a Series.
+    result = predictor.predict(x_test, as_pandas=False)
     if isinstance(result, pd.Series):
         raise AutoGluonIntegrationError(
             "TabularPredictor returned a point Series, not quantile forecasts."
