@@ -60,8 +60,10 @@ class FakePredictor:
         self.is_fit = True
         train = kwargs["train_data"]
         tuning = kwargs["tuning_data"]
-        assert train["observed_at"].max() < tuning["observed_at"].min()
-        self.outer_train_max = tuning["observed_at"].max()
+        # The split is made by timestamp before timestamps are removed from predictors.
+        assert train[ag.TARGET].max() < tuning[ag.TARGET].min()
+        assert "observed_at" not in train.columns
+        assert "available_at" not in train.columns
         return self
 
     def predict(self, frame):
