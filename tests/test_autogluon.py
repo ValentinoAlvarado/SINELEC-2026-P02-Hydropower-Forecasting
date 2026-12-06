@@ -70,6 +70,8 @@ class FakePredictor:
         return self
 
     def predict(self, frame):
+        # Fixture relation: target = lag_1 + 1; the outer test label was never fitted.
+        assert self.fit_args["tuning_data"][ag.TARGET].max() < frame["lag_1"].iloc[0] + 1
         return pd.DataFrame({"0.1": [1.0], "0.5": [2.0], "0.9": [3.0]})
 
     def leaderboard(self, silent=True):
@@ -159,3 +161,16 @@ def test_repository_autogluon_yaml_is_valid():
     assert parsed["num_bag_folds"] == 0
     assert parsed["num_stack_levels"] == 0
     assert parsed["problem_type"] == "quantile"
+
+def test_walk_forward_excludes_labels_not_available_at_origin(monkeypatch, tmp_path):
+    FakePredictor.instances.clear()
+    monkeypatch.setattr(ag, "_predictor_class", lambda: FakePredictor)
+    frame = make_frame(30)
+    frame.loc[24, "available_at"] = frame.loc[28, "observed_at"] + pd.Timedelta(hours=1)
+    result = ag.walk_forward_autogluon_evaluate(
+        frame, ["lag_1", "day_of_week"], config(), tmp_path,
+        entity_id="PLANT-LATE", min_train_days=25, step_days=1, horizon_days=1, seed=13,
+    )
+    predictions = result["predictions"]
+    assert predictions.iloc[0]["timestamp"] == frame.loc[26, "observed_at"]
+    assert predictions.iloc[0]["train_rows"] == 25
