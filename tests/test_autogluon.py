@@ -17,7 +17,7 @@ def config():
         "num_stack_levels": 0, "quantile_levels": [0.1, 0.5, 0.9],
         "inner_validation_fraction": 0.15, "models_dir": "outputs/autogluon/models",
         "feature_columns": "from_project", "forbidden_columns": [],
-        "hyperparameters": {"RF": {}, "XT": {}},
+        "hyperparameters": {"GBM": {}},
     }
 
 
@@ -95,8 +95,8 @@ def test_quantile_training_uses_chronological_inner_validation(monkeypatch, tmp_
     assert predictor.fit_args["auto_stack"] is False
     assert predictor.fit_args["refit_full"] is True
     assert predictor.fit_args["hyperparameters"]["RF"]["criterion"] == "squared_error"
-    assert predictor.fit_args["hyperparameters"]["RF"]["random_state"] == 9
-    assert predictor.fit_args["hyperparameters"]["XT"]["random_state"] == 9
+    assert predictor.fit_args["hyperparameters"]["GBM"]["seed"] == 9
+    assert predictor.fit_args["hyperparameters"]["GBM"]["seed"] == 9
     assert "random_seed" not in predictor.fit_args
 
 
@@ -153,8 +153,7 @@ def test_real_autogluon_quantile_fit_predict_and_reload(tmp_path):
     cfg = config()
     cfg["time_limit"] = 45
     cfg["hyperparameters"] = {
-        "RF": {"n_estimators": 10, "ag_args": {"name_suffix": "Test"}},
-        "XT": {"n_estimators": 10, "ag_args": {"name_suffix": "Test"}},
+        "GBM": {"num_boost_round": 40, "learning_rate": 0.05, "num_leaves": 7},
     }
     frame = make_frame(80)
     predictor_path = tmp_path / "real-autogluon"
