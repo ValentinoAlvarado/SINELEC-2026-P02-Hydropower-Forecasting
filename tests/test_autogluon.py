@@ -11,7 +11,8 @@ from hydropower_forecasting.models import autogluon_trainer as ag
 
 def config():
     return {
-        "enabled": True, "problem_type": "quantile", "eval_metric": "pinball_loss",
+        "enabled": True, "target": "generation_energy_mwh",
+        "problem_type": "quantile", "eval_metric": "pinball_loss",
         "presets": "medium_quality", "time_limit": 1, "num_bag_folds": 0,
         "num_stack_levels": 0, "quantile_levels": [0.1, 0.5, 0.9],
         "inner_validation_fraction": 0.15, "models_dir": "outputs/autogluon/models",
@@ -110,6 +111,8 @@ def test_walk_forward_autogluon_preserves_outer_origins_and_quantiles(monkeypatc
 
 def test_point_prediction_is_not_accepted_as_quantile_output():
     class PointOnly:
+        problem_type = "quantile"
+        quantile_levels = [0.1, 0.5, 0.9]
         def predict(self, frame):
             return pd.Series([2.0])
     with pytest.raises(ag.AutoGluonIntegrationError, match="point Series"):
