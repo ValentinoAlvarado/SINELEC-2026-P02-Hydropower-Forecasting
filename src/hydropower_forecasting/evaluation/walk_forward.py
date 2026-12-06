@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 from hydropower_forecasting.metrics import normalized_errors, pinball_loss
 from hydropower_forecasting.models.forecast import (
-    build_point_model, build_quantile_model, persistence_forecast, seasonal_naive_forecast,
+    build_point_model, build_quantile_model, persistence_forecast,
 )
 
 class EvaluationError(ValueError):
@@ -77,7 +77,11 @@ def walk_forward_evaluate(frame: pd.DataFrame, target: str, feature_columns: lis
             if name == "persistence":
                 prediction = persistence_forecast(y_train)
             elif name == "seasonal_naive":
-                prediction = seasonal_naive_forecast(y_train, season_length=7)
+                seasonal_time = test.iloc[0]["observed_at"] - pd.Timedelta(days=7)
+                seasonal_value = train.loc[train["observed_at"] == seasonal_time, target]
+                if seasonal_value.empty:
+                    continue
+                prediction = float(seasonal_value.iloc[-1])
             else:
                 estimator = build_point_model(name, seed)
                 estimator.fit(x_train, y_train)
