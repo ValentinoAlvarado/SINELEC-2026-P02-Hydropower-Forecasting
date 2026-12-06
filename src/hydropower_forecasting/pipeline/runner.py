@@ -67,7 +67,7 @@ def run_pipeline(config_path: str | Path) -> dict[str, Any]:
         raise FileNotFoundError(f"Experiment config not found: {config_path}")
     config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
     if not isinstance(config, dict) or not isinstance(config.get("data"), dict):
-        raise ValueError("Experiment YAML must contain a data mapping.")
+        raise TypeError("Experiment YAML must contain a data mapping.")
     root = config_path.parent.parent
     raw_dir = (root / config["data"]["raw_dir"]).resolve()
     files = sorted(raw_dir.rglob("*.csv")) if raw_dir.exists() else []
