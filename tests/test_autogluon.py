@@ -3,6 +3,7 @@
 import json
 import time
 from pathlib import Path
+from typing import ClassVar
 
 import numpy as np
 import pandas as pd
@@ -103,7 +104,7 @@ def test_target_and_forbidden_predictor_validation():
 
 
 class FakePredictor:
-    instances = []
+    instances: ClassVar[list] = []
 
     def __init__(self, **kwargs):
         self.kwargs = kwargs
@@ -199,7 +200,7 @@ def test_walk_forward_autogluon_preserves_outer_origins_and_quantiles(monkeypatc
 def test_point_prediction_is_not_accepted_as_quantile_output():
     class PointOnly:
         problem_type = "quantile"
-        quantile_levels = [0.1, 0.5, 0.9]
+        quantile_levels: ClassVar[list[float]] = [0.1, 0.5, 0.9]
 
         def predict(self, frame, as_pandas=True):
             return pd.Series([2.0])
