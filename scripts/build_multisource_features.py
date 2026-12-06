@@ -71,10 +71,31 @@ def attach_covariates(target: pd.DataFrame, covariates: dict[str, pd.DataFrame],
             left = left.sort_values("forecast_origin")
             right = right.sort_values(f"{source_id}__available_at")
             joined = pd.merge_asof(
-                left, right.drop(columns=["entity_id"]),
-                left_on="forecast_origin", right_on=f"{source_id}__available_at",
-                direction="backward", tolerance=pd.Timedelta(max_age[source_id]),
+                left,
+                right.drop(columns=["entity_id"]),
+                left_on="forecast_origin",
+                right_on=f"{source_id}__available_at",
+                direction="backward",
+                tolerance=pd.Timedelta(max_age[source_id]),
             )
+            event_column = f"{source_id}__event_time"
+            available_column = f"{source_id}__available_at"
+            future_event = (
+                joined[event_column].notna()
+                & (joined[event_column] > joined["forecast_origin"])
+            )
+            if future_event.any():
+                raise ValueError(
+                    f"{source_id}: selected past-only source contains event_time after "
+                    "forecast_origin; separate forecast vintages into known covariates."
+                )
+            event_age = joined["forecast_origin"] - joined[event_column]
+            stale_event = event_age > pd.Timedelta(max_age[source_id])
+            if stale_event.any():
+                joined.loc[stale_event, features] = pd.NA
+            # merge_asof enforces available_at <= forecast_origin. event_time is
+            # independently checked above, so retrospective observations cannot
+            # masquerade as future-known weather/hydrology.
             left_parts.append(joined)
         result = pd.concat(left_parts, ignore_index=True).sort_values(
             ["forecast_origin", "entity_id"]
