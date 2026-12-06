@@ -153,6 +153,13 @@ def test_real_autogluon_quantile_fit_predict_and_reload(tmp_path):
     assert predictor.is_fit
     assert predictor_path.is_dir()
     assert list(predictor.quantile_levels) == cfg["quantile_levels"]
+    from autogluon.tabular import TabularPredictor
+    restored = TabularPredictor.load(str(predictor_path))
+    assert restored.is_fit
+    restored_predictions = ag._extract_quantile_predictions(
+        restored, frame[["lag_1", "day_of_week"]].tail(2), cfg["quantile_levels"]
+    )
+    assert restored_predictions.shape == (2, 3)
 
 def test_repository_autogluon_yaml_is_valid():
     project_root = Path(__file__).resolve().parents[1]
