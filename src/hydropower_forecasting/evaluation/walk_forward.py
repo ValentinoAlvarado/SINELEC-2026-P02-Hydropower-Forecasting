@@ -147,6 +147,9 @@ def walk_forward_quantile_evaluate(
     y = predictions["actual"].to_numpy()
     scores = {f"pinball_q{q:g}": pinball_loss(y, predictions[f"q{q:g}"].to_numpy(), q)
               for q in quantiles}
+    denominator = float(np.sum(np.abs(y)))
+    scores["wql"] = (2.0 * sum(scores.values()) / denominator
+                     if denominator > 0 else float("nan"))
     matrix = predictions[[f"q{q:g}" for q in quantiles]].to_numpy()
     crossings = np.any(np.diff(matrix, axis=1) < 0, axis=1) if len(quantiles) > 1 else np.zeros(len(matrix), dtype=bool)
     scores["quantile_crossing_rate"] = float(np.mean(crossings))
