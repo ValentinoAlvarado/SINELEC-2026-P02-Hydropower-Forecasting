@@ -36,7 +36,7 @@ Fecha de revisión: 2026-12-06. Este registro separa una interfaz pública visib
 
 ## Ejecución local multisource — 2026-12-06
 
-La ejecución local de `scripts/ingest_official_sources.py --source all` quedó registrada por el usuario con resultado `OVERALL: PASS`, código de salida 0 y seis archivos auxiliares de trazabilidad (cinco recursos raw y el resumen):
+La ejecución local de `scripts/ingest_official_sources.py --source all` quedó registrada por el usuario con resultado `OVERALL: PASS` y código de salida 0. Se generaron cinco archivos raw, cinco manifiestos individuales y un resumen global:
 
 | Institución/dataset | Recursos descargados | Resultado |
 |---|---:|---|
