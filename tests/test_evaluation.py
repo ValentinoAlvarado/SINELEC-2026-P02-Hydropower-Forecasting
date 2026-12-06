@@ -10,7 +10,7 @@ def test_walk_forward_predictions_are_after_train():
     frame = pd.DataFrame(
         {
             "observed_at": dates,
-            "available_at": dates + pd.Timedelta(hours=1),
+            "available_at": dates + pd.Timedelta(1, unit="h"),
             "target": np.arange(n, dtype=float),
             "lag": np.r_[np.nan, np.arange(n - 1, dtype=float)],
         }
