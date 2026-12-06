@@ -1,9 +1,9 @@
 name: quality
 on:
   push:
-    branches: [main, feature/p02-autogluon]
-  pull_request:
     branches: [main]
+  pull_request:
+    branches: [main, feature/p02-scientific-pipeline]
 jobs:
   tests:
     runs-on: ubuntu-latest
@@ -47,3 +47,20 @@ jobs:
           name: p02-quality-results
           path: outputs/test-results/junit.xml
           if-no-files-found: ignore
+
+  autogluon-quantile:
+    if: github.event_name == 'pull_request' && github.base_ref == 'feature/p02-scientific-pipeline'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13.2"
+          cache: pip
+      - name: Install optional AutoGluon Tabular
+        run: python -m pip install -e ".[dev,autogluon]"
+      - name: Dependency consistency
+        run: python -m pip check
+      - name: Run AutoGluon integration tests
+        run: python -m pytest -vv --tb=long tests/test_autogluon.py
