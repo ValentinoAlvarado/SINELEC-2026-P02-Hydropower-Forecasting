@@ -40,7 +40,7 @@ def _load(path: Path) -> list[dict]:
                 value = value[folded[wrapper]]
                 break
     if not isinstance(value, list):
-        raise ValueError(f"{path}: expected a JSON array")
+        raise TypeError(f"{path}: expected a JSON array")
     return [row for row in value if isinstance(row, dict) and "$ref" not in row]
 
 
