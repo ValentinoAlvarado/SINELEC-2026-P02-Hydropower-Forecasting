@@ -9,11 +9,13 @@ data/raw/*
 !data/raw/README.md
 data/interim/*
 data/processed/*
+data/external/*
 outputs/metrics/*
 outputs/figures/*
 outputs/tables/*
 outputs/models/*
 outputs/reports/*
 
+outputs/test-results/*
 outputs/runs/*
 !outputs/runs/README.md
