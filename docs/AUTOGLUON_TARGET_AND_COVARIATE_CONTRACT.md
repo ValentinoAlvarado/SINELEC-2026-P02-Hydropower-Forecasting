@@ -19,9 +19,44 @@ No se permite convertir ni renombrar:
 - `dispatch_mean_mw` como generación hidroeléctrica medida;
 - `installed_capacity_mw` como target de generación.
 
-El objetivo primario del paper sigue siendo energía diaria MWh por central. El entrenador AutoGluon-TimeSeries acepta perfiles independientes por target y frecuencia: daily MWh y exploratory 15-min MW usan configuraciones y predictores separados. El proxy CDispatch conserva su entrenador Tabular separado.
+El objetivo primario del paper sigue siendo energía diaria MWh por central. El entrenador AutoGluon-TimeSeries acepta perfiles independientes por target y frecuencia: daily MWh y exploratory 15-min MW usan configuraciones y predictores separados. El proxy CDispatch conserva su entrenador Tabular separado: sus features actuales son rezagos/medias móviles de `dispatch_mean_mw` y calendario; no se seleccionan covariables ANA/SENAMHI ni se deben presentar puntos CDispatch como medición de generación de una central.
 
-## 3. Covariables del target exploratorio de 15 minutos
+## 3. Covariables del target primario diario de energía (MWh)
+
+El perfil primario usa un target por central y día:
+
+- Target: `generation_energy_mwh`.
+- Unidad: MWh por día.
+- Timestamp de target: `interval_start` (inicio del día operativo en `America/Lima`).
+- Horizonte predeterminado: un paso diario.
+- Past covariates seleccionadas para el escenario B:
+
+| Columna canónica | Variable | Fuente | Unidad |
+|---|---|---|---|
+| `ana_hydrology_daily__streamflow_m3_s` | Caudal observado diario (estadístico diario predefinido y documentado) | ANA | m³/s |
+| `senamhi_station_daily__precipitation_mm` | Precipitación diaria observada | SENAMHI | mm |
+| `senamhi_station_daily__air_temperature_mean_c` | Temperatura media diaria observada | SENAMHI | °C |
+
+Past covariates opcionales: `ana_hydrology_daily__river_stage_m` y `senamhi_station_daily__relative_humidity_pct`. No se deben seleccionar hasta que la estación, la cuenca, la central, la unidad, la frecuencia y la disponibilidad queden reconciliadas.
+
+Candidatas operacionales: `reservoir_daily__water_level_m`, `reservoir_daily__useful_storage_m3`, `reservoir_daily__release_m3_s`, `reservoir_daily__spill_m3_s`, `coes_operations_daily__forced_outage_flag` y `coes_operations_daily__available_capacity_mw`. Son past covariates únicamente cuando sus mediciones/estados se conocían antes del origen. El despacho real nunca se debe presentar como covariable conocida del futuro.
+
+Productos retrospectivos PISCO y ERA5-Land quedan en el grupo de sensibilidad histórica. No son predicciones meteorológicas ni known covariates futuras.
+
+Known covariates determinísticas activas del perfil diario:
+- `calendar__day_of_week_sin`
+- `calendar__day_of_week_cos`
+- `calendar__day_of_year_sin`
+- `calendar__day_of_year_cos`
+- `calendar__month_sin`
+- `calendar__month_cos`
+- `calendar__is_weekend`
+
+Known covariates externas candidatas, pero deshabilitadas: pronósticos NWP de precipitación/temperatura, pronósticos operativos de caudal, despacho programado, indisponibilidad programada y liberación programada. Requieren forecast vintage con `issue_time`/ `available_at <= forecast_origin` y `valid_time` igual al día objetivo.
+
+**Condición del target:** el daily MWh debe ser energía integrada sobre un día completo y una frontera de medida constante. Si se deriva de 96 intervalos de potencia en MW, cada valor debe ser la potencia media de su intervalo, la unidad debe estar verificada y no debe faltar ningún intervalo: `MWh_day = sum(P_avg_MW × 0.25 h)`. No se convierten valores instantáneos ni se imputan huecos para cerrar la suma. Para las fuentes COES actualmente auditadas no existe todavía fecha de disponibilidad de etiqueta validada ni reconciliación central–medidor aprobada; este perfil está configurado, pero permanece en HOLD.
+
+## 4. Covariables del target exploratorio de 15 minutos
 
 ### Past covariates seleccionadas (escenario hidrológico B)
 
@@ -61,7 +96,7 @@ Solo se podrán activar cuando exista una vintage emitida antes del origen y val
 
 `available_at` o `issue_time` debe ser menor o igual al origen del pronóstico, y `valid_time` debe coincidir con cada timestamp del horizonte. Una observación futura descargada después del origen **no** se convierte en known covariate.
 
-## 4. Distinción temporal obligatoria
+## 5. Distinción temporal obligatoria
 
 | Campo | Significado |
 |---|---|
@@ -82,7 +117,7 @@ Reglas:
 
 El recurso COES documenta `FechaUltimoEnvio`, `EnvioFechaPeriodoAct` y otros campos como tipos `date`, pero el Help público no establece de forma suficiente cuál representa la primera disponibilidad del valor medido ni su granularidad. Ninguno se asigna automáticamente a `target_available_at`. Las capturas POST 2024/2025 disponibles no contienen fechas válidas por fila; por ello el target builder exige un campo de publicación explícitamente documentado y mantiene el entrenamiento bloqueado mientras no exista esa evidencia. Véase [COES MedidoresGeneracion POST Help](https://appserver.coes.org.pe/waMediciones/Help/Api/POST-api-MedidoresGeneracion_fechaInicio).
 
-## 5. Modelo AutoGluon seleccionado
+## 6. Modelo AutoGluon seleccionado
 
 Se fija `Chronos2` de `autogluon.timeseries==1.6.3` para los perfiles multivariantes porque admite nativamente past-only y known-future covariates. DeepAR no admite covariables exclusivamente pasadas y, por tanto, no es el motor principal para este contrato hidrológico. La matriz oficial de capacidades está en [AutoGluon TimeSeries Model Zoo](https://auto.gluon.ai/1.6/tutorials/timeseries/forecasting-model-zoo.html).
 
@@ -95,7 +130,7 @@ Las variables de calendario se generan también en `future_known`. Las variables
 
 Chronos-2 no declara soporte nativo para `static_features` en la matriz de capacidades de AutoGluon. Capacidad instalada, salto, tipo de turbina y régimen de regulación se conservan en el registro de centrales; para incorporarlos al entrenamiento se debe evaluar por separado un modelo que sí admita static features (por ejemplo, TemporalFusionTransformer), o justificar una codificación dinámica constante sin falsear la naturaleza temporal de los campos.
 
-## 6. Escenarios experimentales recomendados
+## 7. Escenarios experimentales recomendados
 
 Para estimar el aporte incremental sin cambiar origen ni target:
 
@@ -105,7 +140,7 @@ Para estimar el aporte incremental sin cambiar origen ni target:
 
 Los modelos A/B/C deben usar exactamente las mismas entidades, timestamps de test, origen, horizonte y target. Debe reportarse la pérdida de cobertura por disponibilidad de covariables. No se debe comparar A con B si B se evalúa en un subconjunto temporal diferente sin reportar y controlar esa diferencia.
 
-## 7. Perfiles y horizontes independientes
+## 8. Perfiles y horizontes independientes
 
 - `configs/experiment_daily_mwh_autogluon.yaml`: target primario `generation_energy_mwh`, MWh/día, horizonte de un paso.
 - `configs/experiment_15min_multisource.yaml`: target exploratorio `active_power_mw_15min`, MW/15 min, horizonte principal de 96 pasos (24 h), con sensibilidades 1, 4, 8, 24 y 96 pasos.
@@ -115,7 +150,7 @@ Un `TimeSeriesPredictor` tiene un único target y un único `prediction_length`.
 
 La energía diaria MWh puede obtenerse de datos de potencia únicamente si se confirma que cada valor es potencia media del intervalo, la frontera de medición es la misma, la unidad MW está certificada y la cobertura temporal del día es completa. Para intervalos de 15 min, la integración sería `sum(P_interval_average_MW * 0.25 h)` sobre los 96 intervalos. No se integra potencia instantánea ni se imputan huecos para fabricar MWh.
 
-## 8. Instalación
+## 9. Instalación
 
 Se añadió el extra `autogluon-timeseries` fijado a 1.6.3 en `pyproject.toml`. Como el lockfile debe reflejar esta dependencia adicional, desde la raíz del repositorio se debe regenerar y revisar `uv.lock` antes de usar modo bloqueado:
 
