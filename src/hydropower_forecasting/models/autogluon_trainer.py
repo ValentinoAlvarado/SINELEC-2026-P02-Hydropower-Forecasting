@@ -181,7 +181,7 @@ def train_quantile_predictor(
         verbosity=int(config.get("verbosity", 1)),
         log_to_file=True,
     )
-    hyperparameters = copy.deepcopy(config.get("hyperparameters", {"RF": {}, "XT": {}}))
+    hyperparameters = copy.deepcopy(config.get("hyperparameters", {"GBM": {}}))
     for model_params in hyperparameters.values():
         parameter_sets = model_params if isinstance(model_params, list) else [model_params]
         for parameters in parameter_sets:
