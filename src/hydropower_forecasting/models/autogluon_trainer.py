@@ -29,7 +29,10 @@ FORBIDDEN_PREDICTORS = {
     TARGET, "entity_id", "plant_id", "acquisition_id", "source_id",
     "observed_at", "available_at", "origin_time", "timestamp",
     "source_file", "file_name", "record_id", "measurement_id",
-    "run_id", "fold_id", "split", "partition",
+    "run_id", "fold_id", "split", "partition", "station_id", "station_code",
+    "plant_name", "plant_code", "asset_id", "tenant_id", "site_id",
+    "measurement_point_id", "source_manifest_id", "source_version", "license",
+    "actual", "target",
 }
 
 
@@ -72,6 +75,12 @@ def load_autogluon_config_from_mapping(config: dict[str, Any]) -> dict[str, Any]
     levels = tuple(float(q) for q in config["quantile_levels"])
     if not levels or tuple(sorted(set(levels))) != levels or any(not 0 < q < 1 for q in levels):
         raise AutoGluonIntegrationError("quantile_levels must be unique, sorted values in (0, 1).")
+    if 0.5 not in levels or not (
+        {0.05, 0.95}.issubset(levels) or {0.10, 0.90}.issubset(levels)
+    ):
+        raise AutoGluonIntegrationError(
+            "Quantile levels must include q0.5 and at least one symmetric interval pair."
+        )
     if not 0 < float(config["inner_validation_fraction"]) < 0.5:
         raise AutoGluonIntegrationError("inner_validation_fraction must be in (0, 0.5).")
     if float(config["time_limit"]) <= 0:
@@ -108,6 +117,10 @@ def validate_training_frame(
         raise AutoGluonIntegrationError("Training target must be finite and non-null.")
     if frame[list(feature_columns)].isna().all(axis=0).any():
         raise AutoGluonIntegrationError("At least one predictor is entirely missing.")
+    for column in feature_columns:
+        numeric = pd.to_numeric(frame[column], errors="coerce")
+        if (frame[column].notna() & numeric.isna()).any() or np.isinf(numeric.dropna().to_numpy()).any():
+            raise AutoGluonIntegrationError(f"Predictor {column!r} must be numeric and finite where present.")
 
 
 def _safe_component(value: str) -> str:
