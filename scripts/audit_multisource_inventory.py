@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import re
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -40,7 +41,7 @@ def candidate_fields(columns: list[str]) -> dict[str, list[str]]:
     for concept, hints in HINTS.items():
         result[concept] = [
             str(column) for column in columns
-            if any(hint in re.sub(r"[^a-z0-9]+", " ", str(column).lower()) for hint in hints)
+            if any(hint in re.sub(r"[^a-z0-9]+", " ", unicodedata.normalize("NFKD", str(column).lower()).encode("ascii", "ignore").decode("ascii")) for hint in hints)
         ]
     return result
 
