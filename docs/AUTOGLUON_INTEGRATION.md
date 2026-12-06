@@ -7,8 +7,8 @@ La integración usa la distribución modular `autogluon.tabular==1.6.3` como ext
 Referencias del proveedor:
 - Instalación modular: https://auto.gluon.ai/stable/install.html
 - API TabularPredictor: https://auto.gluon.ai/stable/api/autogluon.tabular.TabularPredictor.html
-- API fit: https://auto.gluon.ai/dev/api/autogluon.tabular.TabularPredictor.fit.html
-- API predict: https://auto.gluon.ai/dev/api/autogluon.tabular.TabularPredictor.predict.html
+- API fit: https://auto.gluon.ai/stable/api/autogluon.tabular.TabularPredictor.fit.html
+- API predict: https://auto.gluon.ai/stable/api/autogluon.tabular.TabularPredictor.predict.html
 - Repositorio y compatibilidad: https://github.com/autogluon/autogluon
 
 No se instala `autogluon` completo, `autogluon.timeseries`, `torch` ni paquetes opcionales de GPU. La cartera inicial se limita a Random Forest (`RF`) y Extra Trees (`XT`), documentados como compatibles con el problema cuantílico. Los modelos que requieran LightGBM, CatBoost, XGBoost, FastAI, redes neuronales o modelos fundacionales no se habilitan.
