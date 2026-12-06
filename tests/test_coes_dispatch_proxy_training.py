@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from scripts.train_coes_dispatch_proxy import TARGET, build_features
+from hydropower_forecasting.models.dispatch_proxy_trainer import TARGET, build_features
 
 
 def test_proxy_model_features_use_only_prior_target_observations():
