@@ -258,6 +258,14 @@ def test_real_autogluon_quantile_fit_predict_and_reload(tmp_path):
         restored, frame[["lag_1", "day_of_week"]].tail(2), cfg["quantile_levels"]
     )
     assert restored_predictions.shape == (2, 3)
+    audit_path = predictor_path / "cuda_training_audit.json"
+    persisted_audit = json.loads(audit_path.read_text(encoding="utf-8"))
+    assert persisted_audit["verified"] is True
+    assert persisted_audit["fit_completed"] is True
+    assert persisted_audit["problem_type"] == "quantile"
+    assert persisted_audit["verification_scope"] == "cuda_fit_and_quantile_predictor_contract"
+    assert persisted_audit["peak_allocated_bytes"] > persisted_audit["allocated_before_bytes"]
+    assert any("NeuralNetTorch" in name for name in persisted_audit["fitted_models"])
 
 
 def test_repository_autogluon_yaml_is_valid():

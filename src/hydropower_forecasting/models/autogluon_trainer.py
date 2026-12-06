@@ -244,7 +244,7 @@ def train_quantile_predictor(
         raise AutoGluonIntegrationError(
             f"Model path already exists and is non-empty: {predictor_path}"
         )
-    predictor_path.parent.mkdir(parents=True, exist_ok=True)
+    predictor_path.mkdir(parents=True, exist_ok=True)
     predictor = _predictor_class()(
         label=TARGET,
         problem_type="quantile",
@@ -288,8 +288,24 @@ def train_quantile_predictor(
         raise AutoGluonIntegrationError(
             "CUDA-only policy could not verify GPU memory allocation during NN_TORCH fitting."
         )
+    if getattr(predictor, "problem_type", None) != "quantile":
+        raise AutoGluonIntegrationError("Fitted AutoGluon predictor is not a quantile model.")
+    fitted_levels = tuple(float(q) for q in predictor.quantile_levels)
+    if fitted_levels != tuple(float(q) for q in config["quantile_levels"]):
+        raise AutoGluonIntegrationError(
+            f"Fitted quantile levels {fitted_levels} differ from configured levels."
+        )
+    if config.get("feature_importance", False):
+        importance = predictor.feature_importance(data=tuning_data)
+        importance.to_csv(predictor_path.with_name(predictor_path.name + "_feature_importance.csv"))
+
+    # Persist positive evidence only after every post-fit contract check succeeds.
     predictor._p02_cuda_audit = {
         "verified": True,
+        "verification_scope": "cuda_fit_and_quantile_predictor_contract",
+        "fit_completed": True,
+        "problem_type": "quantile",
+        "quantile_levels": list(fitted_levels),
         "device": "cuda:0",
         "device_name": torch.cuda.get_device_name(0),
         "torch_version": torch.__version__,
@@ -302,16 +318,6 @@ def train_quantile_predictor(
         json.dumps(predictor._p02_cuda_audit, indent=2, sort_keys=True),
         encoding="utf-8",
     )
-    if getattr(predictor, "problem_type", None) != "quantile":
-        raise AutoGluonIntegrationError("Fitted AutoGluon predictor is not a quantile model.")
-    fitted_levels = tuple(float(q) for q in predictor.quantile_levels)
-    if fitted_levels != tuple(float(q) for q in config["quantile_levels"]):
-        raise AutoGluonIntegrationError(
-            f"Fitted quantile levels {fitted_levels} differ from configured levels."
-        )
-    if config.get("feature_importance", False):
-        importance = predictor.feature_importance(data=tuning_data)
-        importance.to_csv(predictor_path.with_name(predictor_path.name + "_feature_importance.csv"))
     return predictor
 
 
@@ -518,6 +524,34 @@ def walk_forward_autogluon_evaluate(
     }
 
 
+def _hardware_metadata() -> dict[str, Any]:
+    """Describe detected CUDA capability without claiming that training was verified."""
+    metadata: dict[str, Any] = {
+        "cpu_only": None,
+        "cuda_available": None,
+        "cuda_device_name": None,
+        "torch_version": None,
+        "cuda_runtime_version": None,
+        "cuda_training_verified": False,
+        "cuda_training_audits": [],
+    }
+    try:
+        import torch
+    except (ImportError, OSError):
+        return metadata
+    available = bool(torch.cuda.is_available() and torch.cuda.device_count() > 0)
+    metadata.update(
+        {
+            "cpu_only": not available,
+            "cuda_available": available,
+            "cuda_device_name": torch.cuda.get_device_name(0) if available else None,
+            "torch_version": torch.__version__,
+            "cuda_runtime_version": torch.version.cuda,
+        }
+    )
+    return metadata
+
+
 def _dependency_versions() -> dict[str, str]:
     """Capture versions relevant to reproducibility without importing optional stacks."""
     versions: dict[str, str] = {}
@@ -585,9 +619,9 @@ def run_autogluon_experiment(
         "platform": platform.platform(),
         "software_version": "0.1.0",
         "hardware": {
+            **_hardware_metadata(),
             "processor": platform.processor(),
             "machine": platform.machine(),
-            "cpu_only": True,
         },
         "autogluon_version": None,
         "dependency_versions": _dependency_versions(),
@@ -784,6 +818,14 @@ def run_autogluon_experiment(
         if not result["predictions"].empty:
             all_predictions.append(result["predictions"])
             manifest["metrics"][str(entity_id)] = result["metrics"]
+            audit_payloads = result["predictions"]["cuda_audit_json"].dropna().unique()
+            for audit_payload in audit_payloads:
+                audit = json.loads(audit_payload)
+                manifest["hardware"]["cuda_training_audits"].append(audit)
+            audits = manifest["hardware"]["cuda_training_audits"]
+            manifest["hardware"]["cuda_training_verified"] = bool(audits) and all(
+                audit.get("verified") is True for audit in audits
+            )
     if not all_predictions:
         return finish("BLOCKED", "no_eligible_autogluon_walk_forward_folds")
     ag_predictions = pd.concat(all_predictions, ignore_index=True)
