@@ -13,8 +13,8 @@ quantile_levels: [0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95]
 # Conservative CPU-only tree portfolio; avoids optional neural/GPU/foundation models.
 presets: medium_quality
 hyperparameters:
-  RF: {}
-  XT: {}
+  RF: {criterion: squared_error}
+  XT: {criterion: squared_error}
 time_limit: 30
 num_bag_folds: 0
 num_stack_levels: 0
