@@ -6,6 +6,7 @@ import importlib.metadata
 import json
 import logging
 import platform
+import re
 import subprocess
 import uuid
 from datetime import datetime, timezone
@@ -106,6 +107,14 @@ def validate_training_frame(
         raise AutoGluonIntegrationError("Training target must be finite and non-null.")
     if frame[list(feature_columns)].isna().all(axis=0).any():
         raise AutoGluonIntegrationError("At least one predictor is entirely missing.")
+
+
+def _safe_component(value: str) -> str:
+    """Convert an external entity identifier into a safe single path component."""
+    component = re.sub(r"[^A-Za-z0-9._-]+", "_", str(value)).strip("._")
+    if not component or component in {".", ".."}:
+        raise AutoGluonIntegrationError(f"Unsafe or empty path component: {value!r}")
+    return component[:120]
 
 
 def _predictor_class() -> Any:
@@ -256,9 +265,10 @@ def walk_forward_autogluon_evaluate(
             continue
         if (train["available_at"] > origin_time).any():
             raise AutoGluonIntegrationError("Training labels/features violate available_at gate.")
-        fold_id = f"{entity_id}_h{horizon_days}_{test.iloc[0]['observed_at'].strftime('%Y%m%d')}"
+        safe_entity = _safe_component(str(entity_id))
+        fold_id = f"{safe_entity}_h{horizon_days}_{test.iloc[0]['observed_at'].strftime('%Y%m%d')}"
         model_dir_name = Path(config.get("models_dir", "models")).name or "models"
-        fold_path = base / model_dir_name / str(entity_id) / fold_id
+        fold_path = base / model_dir_name / safe_entity / fold_id
         predictor = train_quantile_predictor(
             train, feature_columns, fold_path, config, seed + origin_index
         )
@@ -311,16 +321,16 @@ def walk_forward_autogluon_evaluate(
         predictions["error"] = predictions["actual"] - predictions["q0.5"]
         predictions["absolute_error"] = predictions["error"].abs()
         predictions["squared_error"] = predictions["error"] ** 2
-        predictions.to_csv(base / f"predictions_{entity_id}.csv", index=False)
+        predictions.to_csv(base / f"predictions_{_safe_component(str(entity_id))}.csv", index=False)
         predictions[["entity_id", "timestamp", "origin_time", "actual", "q0.5",
                      "error", "absolute_error", "squared_error"]].to_csv(
-            base / f"error_analysis_{entity_id}.csv", index=False
+            base / f"error_analysis_{_safe_component(str(entity_id))}.csv", index=False
         )
     else:
         predictions.to_csv(base / f"predictions_{entity_id}.csv", index=False)
     if leaderboard_rows:
         pd.concat(leaderboard_rows, ignore_index=True).to_csv(
-            base / f"leaderboard_{entity_id}.csv", index=False
+            base / f"leaderboard_{_safe_component(str(entity_id))}.csv", index=False
         )
     return {"predictions": predictions, "metrics": metrics,
             "leaderboard_rows": len(leaderboard_rows)}
@@ -602,8 +612,8 @@ def run_autogluon_experiment(config_path: str | Path) -> dict[str, Any]:
     manifest["folds"] = [
         {"entity_id": str(entity_id), "fold_count": int(len(group)),
          "model_directories": [
-             str(Path("models") / str(entity_id) /
-                 f"{str(entity_id)}_h{horizon}_{timestamp.strftime('%Y%m%d')}")
+             str(Path("models") / _safe_component(str(entity_id)) /
+                 f"{_safe_component(str(entity_id))}_h{horizon}_{timestamp.strftime('%Y%m%d')}")
              for timestamp in group["timestamp"]
          ]}
         for entity_id, group in ag_predictions.groupby("entity_id", sort=True)
