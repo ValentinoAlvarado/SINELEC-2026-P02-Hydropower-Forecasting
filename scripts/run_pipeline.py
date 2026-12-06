@@ -17,6 +17,6 @@ parser.add_argument("--config", default="configs/experiment.yaml")
 args = parser.parse_args()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 result = run_pipeline(ROOT / args.config)
-logging.info("Run result: %s", result)
+logging.getLogger(__name__).info("Run result: %s", result)
 if result["status"] != "PASS":
     raise SystemExit(f"{result['status']}: {result.get('reason', result.get('errors'))}")
