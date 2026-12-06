@@ -1,0 +1,22 @@
+# Standalone exploratory model target. This does not replace the official plant-generation target.
+experiment_id: P02-COES-EXECUTED-DISPATCH-PROXY
+dataset: data/interim/coes_dispatch_proxy/coes_dispatch_daily_proxy.csv
+target: dispatch_mean_mw
+target_unit: MW
+target_definition: daily arithmetic mean of available H1-H48 MW-labelled slots in a COES lectcodi=6 executed-dispatch record; minimum 39/48 valid slots
+target_status: PROVISIONAL_PROXY_NOT_PLANT_METERED_GENERATION
+approved_for_official_paper_results: false
+entity_column: entity_id
+timestamp_column: observed_at
+holdout_days: 60
+minimum_training_rows: 120
+quantile_levels: [0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95]
+time_limit_seconds: 300
+seed: 20261205
+device: cuda
+num_gpus: 1
+hyperparameters:
+  NN_TORCH:
+    num_epochs: 100
+    learning_rate: 0.001
+    batch_size: 64
