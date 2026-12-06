@@ -66,8 +66,8 @@ def load_autogluon_config_from_mapping(config: dict[str, Any]) -> dict[str, Any]
         raise AutoGluonIntegrationError("feature_columns must be 'from_project' or an explicit list.")
     if not isinstance(config["hyperparameters"], dict) or not config["hyperparameters"]:
         raise AutoGluonIntegrationError("hyperparameters must be a non-empty model mapping.")
-    if set(config["hyperparameters"]) - {"RF", "XT"}:
-        raise AutoGluonIntegrationError("Only CPU quantile-capable RF and XT models are approved.")
+    if set(config["hyperparameters"]) - {"GBM"}:
+        raise AutoGluonIntegrationError("Only the CPU LightGBM (GBM) quantile model is approved.")
     if config["problem_type"] != "quantile" or config["eval_metric"] != "pinball_loss":
         raise AutoGluonIntegrationError(
             "Hydropower probabilistic mode requires problem_type=quantile and eval_metric=pinball_loss."
@@ -186,8 +186,7 @@ def train_quantile_predictor(
         parameter_sets = model_params if isinstance(model_params, list) else [model_params]
         for parameters in parameter_sets:
             if isinstance(parameters, dict):
-                parameters.setdefault("criterion", "squared_error")
-                parameters["random_state"] = int(seed)
+                parameters["seed"] = int(seed)
     predictor.fit(
         train_data=train_data,
         tuning_data=tuning_data,
@@ -439,7 +438,7 @@ def run_autogluon_experiment(
         "metrics": {}, "fold_protocol": {},
         "limitations": [
             "AutoGluon is trained independently at every outer forecast origin; runtime scales with folds.",
-            "Only RF and XT quantile-capable CPU estimators are enabled by default.",
+            "Only the CPU LightGBM (GBM) quantile estimator is enabled by default.",
             "Internal validation uses a chronological tail within the outer training fold.",
             "Feature importance is optional and based on inner tuning data, never outer test data.",
         ],
@@ -673,7 +672,7 @@ def run_autogluon_experiment(
         "time_limit_seconds_per_fold": config["time_limit"],
     }]
     model_dir_name = Path(config.get("models_dir", "models")).name or "models"
-    manifest["seed_application"] = "base_seed + outer_origin_index, applied as sklearn random_state on RF/XT"
+    manifest["seed_application"] = "base_seed + outer_origin_index, applied as LightGBM seed on GBM"
     manifest["folds"] = [
         {"entity_id": str(entity_id), "fold_count": int(len(group)),
          "seeds": sorted(group["seed"].astype(int).unique().tolist()),
