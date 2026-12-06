@@ -1,4 +1,4 @@
-"""Leakage-aware AutoGluon-TimeSeries experiment with explicit past/known covariates."""
+"""Leakage-aware Chronos-2 forecasting for one explicit target profile per run."""
 from __future__ import annotations
 
 import hashlib
@@ -15,14 +15,8 @@ import pandas as pd
 import yaml
 
 ID_COLUMN = "entity_id"
-TIME_COLUMN = "interval_end"
-TARGET = "active_power_mw_15min"
-TIMESTAMP_COLUMNS = (
-    "interval_start",
-    "interval_end",
-    "forecast_origin",
-    "target_available_at",
-)
+AG_ID_COLUMN = "item_id"
+AG_TIME_COLUMN = "timestamp"
 REQUIRED_GATES = (
     "target_unit_confirmed",
     "point_crosswalk_approved",
@@ -48,6 +42,20 @@ def load_config(path: str | Path) -> dict[str, Any]:
     return config
 
 
+def _frequency_delta(frequency: str) -> pd.Timedelta:
+    """Return a fixed interval duration supported by the canonical panel contract."""
+    try:
+        offset = pd.tseries.frequencies.to_offset(frequency)
+        nanos = offset.nanos
+    except (ValueError, TypeError) as exc:
+        raise TimeSeriesExperimentError(
+            f"Frequency {frequency!r} must be a fixed-duration pandas frequency."
+        ) from exc
+    if nanos <= 0:
+        raise TimeSeriesExperimentError("Target frequency must be positive.")
+    return pd.Timedelta(nanos, unit="ns")
+
+
 def _require_aware_timestamps(frame: pd.DataFrame, columns: list[str]) -> None:
     for column in columns:
         if column not in frame:
@@ -68,17 +76,16 @@ def _calendar_features(
     timestamp_column: str,
     timezone: str,
 ) -> pd.DataFrame:
-    """Add deterministic calendar values that are available throughout the horizon."""
+    """Create deterministic calendar values known for every timestamp in a horizon."""
     result = frame.copy()
     timestamps = pd.to_datetime(result[timestamp_column], utc=True, errors="raise")
     local = timestamps.dt.tz_convert(timezone)
-
-    minute_of_day = (
+    minute_fraction = (
         local.dt.hour * 60.0 + local.dt.minute + local.dt.second / 60.0
-    )
-    minute_fraction = minute_of_day / 1440.0
+    ) / 1440.0
     day_of_week = local.dt.dayofweek.astype(float)
     day_of_year = (local.dt.dayofyear - 1).astype(float)
+    month_fraction = (local.dt.month.astype(float) - 1.0) / 12.0
 
     result["calendar__minute_of_day_sin"] = np.sin(2.0 * math.pi * minute_fraction)
     result["calendar__minute_of_day_cos"] = np.cos(2.0 * math.pi * minute_fraction)
@@ -86,6 +93,8 @@ def _calendar_features(
     result["calendar__day_of_week_cos"] = np.cos(2.0 * math.pi * day_of_week / 7.0)
     result["calendar__day_of_year_sin"] = np.sin(2.0 * math.pi * day_of_year / 365.2425)
     result["calendar__day_of_year_cos"] = np.cos(2.0 * math.pi * day_of_year / 365.2425)
+    result["calendar__month_sin"] = np.sin(2.0 * math.pi * month_fraction)
+    result["calendar__month_cos"] = np.cos(2.0 * math.pi * month_fraction)
     result["calendar__is_weekend"] = local.dt.dayofweek.isin([5, 6]).astype(float)
     return result
 
@@ -94,38 +103,50 @@ def validate_experiment_frame(
     frame: pd.DataFrame,
     config: dict[str, Any],
 ) -> tuple[pd.DataFrame, list[str], list[str]]:
-    """Validate one target and explicit covariate roles before AutoGluon sees data.
+    """Validate one target plus explicit past/known roles before AutoGluon sees data.
 
-    Every selected past covariate must have event_time and available_at metadata.
-    Known covariates are generated deterministically here; source forecasts are not
-    admitted unless a future-vintage loader is implemented and configured.
+    A predictor has one target column. All selected past covariates must carry
+    event_time and available_at metadata and satisfy both cutoffs. Known features
+    must be deterministic or supplied by a separately vintage-audited future table.
     """
-    gates = config.get("scientific_gates", {})
-    failed_gates = [name for name in REQUIRED_GATES if gates.get(name) is not True]
-    if failed_gates:
-        raise TimeSeriesExperimentError(
-            "Scientific authorization is HOLD; unmet gates: " + ", ".join(failed_gates)
-        )
-
     target_config = config.get("target", {})
-    target = str(target_config.get("variable", TARGET))
-    if target != TARGET or target_config.get("unit") != "MW":
+    target = str(target_config.get("variable", "")).strip()
+    unit = str(target_config.get("unit", "")).strip()
+    if not target or not unit:
+        raise TimeSeriesExperimentError("target.variable and target.unit are mandatory.")
+
+    frequency = str(config.get("project", {}).get("target_frequency", "")).strip()
+    interval = _frequency_delta(frequency)
+    timestamp_column = str(target_config.get("timestamp_column", "")).strip()
+    interval_start_column = str(target_config.get("interval_start_column", "interval_start"))
+    interval_end_column = str(target_config.get("interval_end_column", "interval_end"))
+    forecast_origin_column = str(target_config.get("forecast_origin_column", "forecast_origin"))
+    target_available_column = str(
+        target_config.get("target_available_at_column", "target_available_at")
+    )
+    timestamp_semantics = str(target_config.get("timestamp_semantics", "")).strip()
+    expected_timestamp_column = {
+        "interval_start": interval_start_column,
+        "interval_end": interval_end_column,
+    }.get(timestamp_semantics)
+    if expected_timestamp_column != timestamp_column:
         raise TimeSeriesExperimentError(
-            "This trainer is restricted to active_power_mw_15min (MW). "
-            "Daily generation_energy_mwh requires a separate predictor and dataset."
+            "target.timestamp_column must match timestamp_semantics "
+            "('interval_start' or 'interval_end')."
         )
-    if config.get("project", {}).get("target_frequency") != "15min":
-        raise TimeSeriesExperimentError("This trainer accepts only a 15-minute target.")
 
     model_config = config.get("model", {})
+    if model_config.get("engine") != "AutoGluon-TimeSeries":
+        raise TimeSeriesExperimentError("This runner supports AutoGluon-TimeSeries only.")
+    if model_config.get("model") != "Chronos2":
+        raise TimeSeriesExperimentError(
+            "Chronos2 is required because this experiment uses past-only and known-future covariates."
+        )
+    if str(model_config.get("frequency", "")) != frequency:
+        raise TimeSeriesExperimentError("model.frequency must equal project.target_frequency.")
     horizon = int(model_config.get("prediction_length_steps", 0))
     if horizon < 1:
         raise TimeSeriesExperimentError("prediction_length_steps must be positive.")
-    if model_config.get("model") != "Chronos2":
-        raise TimeSeriesExperimentError(
-            "Chronos2 is required for this configuration because it supports both "
-            "past-only and known-future covariates."
-        )
 
     covariates = config.get("covariates", {})
     past_features = list(covariates.get("past", {}).get("selected", []))
@@ -134,20 +155,21 @@ def validate_experiment_frame(
     if not past_features:
         raise TimeSeriesExperimentError("At least one selected past covariate is required.")
     if not known_features:
-        raise TimeSeriesExperimentError("Deterministic known covariates must be configured.")
+        raise TimeSeriesExperimentError("At least one deterministic known covariate is required.")
     if external_known:
         raise TimeSeriesExperimentError(
-            "External known-future covariates are not enabled until a vintage-aware "
-            "forecast/schedule loader is configured. Do not pass future observations."
+            "External known-future covariates are disabled until a vintage-aware loader "
+            "proves issue_time/available_at <= forecast_origin and valid_time alignment."
         )
 
     required = {
         ID_COLUMN,
-        TIME_COLUMN,
-        TARGET,
-        "interval_start",
-        "forecast_origin",
-        "target_available_at",
+        timestamp_column,
+        interval_start_column,
+        interval_end_column,
+        forecast_origin_column,
+        target_available_column,
+        target,
         *past_features,
     }
     missing = required - set(frame.columns)
@@ -161,51 +183,54 @@ def validate_experiment_frame(
     if data[ID_COLUMN].isna().any() or data[ID_COLUMN].str.strip().eq("").any():
         raise TimeSeriesExperimentError("entity_id contains null or empty values.")
 
-    temporal_columns = [
-        "interval_start",
-        TIME_COLUMN,
-        "forecast_origin",
-        "target_available_at",
-    ]
-    _require_aware_timestamps(data, temporal_columns)
-    data[temporal_columns] = data[temporal_columns].apply(
-        lambda column: pd.to_datetime(column, utc=True, errors="coerce")
-    )
-    if data[temporal_columns].isna().any().any():
-        raise TimeSeriesExperimentError("Invalid timestamps in target temporal contract.")
+    time_columns = list(dict.fromkeys([
+        timestamp_column,
+        interval_start_column,
+        interval_end_column,
+        forecast_origin_column,
+        target_available_column,
+    ]))
+    _require_aware_timestamps(data, time_columns)
+    for column in time_columns:
+        data[column] = pd.to_datetime(data[column], utc=True, errors="coerce")
+    if data[time_columns].isna().any().any():
+        raise TimeSeriesExperimentError("Invalid timestamp in target temporal contract.")
 
-    interval_minutes = int(target_config.get("interval_minutes", 15))
-    expected_start = data[TIME_COLUMN] - pd.Timedelta(minutes=interval_minutes)
-    if not data["interval_start"].eq(expected_start).all():
+    if not data[interval_end_column].sub(data[interval_start_column]).eq(interval).all():
         raise TimeSeriesExperimentError(
-            "interval_start must equal interval_end minus the configured interval length."
+            "interval_end - interval_start must equal the configured target frequency."
         )
-    if not data["forecast_origin"].eq(data["interval_start"]).all():
+    if not data[timestamp_column].eq(data[expected_timestamp_column]).all():
         raise TimeSeriesExperimentError(
-            "Per-row forecast_origin must be the start of the corresponding target interval."
+            "The configured target timestamp column is not aligned with its interval semantics."
+        )
+    expected_origin = data[interval_start_column] - pd.Timedelta(1, unit="ns")
+    if not data[forecast_origin_column].eq(expected_origin).all():
+        raise TimeSeriesExperimentError(
+            "forecast_origin must be strictly before interval_start; the canonical rule is interval_start - 1 ns."
+        )
+    if (data[target_available_column] < data[interval_end_column]).any():
+        raise TimeSeriesExperimentError(
+            "target_available_at cannot precede the end of its target interval."
         )
 
-    data[TARGET] = pd.to_numeric(data[TARGET], errors="coerce")
-    if data[TARGET].isna().any() or not np.isfinite(data[TARGET].to_numpy(dtype=float)).all():
+    data[target] = pd.to_numeric(data[target], errors="coerce")
+    if data[target].isna().any() or not np.isfinite(data[target].to_numpy(dtype=float)).all():
         raise TimeSeriesExperimentError("Target contains null or non-finite values.")
 
-    data = data.sort_values([ID_COLUMN, TIME_COLUMN]).reset_index(drop=True)
-    if data.duplicated([ID_COLUMN, TIME_COLUMN]).any():
-        raise TimeSeriesExperimentError("Duplicate entity_id/interval_end observations.")
+    data = data.sort_values([ID_COLUMN, timestamp_column]).reset_index(drop=True)
+    if data.duplicated([ID_COLUMN, timestamp_column]).any():
+        raise TimeSeriesExperimentError(
+            f"Duplicate entity_id/{timestamp_column} observations."
+        )
 
     for entity, group in data.groupby(ID_COLUMN, sort=False):
-        differences = group[TIME_COLUMN].diff().dropna()
-        if not differences.eq(pd.Timedelta(minutes=interval_minutes)).all():
+        differences = group[timestamp_column].diff().dropna()
+        if not differences.eq(interval).all():
             raise TimeSeriesExperimentError(
-                f"Entity {entity!r} is not a complete regular {interval_minutes}-minute series."
-            )
-        if len(group) < 3 * horizon:
-            raise TimeSeriesExperimentError(
-                f"Entity {entity!r} has {len(group)} rows; at least {3*horizon} are required."
+                f"Entity {entity!r} is not a complete regular {frequency} series."
             )
 
-    # Prevent accidental predictor leakage from raw time/availability fields.
-    # Each selected feature's source must carry event_time and available_at.
     source_prefixes = sorted({feature.split("__", 1)[0] for feature in past_features})
     for source_id in source_prefixes:
         event_column = f"{source_id}__event_time"
@@ -213,35 +238,42 @@ def validate_experiment_frame(
         _require_aware_timestamps(data, [event_column, available_column])
         event_time = pd.to_datetime(data[event_column], utc=True, errors="coerce")
         available_at = pd.to_datetime(data[available_column], utc=True, errors="coerce")
-        source_values_present = data[[c for c in past_features if c.startswith(source_id + "__")]].notna().any(axis=1)
-        if event_time.loc[source_values_present].isna().any() or available_at.loc[source_values_present].isna().any():
+        source_features = [c for c in past_features if c.startswith(source_id + "__")]
+        source_values_present = data[source_features].notna().any(axis=1)
+        if event_time.loc[source_values_present].isna().any() or available_at.loc[
+            source_values_present
+        ].isna().any():
             raise TimeSeriesExperimentError(
-                f"{source_id}: covariate values have no event_time/available_at provenance."
+                f"{source_id}: a selected past value has no event_time/available_at provenance."
             )
-        if (available_at.loc[source_values_present] > data.loc[source_values_present, "forecast_origin"]).any():
+        if (
+            available_at.loc[source_values_present]
+            > data.loc[source_values_present, forecast_origin_column]
+        ).any():
             raise TimeSeriesExperimentError(
-                f"{source_id}: a selected past covariate was published after its row forecast_origin."
+                f"{source_id}: a selected past covariate was published after its forecast_origin."
             )
-        if (event_time.loc[source_values_present] > data.loc[source_values_present, "forecast_origin"]).any():
+        if (
+            event_time.loc[source_values_present]
+            > data.loc[source_values_present, forecast_origin_column]
+        ).any():
             raise TimeSeriesExperimentError(
-                f"{source_id}: a selected past covariate has event_time after its row forecast_origin."
+                f"{source_id}: a selected past covariate has event_time after forecast_origin."
             )
 
-    # All selected past covariates are numeric in this first approved model contract.
-    # Categorical outage/regime states must be explicitly encoded, not string-cast.
     for column in past_features:
         numeric = pd.to_numeric(data[column], errors="coerce")
         if numeric.isna().any() or not np.isfinite(numeric.to_numpy(dtype=float)).all():
             raise TimeSeriesExperimentError(
                 f"Past covariate {column!r} must be complete, numeric and finite. "
-                "Encode categorical operational states explicitly before selection."
+                "Encode categorical states explicitly before selecting them."
             )
         data[column] = numeric.astype(float)
 
     data = _calendar_features(
         data,
-        TIME_COLUMN,
-        str(config["project"].get("timezone", "America/Lima")),
+        timestamp_column,
+        str(config.get("project", {}).get("timezone", "America/Lima")),
     )
     missing_known = set(known_features) - set(data.columns)
     if missing_known:
@@ -268,6 +300,7 @@ def _interval_metrics(
     actual: np.ndarray,
     predictions: pd.DataFrame,
     quantiles: list[float],
+    unit: str,
 ) -> dict[str, float]:
     metrics: dict[str, float] = {}
     for quantile in quantiles:
@@ -282,8 +315,9 @@ def _interval_metrics(
         raise TimeSeriesExperimentError("AutoGluon output is missing median quantile 0.5.")
     median = predictions["0.5"].to_numpy(dtype=float)
     error = actual - median
-    metrics["mae_median_mw"] = float(np.mean(np.abs(error)))
-    metrics["rmse_median_mw"] = float(np.sqrt(np.mean(np.square(error))))
+    unit_label = unit.lower().replace("/", "_")
+    metrics[f"mae_median_{unit_label}"] = float(np.mean(np.abs(error)))
+    metrics[f"rmse_median_{unit_label}"] = float(np.sqrt(np.mean(np.square(error))))
 
     denominator = float(np.mean(np.abs(actual)))
     metrics["wql"] = (
@@ -291,9 +325,12 @@ def _interval_metrics(
         if denominator > 0
         else float("nan")
     )
-
     matrix = predictions[[f"{q:g}" for q in quantiles]].to_numpy(dtype=float)
-    crossings = np.any(np.diff(matrix, axis=1) < 0, axis=1) if len(quantiles) > 1 else np.zeros(len(actual), dtype=bool)
+    crossings = (
+        np.any(np.diff(matrix, axis=1) < 0, axis=1)
+        if len(quantiles) > 1
+        else np.zeros(len(actual), dtype=bool)
+    )
     metrics["quantile_crossing_rate"] = float(np.mean(crossings))
 
     for lower, upper, label in ((0.25, 0.75, 50), (0.10, 0.90, 80), (0.05, 0.95, 90)):
@@ -308,14 +345,14 @@ def _interval_metrics(
             if valid.any()
             else float("nan")
         )
-        metrics[f"interval_width_{label}_mw"] = (
+        metrics[f"interval_width_{label}_{unit_label}"] = (
             float(np.mean(hi[valid] - lo[valid])) if valid.any() else float("nan")
         )
     return metrics
 
 
 def run_experiment(config_path: str | Path) -> dict[str, Any]:
-    """Fit Chronos-2 and evaluate one fixed, chronological 24-hour holdout."""
+    """Fit one Chronos-2 target profile with a common-origin chronological holdout."""
     started = time.monotonic()
     config_path = Path(config_path).resolve()
     config = load_config(config_path)
@@ -331,72 +368,102 @@ def run_experiment(config_path: str | Path) -> dict[str, Any]:
         }
 
     project_root = config_path.parent.parent
+    target_config = config["target"]
+    target = str(target_config["variable"])
+    unit = str(target_config["unit"])
+    timestamp_column = str(target_config["timestamp_column"])
+    interval_start_column = str(target_config.get("interval_start_column", "interval_start"))
+    forecast_origin_column = str(target_config.get("forecast_origin_column", "forecast_origin"))
+    target_available_column = str(
+        target_config.get("target_available_at_column", "target_available_at")
+    )
+    frequency = str(config["project"]["target_frequency"])
+    interval = _frequency_delta(frequency)
+    horizon = int(config["model"]["prediction_length_steps"])
+    quantiles = [float(q) for q in config["model"]["quantiles"]]
+    if tuple(sorted(set(quantiles))) != tuple(quantiles) or any(
+        not 0 < q < 1 for q in quantiles
+    ):
+        raise TimeSeriesExperimentError("Quantiles must be unique, increasing and in (0, 1).")
+
     dataset_path = (project_root / config["data"]["training_table"]).resolve()
     if not dataset_path.is_file():
         raise TimeSeriesExperimentError(f"Training table not found: {dataset_path}")
-
     raw = pd.read_csv(dataset_path)
     data, past_features, known_features = validate_experiment_frame(raw, config)
-    horizon = int(config["model"]["prediction_length_steps"])
-    quantiles = [float(q) for q in config["model"]["quantiles"]]
-    if tuple(sorted(set(quantiles))) != tuple(quantiles) or any(not 0 < q < 1 for q in quantiles):
-        raise TimeSeriesExperimentError("Quantiles must be unique, increasing and in (0, 1).")
 
-    # One common forecast origin across all entities. Test labels are reserved
-    # exclusively for scoring; no test-row past covariates are sent to predict().
+    # Every entity must share the same first target timestamp and forecast origin.
     test = (
         data.groupby(ID_COLUMN, sort=False)
         .tail(horizon)
-        .sort_values([ID_COLUMN, TIME_COLUMN])
+        .sort_values([ID_COLUMN, timestamp_column])
         .reset_index(drop=True)
     )
-    test_start = test["interval_start"].min()
-    test_origins = test.groupby(ID_COLUMN)["interval_start"].min()
-    if test_origins.nunique() != 1 or test_origins.iloc[0] != test_start:
-        raise TimeSeriesExperimentError("All entities must share one holdout forecast origin.")
-    test_timestamps = test.groupby(ID_COLUMN)[TIME_COLUMN].apply(lambda values: tuple(values))
-    if test_timestamps.nunique() != 1:
-        raise TimeSeriesExperimentError("All entities must have the same complete holdout timestamps.")
-
-    train = data.loc[data[TIME_COLUMN] <= test_start].copy()
-    # The label is usable for training only if its actual publication time is no
-    # later than the single forecast origin. No fill-forward or assumed latency.
-    train = train.loc[train["target_available_at"] <= test_start].copy()
-    for entity, group in train.groupby(ID_COLUMN, sort=False):
-        if group[TIME_COLUMN].max() != test_start:
-            raise TimeSeriesExperimentError(
-                f"Entity {entity!r} has no target label available at the forecast origin; "
-                "cannot create a contiguous 96-step forecast without changing the origin."
-            )
-        if not group[TIME_COLUMN].diff().dropna().eq(pd.Timedelta(minutes=15)).all():
-            raise TimeSeriesExperimentError(
-                f"Entity {entity!r} has a gap after target-availability filtering."
-            )
-    if train.groupby(ID_COLUMN).size().min() < 2 * horizon:
+    first_timestamps = test.groupby(ID_COLUMN, sort=False)[timestamp_column].first()
+    first_origins = test.groupby(ID_COLUMN, sort=False)[forecast_origin_column].first()
+    if first_timestamps.nunique() != 1 or first_origins.nunique() != 1:
         raise TimeSeriesExperimentError(
-            "After target-availability filtering, at least two forecast horizons of history are required per entity."
+            "All entities must share one common forecast origin and one aligned holdout start."
         )
+    common_origin = first_origins.iloc[0]
+    first_target_timestamp = first_timestamps.iloc[0]
+    expected_holdout_times = test.groupby(ID_COLUMN, sort=False)[timestamp_column].apply(
+        lambda values: tuple(values)
+    )
+    if expected_holdout_times.nunique() != 1:
+        raise TimeSeriesExperimentError(
+            "All entities must have identical complete timestamps across the holdout horizon."
+        )
+
+    last_train_timestamp = first_target_timestamp - interval
+    train = data.loc[data[timestamp_column] <= last_train_timestamp].copy()
+    # Historical target labels are admitted only after actual publication.
+    train = train.loc[train[target_available_column] <= common_origin].copy()
+    minimum_history = int(config.get("validation", {}).get(
+        "minimum_training_steps", max(2 * horizon, 2)
+    ))
+    for entity, group in train.groupby(ID_COLUMN, sort=False):
+        if group[timestamp_column].max() != last_train_timestamp:
+            raise TimeSeriesExperimentError(
+                f"Entity {entity!r} has no target label available at the common forecast origin "
+                "or has a gap at the end of training history."
+            )
+        if not group[timestamp_column].diff().dropna().eq(interval).all():
+            raise TimeSeriesExperimentError(
+                f"Entity {entity!r} has an incomplete training timeline after label-availability filtering."
+            )
+        if len(group) < minimum_history:
+            raise TimeSeriesExperimentError(
+                f"Entity {entity!r} has {len(group)} eligible training steps; "
+                f"minimum_training_steps={minimum_history}."
+            )
 
     try:
         import torch
         from autogluon.timeseries import TimeSeriesDataFrame, TimeSeriesPredictor
     except (ImportError, OSError) as exc:
         raise TimeSeriesExperimentError(
-            "AutoGluon-TimeSeries 1.6.3 is missing. Install the autogluon-timeseries extra."
+            "AutoGluon-TimeSeries is missing. Install the autogluon-timeseries extra."
         ) from exc
-
     if not torch.cuda.is_available() or torch.cuda.device_count() < 1:
-        raise TimeSeriesExperimentError("CUDA-only Chronos2 experiment blocked: no CUDA GPU is visible.")
+        raise TimeSeriesExperimentError(
+            "CUDA-only Chronos2 experiment blocked: no CUDA GPU is visible."
+        )
 
-    train_model = train[[ID_COLUMN, TIME_COLUMN, TARGET, *past_features, *known_features]].copy()
-    train_model[TIME_COLUMN] = _to_ag_timestamp(train_model[TIME_COLUMN])
+    train_model = train[
+        [ID_COLUMN, timestamp_column, target, *past_features, *known_features]
+    ].copy()
+    train_model = train_model.rename(columns={timestamp_column: AG_TIME_COLUMN})
+    train_model[AG_TIME_COLUMN] = _to_ag_timestamp(train_model[AG_TIME_COLUMN])
     train_ts = TimeSeriesDataFrame.from_data_frame(
         train_model,
         id_column=ID_COLUMN,
-        timestamp_column=TIME_COLUMN,
+        timestamp_column=AG_TIME_COLUMN,
     )
 
-    output_root = (project_root / config.get("output_dir", "outputs/autogluon_timeseries_15min")).resolve()
+    output_root = (
+        project_root / config.get("output_dir", f"outputs/autogluon_{target}")
+    ).resolve()
     run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ") + "_" + uuid.uuid4().hex[:8]
     output = output_root / run_id
     model_path = output / "predictor"
@@ -404,14 +471,14 @@ def run_experiment(config_path: str | Path) -> dict[str, Any]:
 
     hyperparameters = config["model"].get("hyperparameters", {})
     if set(hyperparameters) != {"Chronos2"}:
-        raise TimeSeriesExperimentError("Exactly the configured Chronos2 model must be selected.")
+        raise TimeSeriesExperimentError("Exactly one Chronos2 model must be selected.")
     if hyperparameters["Chronos2"].get("device") != "cuda":
         raise TimeSeriesExperimentError("Chronos2 must be explicitly configured with device=cuda.")
 
     predictor = TimeSeriesPredictor(
-        target=TARGET,
+        target=target,
         prediction_length=horizon,
-        freq="15min",
+        freq=frequency,
         path=str(model_path),
         eval_metric="WQL",
         quantile_levels=quantiles,
@@ -433,19 +500,23 @@ def run_experiment(config_path: str | Path) -> dict[str, Any]:
     fitted_models = list(predictor.model_names())
     if not predictor.is_fit or not any("Chronos2" in name for name in fitted_models):
         raise TimeSeriesExperimentError(
-            f"AutoGluon did not fit Chronos2; fitted models={fitted_models!r}."
+            f"AutoGluon did not fit Chronos2; fitted_models={fitted_models!r}."
         )
 
-    # AutoGluon requires future values for every configured known covariate and
-    # all prediction timestamps. Past covariates are deliberately absent here.
     future_template = predictor.make_future_data_frame(train_ts)
-    future_frame = future_template.reset_index() if isinstance(future_template.index, pd.MultiIndex) else future_template.copy()
-    if not {"item_id", "timestamp"}.issubset(future_frame.columns):
-        raise TimeSeriesExperimentError("AutoGluon future template lacks item_id/timestamp.")
+    future_frame = (
+        future_template.reset_index()
+        if isinstance(future_template.index, pd.MultiIndex)
+        else future_template.copy()
+    )
+    if not {AG_ID_COLUMN, AG_TIME_COLUMN}.issubset(future_frame.columns):
+        raise TimeSeriesExperimentError(
+            "AutoGluon future template lacks item_id/timestamp columns."
+        )
     future_frame = _calendar_features(
         future_frame,
-        "timestamp",
-        str(config["project"].get("timezone", "America/Lima")),
+        AG_TIME_COLUMN,
+        str(config.get("project", {}).get("timezone", "America/Lima")),
     )
     missing_future = set(known_features) - set(future_frame.columns)
     if missing_future:
@@ -453,47 +524,62 @@ def run_experiment(config_path: str | Path) -> dict[str, Any]:
             f"Future known-covariate frame is incomplete: {sorted(missing_future)}"
         )
 
-    expected_test = test[[ID_COLUMN, TIME_COLUMN]].rename(
-        columns={ID_COLUMN: "item_id", TIME_COLUMN: "timestamp"}
+    expected_test = test[[ID_COLUMN, timestamp_column]].rename(
+        columns={ID_COLUMN: AG_ID_COLUMN, timestamp_column: AG_TIME_COLUMN}
     ).copy()
-    expected_test["timestamp"] = _to_ag_timestamp(expected_test["timestamp"])
-    expected_keys = set(map(tuple, expected_test[["item_id", "timestamp"]].to_numpy()))
-    actual_keys = set(map(tuple, future_frame[["item_id", "timestamp"]].to_numpy()))
+    expected_test[AG_TIME_COLUMN] = _to_ag_timestamp(expected_test[AG_TIME_COLUMN])
+    expected_keys = set(
+        map(tuple, expected_test.astype({AG_ID_COLUMN: str})[[AG_ID_COLUMN, AG_TIME_COLUMN]].to_numpy())
+    )
+    actual_keys = set(
+        map(tuple, future_frame.astype({AG_ID_COLUMN: str})[[AG_ID_COLUMN, AG_TIME_COLUMN]].to_numpy())
+    )
     if expected_keys != actual_keys:
         raise TimeSeriesExperimentError(
             "AutoGluon future timestamps do not exactly match the reserved test horizon."
         )
 
     known_ts = TimeSeriesDataFrame.from_data_frame(
-        future_frame[["item_id", "timestamp", *known_features]],
-        id_column="item_id",
-        timestamp_column="timestamp",
+        future_frame[[AG_ID_COLUMN, AG_TIME_COLUMN, *known_features]],
+        id_column=AG_ID_COLUMN,
+        timestamp_column=AG_TIME_COLUMN,
     )
-    forecasts = predictor.predict(train_ts, known_covariates=known_ts).reset_index()
-    forecasts = forecasts.rename(columns={"item_id": ID_COLUMN, "timestamp": TIME_COLUMN})
+    forecasts = predictor.predict(
+        train_ts,
+        known_covariates=known_ts,
+        model="Chronos2",
+    ).reset_index()
+    forecasts = forecasts.rename(columns={
+        AG_ID_COLUMN: ID_COLUMN,
+        AG_TIME_COLUMN: timestamp_column,
+    })
 
-    actual = test[[ID_COLUMN, TIME_COLUMN, TARGET]].copy()
-    actual[TIME_COLUMN] = _to_ag_timestamp(actual[TIME_COLUMN])
+    actual = test[[ID_COLUMN, timestamp_column, target]].copy()
+    actual[timestamp_column] = _to_ag_timestamp(actual[timestamp_column])
     predictions = actual.merge(
         forecasts,
-        on=[ID_COLUMN, TIME_COLUMN],
+        on=[ID_COLUMN, timestamp_column],
         how="inner",
         validate="one_to_one",
     )
     if len(predictions) != len(actual):
-        raise TimeSeriesExperimentError("Forecast rows do not align one-to-one with holdout targets.")
+        raise TimeSeriesExperimentError(
+            "Chronos2 forecast rows do not align one-to-one with holdout targets."
+        )
 
-    actual_values = predictions[TARGET].to_numpy(dtype=float)
+    actual_values = predictions[target].to_numpy(dtype=float)
     quantile_frame = predictions[[f"{q:g}" for q in quantiles]].copy()
     if not np.isfinite(quantile_frame.to_numpy(dtype=float)).all():
         raise TimeSeriesExperimentError("Chronos2 returned non-finite quantile predictions.")
-    metrics = _interval_metrics(actual_values, quantile_frame, quantiles)
+    metrics = _interval_metrics(actual_values, quantile_frame, quantiles, unit)
 
     torch.cuda.synchronize()
-    peak_allocated = int(torch.cuda.max_memory_allocated())
     allocated_after = int(torch.cuda.memory_allocated())
-    if max(peak_allocated, allocated_after) <= allocated_before:
-        raise TimeSeriesExperimentError("Chronos2 CUDA allocation could not be evidenced.")
+    peak_allocated = int(torch.cuda.max_memory_allocated())
+    if max(allocated_after, peak_allocated) <= allocated_before:
+        raise TimeSeriesExperimentError(
+            "Chronos2 CUDA execution was not evidenced by an increase in allocated GPU memory."
+        )
 
     predictions_path = output / "holdout_forecasts.csv"
     predictions.to_csv(predictions_path, index=False)
@@ -501,15 +587,17 @@ def run_experiment(config_path: str | Path) -> dict[str, Any]:
         "status": "COMPLETED",
         "experiment_id": config["project"].get("experiment_id"),
         "target_profile": config["project"].get("target_profile"),
-        "target": TARGET,
-        "target_unit": "MW",
-        "target_semantics": config["target"].get("interpretation"),
-        "frequency": "15min",
+        "target": target,
+        "target_unit": unit,
+        "target_semantics": target_config.get("interpretation"),
+        "frequency": frequency,
+        "timestamp_column": timestamp_column,
+        "timestamp_semantics": target_config.get("timestamp_semantics"),
         "prediction_length_steps": horizon,
-        "horizon_hours": horizon * 0.25,
-        "forecast_origin": test_start.isoformat(),
-        "holdout_start": str(predictions[TIME_COLUMN].min()),
-        "holdout_end": str(predictions[TIME_COLUMN].max()),
+        "forecast_horizon": str(interval * horizon),
+        "forecast_origin": common_origin.isoformat(),
+        "holdout_start": str(predictions[timestamp_column].min()),
+        "holdout_end": str(predictions[timestamp_column].max()),
         "entities": sorted(data[ID_COLUMN].astype(str).unique().tolist()),
         "training_rows": int(len(train)),
         "holdout_rows": int(len(test)),
@@ -534,10 +622,10 @@ def run_experiment(config_path: str | Path) -> dict[str, Any]:
         "scientific_gates": gates,
         "artifacts": ["predictor/", "holdout_forecasts.csv"],
         "limitations": [
-            "This is an exploratory 15-minute MW target, not daily MWh generation.",
-            "The target unit, measurement boundary and point crosswalk must be approved before use.",
-            "The model receives only the selected past covariates and explicit known covariates.",
-            "Calendar covariates are deterministic; future operational/weather covariates remain disabled until vintage-audited.",
+            "One TimeSeriesPredictor contains exactly one target column and one prediction_length.",
+            "The primary daily MWh target and exploratory 15-minute MW target require separate runs.",
+            "External future NWP/operational covariates remain disabled until vintages are audited.",
+            "The target availability timestamp must be a verified source publication time, never a synthetic interval-end timestamp.",
         ],
     }
     (output / "run_manifest.json").write_text(
