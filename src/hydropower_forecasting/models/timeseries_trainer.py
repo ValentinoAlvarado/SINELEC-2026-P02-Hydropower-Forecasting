@@ -99,6 +99,332 @@ def _calendar_features(
     return result
 
 
+
+def quality_control_panel(
+    frame: pd.DataFrame,
+    config: dict[str, Any],
+) -> tuple[dict[str, Any], pd.DataFrame, pd.DataFrame]:
+    """Audit a canonical panel without dropping, sorting away, or imputing observations.
+
+    Calendar rows must already exist for every entity/date. Missing measurements remain
+    NaN and are reported; any missing target or selected past feature blocks model fitting.
+    """
+    project = config.get("project", {})
+    target_cfg = config.get("target", {})
+    covariates = config.get("covariates", {})
+    target = str(target_cfg.get("variable", ""))
+    timestamp = str(target_cfg.get("timestamp_column", "interval_start"))
+    start_col = str(target_cfg.get("interval_start_column", "interval_start"))
+    end_col = str(target_cfg.get("interval_end_column", "interval_end"))
+    origin_col = str(target_cfg.get("forecast_origin_column", "forecast_origin"))
+    available_col = str(target_cfg.get("target_available_at_column", "target_available_at"))
+    frequency = str(project.get("target_frequency", "1D"))
+    timezone = str(project.get("timezone", "America/Lima"))
+    past_features = list(covariates.get("past", {}).get("selected", []))
+    report: dict[str, Any] = {
+        "status": "FAIL",
+        "frequency": frequency,
+        "timezone": timezone,
+        "target": target,
+        "input_rows": int(len(frame)),
+        "entities": 0,
+        "checks": {},
+        "blocking_issues": [],
+        "warnings": [],
+        "policy": {
+            "preserve_all_calendar_rows": True,
+            "drop_rows": False,
+            "impute_target": False,
+            "impute_past_covariates": False,
+            "missing_target_or_selected_past_covariate_blocks_training": True,
+        },
+    }
+    diagnostics = pd.DataFrame()
+    calendar_gaps = pd.DataFrame()
+    required = {
+        ID_COLUMN, timestamp, start_col, end_col, origin_col,
+        available_col, target, *past_features,
+    }
+    missing_columns = sorted(required - set(frame.columns))
+    if missing_columns:
+        report["blocking_issues"].append(
+            f"missing_required_columns:{','.join(missing_columns)}"
+        )
+        report["checks"]["required_columns"] = {
+            "status": "FAIL", "missing": missing_columns
+        }
+        return report, diagnostics, calendar_gaps
+
+    data = frame.copy()
+    data[ID_COLUMN] = data[ID_COLUMN].astype("string")
+    if data[ID_COLUMN].isna().any() or data[ID_COLUMN].str.strip().eq("").any():
+        report["blocking_issues"].append("null_or_empty_entity_id")
+    base_time_columns = [timestamp, start_col, end_col, origin_col]
+    try:
+        _require_aware_timestamps(data, base_time_columns)
+        for column in base_time_columns:
+            data[column] = pd.to_datetime(data[column], utc=True, errors="coerce")
+    except TimeSeriesExperimentError as exc:
+        report["blocking_issues"].append(f"invalid_timestamp_timezone:{exc}")
+    invalid_time_count = int(data[base_time_columns].isna().any(axis=1).sum())
+    report["checks"]["timestamp_validity"] = {
+        "status": "PASS" if invalid_time_count == 0 else "FAIL",
+        "rows_with_invalid_timestamps": invalid_time_count,
+    }
+    if invalid_time_count:
+        report["blocking_issues"].append("null_or_invalid_panel_timestamps")
+
+    if invalid_time_count == 0:
+        interval = _frequency_delta(frequency)
+        duration_bad = ~data[end_col].sub(data[start_col]).eq(interval)
+        timestamp_bad = ~data[timestamp].eq(data[start_col if target_cfg.get(
+            "timestamp_semantics"
+        ) == "interval_start" else end_col])
+        origin_bad = ~data[origin_col].eq(data[start_col] - pd.Timedelta(1, unit="ns"))
+        report["checks"]["interval_contract"] = {
+            "status": "PASS" if not (duration_bad | timestamp_bad | origin_bad).any() else "FAIL",
+            "wrong_interval_duration_rows": int(duration_bad.sum()),
+            "timestamp_semantics_mismatch_rows": int(timestamp_bad.sum()),
+            "forecast_origin_mismatch_rows": int(origin_bad.sum()),
+        }
+        if (duration_bad | timestamp_bad | origin_bad).any():
+            report["blocking_issues"].append("interval_or_forecast_origin_contract_violation")
+
+        if frequency == "1D":
+            local = data[start_col].dt.tz_convert(timezone)
+            non_midnight = (
+                local.dt.hour.ne(0) | local.dt.minute.ne(0)
+                | local.dt.second.ne(0) | local.dt.microsecond.ne(0)
+                | local.dt.nanosecond.ne(0)
+            )
+            report["checks"]["daily_local_midnight"] = {
+                "status": "PASS" if not non_midnight.any() else "FAIL",
+                "non_midnight_rows": int(non_midnight.sum()),
+            }
+            if non_midnight.any():
+                report["blocking_issues"].append("daily_timestamps_not_local_midnight")
+
+    duplicate_count = int(data.duplicated([ID_COLUMN, timestamp], keep=False).sum())
+    report["checks"]["duplicate_entity_timestamp"] = {
+        "status": "PASS" if duplicate_count == 0 else "FAIL",
+        "duplicate_rows": duplicate_count,
+    }
+    if duplicate_count:
+        report["blocking_issues"].append("duplicate_entity_timestamp")
+
+    gap_rows: list[dict[str, Any]] = []
+    coverage: list[dict[str, Any]] = []
+    if invalid_time_count == 0:
+        interval = _frequency_delta(frequency)
+        for entity, group in data.groupby(ID_COLUMN, sort=True, dropna=False):
+            observed = pd.DatetimeIndex(group[timestamp].dropna().sort_values().unique())
+            if observed.empty:
+                continue
+            expected = pd.date_range(observed.min(), observed.max(), freq=interval)
+            missing_dates = expected.difference(observed)
+            for missing_timestamp in missing_dates:
+                gap_rows.append({
+                    "entity_id": str(entity),
+                    timestamp: missing_timestamp.isoformat(),
+                    "gap_type": "missing_calendar_row",
+                })
+            coverage.append({
+                "entity_id": str(entity),
+                "first_timestamp": observed.min().isoformat(),
+                "last_timestamp": observed.max().isoformat(),
+                "observed_rows": int(len(observed)),
+                "expected_rows": int(len(expected)),
+                "missing_calendar_rows": int(len(missing_dates)),
+                "calendar_coverage_fraction": (
+                    float(len(observed) / len(expected)) if len(expected) else 0.0
+                ),
+            })
+    calendar_gaps = pd.DataFrame(gap_rows)
+    missing_calendar_rows = int(len(calendar_gaps))
+    report["entities"] = int(data[ID_COLUMN].nunique(dropna=True))
+    report["calendar_coverage_by_entity"] = coverage
+    report["checks"]["continuous_calendar_spine"] = {
+        "status": "PASS" if missing_calendar_rows == 0 else "FAIL",
+        "missing_calendar_rows": missing_calendar_rows,
+        "calendar_rows_are_inserted_automatically": False,
+    }
+    if missing_calendar_rows:
+        report["blocking_issues"].append("calendar_spine_has_missing_timestamps")
+
+    # Target missingness is measured, not repaired. A missing target label is never zero.
+    target_raw = data[target]
+    target_numeric = pd.to_numeric(target_raw, errors="coerce")
+    target_missing = target_raw.isna() | target_numeric.isna()
+    target_nonfinite = (~target_missing) & ~np.isfinite(target_numeric.to_numpy(dtype=float))
+    target_negative = (~target_missing) & target_numeric.lt(0)
+    target_missing_count = int(target_missing.sum())
+    report["target_quality"] = {
+        "observed_values": int((~target_missing).sum()),
+        "missing_or_non_numeric": target_missing_count,
+        "missing_fraction": float(target_missing.mean()) if len(data) else 1.0,
+        "non_finite_values": int(target_nonfinite.sum()),
+        "negative_values": int(target_negative.sum()),
+        "imputation_applied": False,
+    }
+    if target_nonfinite.any() or target_negative.any():
+        report["blocking_issues"].append("target_has_nonfinite_or_negative_values")
+    if target_missing_count:
+        report["blocking_issues"].append("target_missingness_blocks_training")
+
+    target_available = data[available_col]
+    if target_available.notna().any():
+        try:
+            aware_values = target_available.dropna()
+            if not all(pd.Timestamp(value).tzinfo is not None for value in aware_values):
+                raise ValueError("target_available_at contains timezone-naive values")
+            target_available = pd.to_datetime(target_available, utc=True, errors="coerce")
+        except (TypeError, ValueError) as exc:
+            report["blocking_issues"].append(f"invalid_target_availability_timestamp:{exc}")
+            target_available = pd.Series(pd.NaT, index=data.index, dtype="datetime64[ns, UTC]")
+    else:
+        target_available = pd.Series(pd.NaT, index=data.index, dtype="datetime64[ns, UTC]")
+    observed_target = ~target_missing
+    missing_label_availability = observed_target & target_available.isna()
+    early_label_availability = (
+        observed_target & target_available.notna() & target_available.lt(data[end_col])
+    )
+    report["checks"]["target_availability"] = {
+        "status": "PASS" if not (
+            missing_label_availability | early_label_availability
+        ).any() else "FAIL",
+        "observed_targets_without_available_at": int(missing_label_availability.sum()),
+        "available_at_before_interval_end": int(early_label_availability.sum()),
+    }
+    if (missing_label_availability | early_label_availability).any():
+        report["blocking_issues"].append("target_availability_contract_violation")
+
+    diagnostics = data[[ID_COLUMN, timestamp]].copy()
+    diagnostics["target_missing"] = target_missing.to_numpy()
+    selected_missing = pd.Series(False, index=data.index)
+    feature_missing_counts: dict[str, int] = {}
+    feature_nonfinite_counts: dict[str, int] = {}
+    for feature in past_features:
+        raw_values = data[feature]
+        numeric = pd.to_numeric(raw_values, errors="coerce")
+        missing = raw_values.isna() | numeric.isna()
+        nonfinite = (~missing) & ~np.isfinite(numeric.to_numpy(dtype=float))
+        feature_missing_counts[feature] = int(missing.sum())
+        feature_nonfinite_counts[feature] = int(nonfinite.sum())
+        selected_missing |= missing
+        diagnostics[f"missing__{feature}"] = missing.to_numpy()
+        if nonfinite.any():
+            report["blocking_issues"].append(f"nonfinite_covariate:{feature}")
+        lowered = feature.lower()
+        if any(token in lowered for token in ("streamflow", "precipitation")):
+            negative = (~missing) & numeric.lt(0)
+            if negative.any():
+                report["blocking_issues"].append(
+                    f"negative_physically_invalid_covariate:{feature}"
+                )
+    report["past_covariate_quality"] = {
+        "missing_by_feature": feature_missing_counts,
+        "nonfinite_by_feature": feature_nonfinite_counts,
+        "rows_with_any_selected_missing": int(selected_missing.sum()),
+        "imputation_applied": False,
+    }
+    if selected_missing.any():
+        report["blocking_issues"].append("selected_past_covariate_missingness_blocks_training")
+
+    source_prefixes = sorted({feature.split("__", 1)[0] for feature in past_features})
+    for source_id in source_prefixes:
+        event_column = f"{source_id}__event_time"
+        available_column = f"{source_id}__available_at"
+        if event_column not in data or available_column not in data:
+            report["blocking_issues"].append(f"missing_source_provenance_columns:{source_id}")
+            continue
+        source_features = [c for c in past_features if c.startswith(source_id + "__")]
+        has_value = data[source_features].notna().any(axis=1)
+        try:
+            for column in (event_column, available_column):
+                values = data.loc[has_value, column].dropna()
+                if not all(pd.Timestamp(value).tzinfo is not None for value in values):
+                    raise ValueError(f"{column} contains timezone-naive values")
+            event_time = pd.to_datetime(data[event_column], utc=True, errors="coerce")
+            available_at = pd.to_datetime(data[available_column], utc=True, errors="coerce")
+        except (TypeError, ValueError) as exc:
+            report["blocking_issues"].append(f"invalid_source_provenance:{source_id}:{exc}")
+            continue
+        missing_provenance = has_value & (event_time.isna() | available_at.isna())
+        future_event = has_value & event_time.notna() & event_time.gt(data[origin_col])
+        late_publication = has_value & available_at.notna() & available_at.gt(data[origin_col])
+        if missing_provenance.any():
+            report["blocking_issues"].append(f"missing_source_provenance:{source_id}")
+        if future_event.any():
+            report["blocking_issues"].append(f"future_event_time:{source_id}")
+        if late_publication.any():
+            report["blocking_issues"].append(f"late_available_at:{source_id}")
+
+    report["checks"]["source_provenance_and_causality"] = {
+        "status": "FAIL" if any(
+            item.startswith((
+                "missing_source_provenance", "invalid_source_provenance",
+                "future_event_time", "late_available_at",
+                "missing_source_provenance_columns",
+            ))
+            for item in report["blocking_issues"]
+        ) else "PASS",
+    }
+    diagnostics["any_selected_past_covariate_missing"] = selected_missing.to_numpy()
+    diagnostics["model_row_has_missing_required_value"] = (
+        target_missing | selected_missing
+    ).to_numpy()
+
+    fatal_prefixes = (
+        "missing_required_columns", "null_or_empty_entity_id",
+        "invalid_timestamp_timezone", "null_or_invalid_panel_timestamps",
+        "interval_or_forecast_origin_contract_violation",
+        "daily_timestamps_not_local_midnight", "duplicate_entity_timestamp",
+        "calendar_spine_has_missing_timestamps",
+        "target_has_nonfinite_or_negative_values",
+        "invalid_target_availability_timestamp",
+        "target_availability_contract_violation",
+        "nonfinite_covariate", "negative_physically_invalid_covariate",
+        "missing_source_provenance", "invalid_source_provenance",
+        "future_event_time", "late_available_at",
+    )
+    fatal = any(issue.startswith(fatal_prefixes) for issue in report["blocking_issues"])
+    report["status"] = "FAIL" if fatal else (
+        "HOLD" if report["blocking_issues"] else "PASS"
+    )
+    report["model_ready"] = report["status"] == "PASS"
+    report["rows_preserved"] = int(len(data))
+    report["rows_dropped"] = 0
+    report["blocking_issues"] = sorted(set(report["blocking_issues"]))
+    return report, diagnostics, calendar_gaps
+
+
+def _persist_quality_control(
+    project_root: Path,
+    report: dict[str, Any],
+    diagnostics: pd.DataFrame,
+    calendar_gaps: pd.DataFrame,
+    report_root: str = "outputs/quality_control_daily",
+) -> dict[str, str]:
+    """Persist unique, non-overwriting QC artifacts for every attempted model run."""
+    run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ") + "_" + uuid.uuid4().hex[:8]
+    output = (project_root / report_root / run_id).resolve()
+    output.mkdir(parents=True, exist_ok=False)
+    report_path = output / "quality_control_report.json"
+    diagnostics_path = output / "row_missingness.csv"
+    gaps_path = output / "calendar_gaps.csv"
+    diagnostics.to_csv(diagnostics_path, index=False)
+    calendar_gaps.to_csv(gaps_path, index=False)
+    report["artifacts"] = {
+        "report": str(report_path),
+        "row_missingness": str(diagnostics_path),
+        "calendar_gaps": str(gaps_path),
+    }
+    report_path.write_text(
+        json.dumps(report, indent=2, ensure_ascii=False, default=str) + "\n",
+        encoding="utf-8",
+    )
+    return report["artifacts"]
+
 def validate_experiment_frame(
     frame: pd.DataFrame,
     config: dict[str, Any],
