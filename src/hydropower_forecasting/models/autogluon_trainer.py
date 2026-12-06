@@ -9,6 +9,7 @@ import logging
 import platform
 import re
 import subprocess
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -279,8 +280,9 @@ def walk_forward_autogluon_evaluate(
     step_days: int = 1,
     horizon_days: int = 1,
     seed: int = 20261205,
+    deadline_monotonic: float | None = None,
 ) -> dict[str, Any]:
-    """Evaluate AutoGluon on exactly the existing expanding-window outer folds."""
+    """Evaluate AutoGluon on existing expanding-window folds within a shared deadline."""
     feature_columns = list(feature_columns)
     validate_training_frame(frame, TARGET, feature_columns, config.get("forbidden_columns", []))
     data = _prepare_daily_frame(frame, TARGET, feature_columns)
@@ -289,7 +291,11 @@ def walk_forward_autogluon_evaluate(
     records: list[dict[str, Any]] = []
     leaderboard_rows: list[pd.DataFrame] = []
     quantiles = tuple(float(q) for q in config["quantile_levels"])
+    budget_exhausted = False
     for origin_index in range(min_train_days, len(data), step_days):
+        if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+            budget_exhausted = True
+            break
         test = data.iloc[origin_index:origin_index + 1]
         if test.empty or test[[TARGET, *feature_columns]].isna().any().any():
             continue
@@ -304,8 +310,18 @@ def walk_forward_autogluon_evaluate(
         fold_id = f"{safe_entity}_h{horizon_days}_{test.iloc[0]['observed_at'].strftime('%Y%m%d')}"
         model_dir_name = Path(config.get("models_dir", "models")).name or "models"
         fold_path = base / model_dir_name / safe_entity / fold_id
+        fold_config = config
+        if deadline_monotonic is not None:
+            remaining = deadline_monotonic - time.monotonic()
+            # Reserve time for prediction, artifact writes and manifest finalization.
+            fit_budget = min(float(config["time_limit"]), remaining - 60.0)
+            if fit_budget < 1.0:
+                budget_exhausted = True
+                break
+            fold_config = copy.deepcopy(config)
+            fold_config["time_limit"] = fit_budget
         predictor = train_quantile_predictor(
-            train, feature_columns, fold_path, config, seed + origin_index
+            train, feature_columns, fold_path, fold_config, seed + origin_index
         )
         x_test = test[feature_columns].copy()
         quantile_frame = _extract_quantile_predictions(predictor, x_test, quantiles)
@@ -370,7 +386,8 @@ def walk_forward_autogluon_evaluate(
             base / f"leaderboard_{_safe_component(str(entity_id))}.csv", index=False
         )
     return {"predictions": predictions, "metrics": metrics,
-            "leaderboard_rows": len(leaderboard_rows)}
+            "leaderboard_rows": len(leaderboard_rows),
+            "folds_completed": len(records), "budget_exhausted": budget_exhausted}
 
 
 def _dependency_versions() -> dict[str, str]:
@@ -417,6 +434,11 @@ def run_autogluon_experiment(
 
     config_path = Path(config_path).resolve()
     config = load_autogluon_config(config_path)
+    run_started = time.monotonic()
+    max_runtime_seconds = float(config.get("max_runtime_seconds", 540))
+    if max_runtime_seconds <= 0 or max_runtime_seconds > 600:
+        raise AutoGluonIntegrationError("max_runtime_seconds must be in (0, 600].")
+    deadline_monotonic = run_started + max_runtime_seconds
     root = config_path.parent.parent
     experiment_path = (root / config.get("experiment_config", "configs/experiment.yaml")).resolve()
     plants_path = (root / config.get("plants_config", "configs/plants.yaml")).resolve()
@@ -439,6 +461,8 @@ def run_autogluon_experiment(
         "data_hashes": [], "source_manifests": [], "models": [],
         "model_parameters": config.get("hyperparameters", {}),
         "metrics": {}, "fold_protocol": {},
+        "runtime_budget": {"max_runtime_seconds": max_runtime_seconds,
+                           "deadline_monotonic_enforced_between_folds": True},
         "limitations": [
             "AutoGluon is trained independently at every outer forecast origin; runtime scales with folds.",
             "Only the CPU LightGBM (GBM) quantile estimator is enabled by default.",
@@ -566,6 +590,7 @@ def run_autogluon_experiment(
                 min_train_days=project_config["backtest"]["min_train_days"],
                 step_days=project_config["backtest"]["step_days"],
                 horizon_days=horizon, seed=int(config.get("seed", project_config["project"]["random_seed"])),
+                deadline_monotonic=deadline_monotonic,
             )
         except Exception as exc:
             LOGGER.exception("AutoGluon fold failed for entity %s", entity_id)
@@ -573,6 +598,9 @@ def run_autogluon_experiment(
                 f"AutoGluon fold failed for {entity_id}: {type(exc).__name__}: {exc}"
             )
             return finish("FAILED", f"autogluon_training_failed:{entity_id}")
+        manifest.setdefault("folds_completed", {})[str(entity_id)] = result["folds_completed"]
+        if result["budget_exhausted"]:
+            manifest["budget_exhausted"] = True
         if not result["predictions"].empty:
             all_predictions.append(result["predictions"])
             manifest["metrics"][str(entity_id)] = result["metrics"]
@@ -688,4 +716,9 @@ def run_autogluon_experiment(
     ]
     manifest["prediction_rows"] = len(ag_predictions)
     manifest["comparison_rows"] = len(baseline_rows)
+    elapsed_seconds = time.monotonic() - run_started
+    manifest["elapsed_seconds"] = elapsed_seconds
+    if manifest.get("budget_exhausted") or elapsed_seconds >= max_runtime_seconds:
+        manifest["limitations"].append("Runtime budget reached; reported folds are partial and must not be interpreted as a complete backtest.")
+        return finish("PARTIAL", "global_runtime_budget_reached_before_all_outer_folds")
     return finish("COMPLETED", "walk_forward_quantile_evaluation_completed")
