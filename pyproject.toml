@@ -17,8 +17,17 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8.3", "ruff>=0.9", "nbformat>=5.10", "ipykernel>=6.29"]
 # Install only when a concrete GPU model requires PyTorch.
-torch = ["torch==2.9.0"]
-autogluon = ["autogluon.tabular==1.6.3", "torch==2.9.0"]
+torch = ["torch==2.9.0", "torchvision==0.24.0"]
+autogluon = ["autogluon.tabular==1.6.3", "torch==2.9.0", "torchvision==0.24.0"]
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu128" }
+torchvision = { index = "pytorch-cu128" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
