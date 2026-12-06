@@ -183,7 +183,9 @@ def run_crosswalk(meter_path, dispatch_dir, output_dir):
         "measurement identity, units, interval semantics, measurement boundary, or permission for research use.",
         "No conversion, resampling, fuzzy join, zero imputation, or model training is performed.",
         "",
-        crosswalk.to_markdown(index=False),
+        "| " + " | ".join(crosswalk.columns) + " |",
+        "| " + " | ".join(["---"] * len(crosswalk.columns)) + " |",
+        *["| " + " | ".join(str(v) for v in row) + " |" for row in crosswalk.itertuples(index=False, name=None)],
     ]
     (output_dir / "medidores_generation_semantics_report.md").write_text(
         "\n".join(report) + "\n", encoding="utf-8"
