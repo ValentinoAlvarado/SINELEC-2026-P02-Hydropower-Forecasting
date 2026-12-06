@@ -42,7 +42,7 @@ def _prepare_daily_frame(
     data = data.sort_values("observed_at").reset_index(drop=True)
     if data["observed_at"].duplicated().any():
         raise EvaluationError("Duplicate timestamps are invalid for one entity.")
-    if not data["observed_at"].diff().dropna().eq(pd.Timedelta(days=1)).all():
+    if not data["observed_at"].diff().dropna().eq(pd.Timedelta(1, unit="D")).all():
         raise EvaluationError("Input must be a complete daily series.")
     return data
 
@@ -53,8 +53,8 @@ def _origin_time(target_timestamp: pd.Timestamp, forecast_horizon_days: int) -> 
         raise EvaluationError("forecast_horizon_days must be positive.")
     return (
         target_timestamp
-        - pd.Timedelta(days=forecast_horizon_days - 1)
-        - pd.Timedelta(nanoseconds=1)
+        - pd.Timedelta(forecast_horizon_days - 1, unit="D")
+        - pd.Timedelta(1, unit="ns")
     )
 
 
@@ -96,7 +96,7 @@ def walk_forward_evaluate(
             if name == "persistence":
                 prediction = persistence_forecast(y_train)
             elif name == "seasonal_naive":
-                seasonal_time = test.iloc[0]["observed_at"] - pd.Timedelta(days=7)
+                seasonal_time = test.iloc[0]["observed_at"] - pd.Timedelta(7, unit="D")
                 seasonal_value = train.loc[train["observed_at"] == seasonal_time, target]
                 if seasonal_value.empty:
                     continue
