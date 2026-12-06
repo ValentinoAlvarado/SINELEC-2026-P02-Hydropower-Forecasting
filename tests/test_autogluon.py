@@ -26,7 +26,9 @@ def config():
         "models_dir": "outputs/autogluon/models",
         "feature_columns": "from_project",
         "forbidden_columns": [],
-        "hyperparameters": {"GBM": {}},
+        "device": "cuda",
+        "num_gpus": 1,
+        "hyperparameters": {"NN_TORCH": {}},
     }
 
 
@@ -105,9 +107,8 @@ def test_quantile_training_uses_chronological_inner_validation(monkeypatch, tmp_
     assert predictor.fit_args["num_stack_levels"] == 0
     assert predictor.fit_args["auto_stack"] is False
     assert predictor.fit_args["refit_full"] is True
-    assert predictor.fit_args["hyperparameters"]["GBM"]["seed"] == 9
-    assert predictor.fit_args["hyperparameters"]["GBM"]["deterministic"] is True
-    assert predictor.fit_args["hyperparameters"]["GBM"]["force_col_wise"] is True
+    assert predictor.fit_args["num_gpus"] == 1
+    assert "NN_TORCH" in predictor.fit_args["hyperparameters"]
     assert "random_seed" not in predictor.fit_args
 
 
@@ -176,6 +177,9 @@ def test_autogluon_cli_runner_returns_blocked_manifest_without_optional_dependen
 
 
 def test_real_autogluon_quantile_fit_predict_and_reload(tmp_path):
+    torch = pytest.importorskip("torch")
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA GPU required by the P02 training policy.")
     pytest.importorskip("autogluon.tabular")
     cfg = config()
     cfg["time_limit"] = 45
@@ -304,3 +308,17 @@ def test_autogluon_walk_forward_stops_before_starting_fold_after_deadline(monkey
     assert result["folds_completed"] == 0
     assert result["budget_exhausted"] is True
     assert FakePredictor.instances == []
+
+
+def test_config_rejects_cpu_estimator():
+    cfg = config()
+    cfg["hyperparameters"] = {"GBM": {}}
+    with pytest.raises(ag.AutoGluonIntegrationError, match="CUDA-only policy"):
+        ag.load_autogluon_config_from_mapping(cfg)
+
+
+def test_config_requires_cuda_device_and_single_gpu():
+    cfg = config()
+    cfg["num_gpus"] = 0
+    with pytest.raises(ag.AutoGluonIntegrationError, match="num_gpus=1"):
+        ag.load_autogluon_config_from_mapping(cfg)
