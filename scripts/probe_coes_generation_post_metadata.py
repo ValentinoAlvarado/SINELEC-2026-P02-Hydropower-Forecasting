@@ -42,7 +42,7 @@ def parse_rows(payload: bytes) -> list[dict]:
                 value = value[keys[wrapper]]
                 break
     if not isinstance(value, list):
-        raise ValueError(f"Expected JSON array, received {type(value).__name__}")
+        raise TypeError(f"Expected JSON array, received {type(value).__name__}")
     return [row for row in value if isinstance(row, dict) and "$ref" not in row]
 
 
