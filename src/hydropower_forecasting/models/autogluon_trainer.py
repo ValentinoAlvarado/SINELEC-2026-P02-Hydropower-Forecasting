@@ -186,7 +186,7 @@ def train_quantile_predictor(
         parameter_sets = model_params if isinstance(model_params, list) else [model_params]
         for parameters in parameter_sets:
             if isinstance(parameters, dict):
-                parameters.setdefault("random_state", int(seed))
+                parameters["random_state"] = int(seed)
     predictor.fit(
         train_data=train_data,
         tuning_data=tuning_data,
@@ -311,6 +311,7 @@ def walk_forward_autogluon_evaluate(
             "timestamp": test.iloc[0]["observed_at"],
             "origin_time": origin_time, "actual": float(test.iloc[0][TARGET]),
             "train_rows": len(train), "origin_index": origin_index,
+            "seed": int(seed + origin_index),
             "model": "autogluon_tabular_quantile",
         }
         for column in quantile_frame:
@@ -641,10 +642,13 @@ def run_autogluon_experiment(config_path: str | Path) -> dict[str, Any]:
     if baseline_rows:
         pd.DataFrame(baseline_rows).to_csv(out / "baseline_comparison.csv", index=False)
     manifest["models"] = ["AutoGluon Tabular quantile predictor"]
+    model_dir_name = Path(config.get("models_dir", "models")).name or "models"
+    manifest["seed_application"] = "base_seed + outer_origin_index, applied as sklearn random_state on RF/XT"
     manifest["folds"] = [
         {"entity_id": str(entity_id), "fold_count": int(len(group)),
+         "seeds": sorted(group["seed"].astype(int).unique().tolist()),
          "model_directories": [
-             str(Path("models") / _safe_component(str(entity_id)) /
+             str(Path(model_dir_name) / _safe_component(str(entity_id)) /
                  f"{_safe_component(str(entity_id))}_h{horizon}_{timestamp.strftime('%Y%m%d')}")
              for timestamp in group["timestamp"]
          ]}
