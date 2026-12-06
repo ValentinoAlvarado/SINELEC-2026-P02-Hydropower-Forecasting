@@ -103,8 +103,6 @@ def run_crosswalk(meter_path, dispatch_dir, output_dir):
     dispatch["__date"] = dispatch["date"]
     dispatch["__point"] = dispatch["point_code"]
 
-    meter_points = set(meter["__point"])
-    dispatch_points = set(dispatch["__point"])
     identity = _identity_table(meter)
     coverage = (
         meter.groupby(["__point"], as_index=False)
