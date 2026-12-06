@@ -1,5 +1,6 @@
 """Tests for optional AutoGluon integration; no empirical data are used."""
 
+import json
 import time
 from pathlib import Path
 
@@ -156,6 +157,8 @@ def test_quantile_training_uses_chronological_inner_validation(monkeypatch, tmp_
     assert predictor._p02_cuda_audit["verified"] is True
     assert predictor._p02_cuda_audit["peak_allocated_bytes"] > 0
     assert predictor._p02_cuda_audit["fitted_models"] == ["NeuralNetTorch"]
+    audit_path = tmp_path / "fold-model" / "cuda_training_audit.json"
+    assert json.loads(audit_path.read_text(encoding="utf-8"))["verified"] is True
 
 
 def test_walk_forward_autogluon_preserves_outer_origins_and_quantiles(monkeypatch, tmp_path):
