@@ -34,3 +34,12 @@ La mejora de B sobre A se interpreta como asociación predictiva incremental baj
 Para el conjunto de cuantiles configurado, se reporta:
 `WQL = 2 × Σ_q Σ_i ρ_q(y_i − qhat_{i,q}) / Σ_i |y_i|`,
 donde `ρ_q` es la pérdida pinball. Como la función implementada devuelve la media por timestamp, la forma computacional equivalente es `WQL = 2 × Σ_q mean_i[ρ_q(y_i − qhat_{i,q})] / mean_i(|y_i|)`. El denominador se calcula sobre los mismos timestamps de test y se mantiene idéntico entre modelos comparados. Si `Σ_i |y_i| = 0`, WQL queda indefinido (NaN) y debe reportarse como tal.
+
+
+## Contrato de covariables de AutoGluon-TimeSeries
+
+Los perfiles de target, past covariates y known covariates se fijan en `configs/autogluon_target_registry.yaml`. Cada predictor tiene una sola columna target y un solo `prediction_length`; otros targets/horizontes se ejecutan como modelos independientes. Para el experimento exploratorio de 15 minutos se selecciona Chronos-2 porque AutoGluon documenta soporte nativo de past-only y known-future covariates. DeepAR no soporta covariables past-only en la matriz del Model Zoo y no puede ser el único motor de un modelo hidrológico multivariante.
+
+El split externo utiliza un único `forecast_origin`; las etiquetas históricas entran a entrenamiento solo con `target_available_at <= forecast_origin`. Las covariables pasadas requieren `event_time <= forecast_origin` y `available_at <= forecast_origin`. Los valores futuros de past covariates no se entregan a `predict()`; las known covariates deben cubrir todo el horizonte con una vintage anterior al origen. La configuración actual solo activa calendario determinístico como known covariates; NWP, despacho programado, indisponibilidad programada y liberación programada permanecen deshabilitados hasta validar sus vintages.
+
+Los targets de energía diaria MWh, potencia activa MW/15 min y proxy de despacho medio MW son experimentos separados. No se convierten ni se mezclan entre sí.
