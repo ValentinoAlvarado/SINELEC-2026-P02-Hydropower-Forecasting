@@ -23,7 +23,7 @@ def test_blocks_no_covariates():
         validate_experiment_frame(frame().drop(columns="streamflow_m3_s"),config())
 
 def test_blocks_irregular_series():
-    data=frame(); data.loc[5,"interval_end"] += pd.Timedelta(minutes=15)
+    data=frame(); data.loc[5:,"interval_end"] += pd.Timedelta(minutes=15)
     with pytest.raises(TimeSeriesExperimentError,match="regular 15-minute"):
         validate_experiment_frame(data,config())
 
