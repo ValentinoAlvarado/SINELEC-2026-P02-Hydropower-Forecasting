@@ -53,6 +53,12 @@ El ingestor resuelve los recursos actuales publicados para:
 
 El catálogo declara licencia Open Data Commons Attribution. Estos recursos sirven para corroborar empresa y capacidad, no como series de generación de frecuencia subdiaria.
 
+### MINEM — concesiones de generación eléctrica
+
+La PNDA publica un recurso GeoJSON de concesiones de generación eléctrica, con frecuencia mensual y licencia Open Data Commons Attribution. Representa áreas de concesión definitiva, concesión eléctrica rural, autorizaciones y concesiones temporales. Es evidencia geoespacial regulatoria; no demuestra por sí sola que una central esté construida, conectada u operativa. Debe cruzarse con inventarios de instalaciones y registros de operación.
+
+Dataset: https://www.datosabiertos.gob.pe/dataset/concesiones-de-generaci%C3%B3n-el%C3%A9ctrica
+
 ### MINEM — Anuario Estadístico de Electricidad 2024
 
 La publicación oficial anuncia archivos Excel por capítulo y anexo. Priorizar:
