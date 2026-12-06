@@ -1,22 +1,31 @@
 project:
   id: SINELEC-2026-P02
-  experiment_id: P02-HYDRO-15MIN-MULTISOURCE
+  experiment_id: P02-HYDRO-ACTIVE-POWER-15MIN-EXPLORATORY
+  target_profile: exploratory_15min_active_power_mw
   timezone: America/Lima
   target_frequency: 15min
-  forecast_horizons_steps: [1, 4, 8, 24, 96]
-  forecast_origin_rule: immediately_before_target_interval_end
+  # Each prediction length is a separate AutoGluon predictor/run.
+  sensitivity_horizons_steps: [1, 4, 8, 24, 96]
+  primary_prediction_length_steps: 96
+  forecast_origin_rule: immediately_before_first_target_interval_start
+
 target:
-  source: COES MedidoresGeneracion
-  measurement_filter: "POTENCIA ACTIVA GEN"
   variable: active_power_mw_15min
-  source_fields: [Ptomedicodi, Medifecha, H1-H96]
-  interval_semantics: interval_end
-  interval_minutes: 15
   unit: MW
+  source: COES MedidoresGeneracion
+  source_filter: "Tipoinfocodidesc == POTENCIA ACTIVA GEN"
+  source_fields: [Ptomedicodi, Medifecha, H1-H96]
+  interval_minutes: 15
+  timestamp_column: interval_end
+  timestamp_semantics: interval_end
+  interval_start_column: interval_start
+  forecast_origin_column: forecast_origin
+  target_available_at_column: target_available_at
   unit_status: PROVISIONAL_REQUIRES_OFFICIAL_CONFIRMATION
-  plant_identity_status: REQUIRES_APPROVED_POINT_CROSSWALK
-  require_verified_crosswalk: true
-  require_verified_unit: true
+  point_identity_status: REQUIRES_APPROVED_POINT_CROSSWALK
+  measurement_boundary_status: HOLD
+  interpretation: Interval active power in MW, never label as MWh or daily energy.
+
 data:
   raw_dir: data/raw
   interim_dir: data/interim
@@ -24,72 +33,117 @@ data:
   training_table: data/processed/coes_hydro_15min/multisource_training_table.csv
   manifests_dir: data/manifests
   coes_meter_glob: "data/raw/coes/medidores_generacion/**/*.json"
-  point_crosswalk: "configs/coes_generation_point_crosswalk.csv"
+  point_crosswalk: configs/coes_generation_point_crosswalk.csv
+  require_target_available_at: true
+  require_source_event_and_availability_timestamps: true
   max_target_missing_fraction: 0.05
   reject_sentinel_dates: true
   reject_duplicate_entity_timestamp: true
   reject_ambiguous_rows: true
+  future_known_dataset: null
+
 covariates:
-  # Historical/reanalysis sources are lagged only. Never use future reanalysis as if it were a forecast.
-  - source_id: senamhi_station_observations
-    frequency: hourly_or_daily
-    variables: [precipitation_mm, air_temperature_c, relative_humidity_pct]
-    alignment: backward_asof
-    max_age: "7D"
-    role: observed_lagged_hydrometeorology
-    training_status: requires_station_basin_crosswalk_and_availability_audit
-  - source_id: ana_snirh_hydrology
-    frequency: hourly_or_daily
-    variables: [streamflow_m3_s, river_stage_m]
-    alignment: backward_asof
-    max_age: "7D"
-    role: observed_lagged_hydrology
-    training_status: requires_station_basin_crosswalk_and_availability_audit
-  - source_id: senamhi_pisco
-    frequency: daily
-    variables: [precipitation_mm, temperature_min_c, temperature_max_c]
-    alignment: backward_asof
-    max_age: "30D"
-    role: gridded_lagged_hydrometeorology
-    training_status: requires_grid_cell_basin_mapping_and_vintage_audit
-  - source_id: era5_land
-    frequency: hourly
-    variables: [total_precipitation, temperature_2m, runoff, soil_water]
-    alignment: backward_asof
-    max_age: "7D"
-    role: retrospective_lagged_reanalysis
-    training_status: exploratory_only_until_availability_and_basin_mapping_audit
-  - source_id: coes_operational_context
-    frequency: 15min_or_event
-    variables: [dispatch_mw, outage_status, reservoir_or_cascade_operational_state]
-    alignment: backward_asof
-    max_age: "1D"
-    role: operational_context
-    training_status: requires_primary_source_contract_and_point_crosswalk
-  - source_id: minem_osinergmin_plant_metadata
-    frequency: static_or_annual
-    variables: [installed_capacity_mw, effective_capacity_mw, head_m, turbine_type]
-    alignment: static_by_entity
-    role: static_plant_metadata
-    training_status: contextual_only_until_vintage_and_reuse_review
+  past:
+    # Scenario B core hydrology. All selected columns must be present and auditable.
+    selected:
+      - ana_hydrology__streamflow_m3_s
+      - senamhi_station__precipitation_mm
+      - senamhi_station__air_temperature_c
+    optional:
+      - ana_hydrology__river_stage_m
+      - senamhi_station__relative_humidity_pct
+    # Add only after a station/plant crosswalk and coverage audit.
+    regulation_and_operations_candidates:
+      - coes_operations__reservoir_level_m
+      - coes_operations__reservoir_storage_m3
+      - coes_operations__reservoir_release_m3_s
+      - coes_operations__spill_m3_s
+      - coes_operations__outage_flag
+      - coes_operations__actual_dispatch_mw
+    retrospective_sensitivity_only:
+      - pisco__precipitation_mm
+      - pisco__temperature_min_c
+      - pisco__temperature_max_c
+      - era5_land__total_precipitation
+      - era5_land__temperature_2m
+      - era5_land__runoff
+      - era5_land__soil_water
+    source_time_suffixes:
+      event_time: __event_time
+      available_at: __available_at
+  known:
+    # These are generated deterministically for historical and future timestamps.
+    deterministic:
+      - calendar__minute_of_day_sin
+      - calendar__minute_of_day_cos
+      - calendar__day_of_week_sin
+      - calendar__day_of_week_cos
+      - calendar__day_of_year_sin
+      - calendar__day_of_year_cos
+      - calendar__is_weekend
+    # Kept empty until source vintages are acquired and audited.
+    external_selected: []
+    future_vintage_candidates:
+      - senamhi_nwp__precipitation_forecast_mm
+      - senamhi_nwp__air_temperature_forecast_c
+      - senamhi_nwp__wind_speed_10m_forecast_m_s
+      - ana_hydrology_forecast__streamflow_forecast_m3_s
+      - coes_schedule__planned_dispatch_mw
+      - coes_schedule__planned_outage_flag
+      - reservoir_schedule__planned_release_m3_s
+    future_vintage_contract:
+      requires_issue_time: true
+      requires_available_at: true
+      requires_valid_time: true
+      issue_time_or_available_at_must_be_lte_forecast_origin: true
+      valid_time_must_equal_forecast_timestamp: true
+      reanalysis_is_known_future: false
+
 validation:
   chronological: true
   group_by_entity: true
   no_random_split: true
   no_future_covariates: true
   require_available_at_le_forecast_origin: true
-  holdout_days: 90
-  inner_validation_days: 30
+  target_labels_must_be_available_at_forecast_origin: true
+  holdout_steps: 96
+  same_forecast_origin_for_all_entities: true
+  require_regular_complete_series: true
+
 model:
   engine: AutoGluon-TimeSeries
+  distribution: autogluon.timeseries
+  version: 1.6.3
+  model: Chronos2
   prediction_length_steps: 96
+  frequency: 15min
   quantiles: [0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95]
   presets: medium_quality
   time_limit_seconds: 1800
   device: cuda
   num_gpus: 1
+  use_past_covariates: true
+  use_known_covariates: true
+  hyperparameters:
+    Chronos2:
+      device: cuda
+      cross_learning: true
+      context_length: 2048
+      fine_tune: true
+      fine_tune_mode: lora
+      fine_tune_steps: 500
+      fine_tune_lr: 0.00001
+      fine_tune_batch_size: 32
+      fine_tune_context_length: 2048
+
+metrics:
+  quantiles: [0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95]
+  report: [MAE, RMSE, PinballLoss, WQL, coverage_50, coverage_80, coverage_90, interval_width_50, interval_width_80, interval_width_90, quantile_crossing_rate]
+
 scientific_gates:
   target_unit_confirmed: false
   point_crosswalk_approved: false
+  measurement_boundary_verified: false
   source_availability_audited: false
+  hydrological_station_crosswalk_approved: false
   training_authorized: false
