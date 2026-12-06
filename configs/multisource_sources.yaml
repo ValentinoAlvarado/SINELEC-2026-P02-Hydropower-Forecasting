@@ -35,6 +35,16 @@ sources:
     license: Open Data Commons Attribution License
     role: company-name normalization and corroboration
     training_authorized: false
+  minem_generation_concessions:
+    institution: MINEM
+    dataset_url: https://www.datosabiertos.gob.pe/dataset/concesiones-de-generaci%C3%B3n-el%C3%A9ctrica
+    resource_page: https://www.datosabiertos.gob.pe/dataset/concesiones-de-generaci%C3%B3n-el%C3%A9ctrica/resource/5756a822-a809-4113-9127-3c295c8e0e11
+    format: geojson REST service
+    updated: 2025-11-25
+    frequency: monthly
+    license: Open Data Commons Attribution License
+    role: geospatial concession evidence; not proof of commissioning or operating status
+    training_authorized: false
   minem_annual_electricity_2024:
     institution: MINEM
     publication_url: https://www.gob.pe/institucion/minem/informes-publicaciones/7324144-anuario-estadistico-de-electricidad-2024
