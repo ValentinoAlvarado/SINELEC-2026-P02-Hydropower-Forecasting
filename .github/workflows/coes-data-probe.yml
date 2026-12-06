@@ -13,7 +13,7 @@ on:
         type: boolean
         default: true
   push:
-    branches: [feature/p02-autogluon]
+    branches: [feature/p02-autogluon, integration/p02-unified-research-pipeline]
     paths:
       - "scripts/probe_coes_generation_meters.py"
       - "scripts/probe_coes_generation_parameter_semantics.py"
@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13.2"
+          python-version: "3.13"
       - name: Test COES response parsers
         run: |
           python -m pip install pytest
@@ -49,6 +49,12 @@ jobs:
         run: |
           python scripts/probe_coes_generation_parameter_semantics.py \
             --dates 2024-01-01,2024-06-01,2024-12-01 \
+            --output-dir outputs/coes_generation_probe
+      - name: Probe POST metadata contract for generation-meter records
+        if: github.event_name == 'push' || github.event.inputs.parameter_probe == 'true'
+        run: |
+          python scripts/probe_coes_generation_post_metadata.py \
+            --dates 2024-01-01,2025-01-01 \
             --output-dir outputs/coes_generation_probe
       - name: Upload raw responses and acquisition audits
         if: always()
