@@ -15,7 +15,7 @@ python -m pytest -q
 ```
 Registra las versiones efectivas con `python --version` y `python -m pip freeze`. No se afirma compatibilidad de wheels hasta instalar y probar en el entorno objetivo.
 
-La ruta de entrenamiento probabilístico AutoGluon de P02 es CUDA-only: usa PyTorch 2.9.0 + CUDA 12.8 (`torch==2.9.0+cu128`, `torchvision==0.24.0+cu128`) y el estimador `NN_TORCH`. No se permite fallback a CPU. Instala el extra con el índice CUDA fijado en `pyproject.toml`:
+La ruta de entrenamiento probabilístico AutoGluon de P02 es CUDA-only: usa PyTorch 2.10.0 + CUDA 12.8 (`torch==2.10.0+cu128`, `torchvision==0.25.0+cu128`) y el estimador `NN_TORCH`. No se permite fallback a CPU. Instala el extra con el índice CUDA fijado en `pyproject.toml`:
 ```powershell
 uv sync --python .\.venv\Scripts\python.exe --extra dev --extra autogluon --extra torch
 .\.venv\Scripts\python.exe -c "import torch; print(torch.__version__, torch.version.cuda, torch.cuda.is_available(), torch.cuda.get_device_name(0))"
