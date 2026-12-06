@@ -13,6 +13,8 @@ Referencias del proveedor:
 
 No se instala `autogluon` completo, `autogluon.timeseries`, `torch` ni paquetes opcionales de GPU. La cartera inicial se limita a Random Forest (`RF`) y Extra Trees (`XT`), documentados como compatibles con el problema cuantílico. Los modelos que requieran LightGBM, CatBoost, XGBoost, FastAI, redes neuronales o modelos fundacionales no se habilitan.
 
+El runner consume `causal_features.csv` y los manifiestos creados por `pipeline.experiment.run_experiment`; no vuelve a implementar ingestión, limpieza, features ni particiones. La CLI ejecuta el runner existente una vez y el notebook pasa su resultado ya calculado.
+
 ## Definición probabilística
 
 El predictor se construye con:
