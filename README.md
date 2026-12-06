@@ -46,7 +46,7 @@ Los módulos `data.processing`, `models.forecast`, `metrics` y `evaluation.walk_
 
 ## AutoGluon Tabular (opcional)
 
-La integración utiliza exclusivamente `autogluon.tabular==1.6.4`; no instala el bundle multimodal/series temporales ni PyTorch por defecto. La documentación oficial de AutoGluon 1.6.4 declara soporte para Python 3.10–3.13 y Windows, pero la compatibilidad efectiva de wheels debe verificarse en el equipo de destino.
+La integración utiliza exclusivamente `autogluon.tabular==1.6.3`; no instala el bundle multimodal/series temporales ni PyTorch por defecto. La documentación oficial de AutoGluon 1.6.3 declara soporte para Python 3.10–3.13 y Windows, pero la compatibilidad efectiva de wheels debe verificarse en el equipo de destino.
 
 Instalación opcional y ejecución:
 
