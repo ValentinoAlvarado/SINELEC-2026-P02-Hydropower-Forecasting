@@ -15,12 +15,12 @@ python -m pytest -q
 ```
 Registra las versiones efectivas con `python --version` y `python -m pip freeze`. No se afirma compatibilidad de wheels hasta instalar y probar en el entorno objetivo.
 
-PyTorch es opcional y no se instala por defecto. Solo si un modelo concreto lo requiere:
-```bash
-python -m pip install "torch==2.9.0" --index-url https://download.pytorch.org/whl/cu128
-python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
+La ruta de entrenamiento probabilístico AutoGluon de P02 es CUDA-only: usa PyTorch 2.9.0 + CUDA 12.8 (`torch==2.9.0+cu128`, `torchvision==0.24.0+cu128`) y el estimador `NN_TORCH`. No se permite fallback a CPU. Instala el extra con el índice CUDA fijado en `pyproject.toml`:
+```powershell
+uv sync --python .\.venv\Scripts\python.exe --extra dev --extra autogluon --extra torch
+.\.venv\Scripts\python.exe -c "import torch; print(torch.__version__, torch.version.cuda, torch.cuda.is_available(), torch.cuda.get_device_name(0))"
 ```
-No instalar torchvision sin dependencia concreta. La inferencia CPU debe seguir siendo posible.
+Los tests de contrato pueden ejecutarse sin GPU; el entrenamiento real requiere una GPU NVIDIA CUDA visible.
 
 ## Ejecución
 ```bash
@@ -44,23 +44,21 @@ Para fuentes autenticadas, define la variable de entorno indicada por `auth_env`
 Los módulos `data.processing`, `models.forecast`, `metrics` y `evaluation.walk_forward` son importables desde el paquete. La evaluación walk-forward disponible es de un paso y una entidad por llamada; no sustituye todavía un protocolo multi-central con features hidrológicas causalmente alineadas. Las métricas normalizadas quedan nulas si no se proporciona un denominador verificado y compatible con la unidad del target.
 
 
-## AutoGluon Tabular (opcional)
+## AutoGluon Tabular — CUDA-only
 
-La integración utiliza exclusivamente `autogluon.tabular==1.6.3`; no instala el bundle multimodal/series temporales ni PyTorch por defecto. La documentación oficial de AutoGluon 1.6.3 declara soporte para Python 3.10–3.13 y Windows, pero la compatibilidad efectiva de wheels debe verificarse en el equipo de destino.
+La integración usa `autogluon.tabular==1.6.3` y el estimador PyTorch `NN_TORCH`. El entrenamiento probabilístico exige CUDA y `num_gpus=1`; LightGBM y cualquier estimador CPU están prohibidos en esta ruta. La configuración define siete cuantiles y `pinball_loss`.
 
-Instalación opcional y ejecución:
+El trainer comprueba que AutoGluon ajustó un modelo `NeuralNetTorch` y que la memoria CUDA asignada aumentó durante `fit`. Cada predictor persiste `cuda_training_audit.json` con dispositivo, versiones, modelo y memoria GPU observada. Si CUDA no está disponible o no hay evidencia de asignación GPU, la ejecución falla cerrada.
+
+Instalación y ejecución:
 
 ```powershell
-python -m pip install -e ".[dev,autogluon]"
-python -m pip check
-python -m pytest -q
-python scripts/train_autogluon.py --config configs/autogluon.yaml
+uv sync --python .\.venv\Scripts\python.exe --extra dev --extra autogluon --extra torch
+.\.venv\Scripts\python.exe -m pytest -v
+.\.venv\Scripts\python.exe scripts/train_autogluon.py --config configs/autogluon.yaml
 ```
 
-Sin el extra opcional o sin datos/cohorte validados, el comando termina en `BLOCKED`, conserva un manifiesto explicativo y no publica métricas. El modo inicial es cuantílico: `problem_type=quantile`, `eval_metric=pinball_loss`, niveles configurados explícitamente y predicciones verificadas como matriz de cuantiles. Un resultado puntual no se acepta como pronóstico probabilístico.
-
-AutoGluon se entrena por origen dentro del expanding-window walk-forward existente. La validación interna es una cola cronológica del train externo; se deshabilitan bagging y stacking aleatorios (`num_bag_folds=0`, `num_stack_levels=0`). El predictor se refit en el train externo completo después de la selección interna. Las predicciones se comparan con los baselines únicamente en timestamps comunes. Véase [docs/AUTOGLUON_INTEGRATION.md](docs/AUTOGLUON_INTEGRATION.md).
-
+La validación interna es cronológica y queda dentro del train externo; se deshabilitan bagging y stacking aleatorios. La prueba real usa un fixture sintético solo para verificar el motor, no representa resultados del SEIN. El entrenamiento empírico permanece en `HOLD/BLOCKED` hasta aprobar fuentes, semántica, unidades, licencias, disponibilidad temporal y cohorte de centrales. Véase [docs/AUTOGLUON_INTEGRATION.md](docs/AUTOGLUON_INTEGRATION.md) y [docs/CUDA_ONLY_TRAINING.md](docs/CUDA_ONLY_TRAINING.md).
 ## Arquitectura
 - `src/`: lógica reusable.
 - `scripts/`: puntos de entrada.
