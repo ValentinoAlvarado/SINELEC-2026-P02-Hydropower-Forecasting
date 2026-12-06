@@ -12,6 +12,18 @@ La documentación de COES describe H1-H96 como intervalos de 15 minutos: H1 corr
 
 La API respondió HTTP 200 y entregó 954 registros para 2024 y 973 para 2025. El JSON usa nombres sensibles a mayúsculas/minúsculas: `Ptomedicodi`, `TptoMediCodi`, `h1`...`h96`, `tipoinfocodidesc` y `tptomedinomb`. El perfilador normaliza las claves solo para analizarlas; conserva intactos los archivos brutos.
 
+## Prueba de semántica del parámetro fechaInicio
+
+Ejecutar:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\probe_coes_generation_parameter_semantics.py --dates 2024-01-01,2024-06-01,2024-12-01
+```
+
+El script conserva una respuesta JSON por fecha y compara SHA-256, cantidad de registros, códigos de punto y descripciones de medición. Si las tres respuestas son idénticas byte por byte, eso constituye evidencia de que el parámetro podría seleccionar una colección anual/estática, pero no demuestra por sí solo la semántica temporal completa. Si difieren, se deben inspeccionar los JSON originales; la diferencia tampoco demuestra que cada fila tenga timestamp.
+
+La prueba nunca asigna fechas a H1-H96 ni declara unidades, centrales o disponibilidad para entrenamiento. El informe mantiene `training_ready: false` en todos los casos.
+
 ## Ejecución automatizada
 
 El workflow `.github/workflows/coes-data-probe.yml` se ejecuta al publicar cambios del extractor en `feature/p02-autogluon` y admite ejecución manual. Los años predeterminados son 2024 y 2025. Las respuestas originales se conservan sin transformación y se publican como artefactos de GitHub Actions durante 30 días. Cada archivo recibe SHA-256.
