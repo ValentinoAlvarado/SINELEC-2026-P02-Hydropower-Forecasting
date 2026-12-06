@@ -48,7 +48,7 @@ def build_generation_features(
     for window in sorted(set(windows)):
         data[f"{target}_rolling_mean_{window}"] = data.groupby("entity_id", sort=False)[
             target
-        ].transform(lambda values: values.shift(1).rolling(window, min_periods=window).mean())
+        ].transform(lambda values, window=window: values.shift(1).rolling(window, min_periods=window).mean())
     data["day_of_week"] = data["observed_at"].dt.dayofweek
     data["month"] = data["observed_at"].dt.month
     data["day_of_year"] = data["observed_at"].dt.dayofyear
