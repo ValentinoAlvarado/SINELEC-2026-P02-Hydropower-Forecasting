@@ -11,7 +11,7 @@ Referencias del proveedor:
 - API predict: https://auto.gluon.ai/stable/api/autogluon.tabular.TabularPredictor.predict.html
 - Repositorio y compatibilidad: https://github.com/autogluon/autogluon
 
-No se instala `autogluon` completo, `autogluon.timeseries`, `torch` ni paquetes opcionales de GPU. La cartera inicial se limita a Random Forest (`RF`) y Extra Trees (`XT`), documentados como compatibles con el problema cuantílico. Los modelos que requieran LightGBM, CatBoost, XGBoost, FastAI, redes neuronales o modelos fundacionales no se habilitan.
+No se instala `autogluon` completo, `autogluon.timeseries`, `torch` ni paquetes opcionales de GPU. La cartera inicial se limita a LightGBM (`GBM`), documentados como compatibles con el problema cuantílico. Se instala únicamente el extra `lightgbm`; CatBoost, XGBoost, FastAI, redes neuronales y modelos fundacionales no se habilitan.
 
 El runner consume `causal_features.csv` y los manifiestos creados por `pipeline.experiment.run_experiment`; no vuelve a implementar ingestión, limpieza, features ni particiones. La CLI ejecuta el runner existente una vez y el notebook pasa su resultado ya calculado.
 
@@ -22,7 +22,7 @@ El predictor se construye con:
 - `eval_metric="pinball_loss"`
 - `quantile_levels=[0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95]`
 
-La API TabularPredictor reconoce `quantile` como problem type y `pinball_loss` como métrica predeterminada. El código llama `predict(..., as_pandas=False)` y exige una matriz bidimensional con una columna por nivel configurado; el seed se aplica como `random_state` a los estimadores RF/XT, porque `TabularPredictor.fit` no documenta un parámetro global `random_seed`; la API documenta `as_pandas` como selector entre objeto pandas y `numpy.ndarray`. Si devuelve una serie puntual, el fold falla; nunca se interpreta un pronóstico puntual como probabilístico.
+La API TabularPredictor reconoce `quantile` como problem type y `pinball_loss` como métrica predeterminada. El código llama `predict(..., as_pandas=False)` y exige una matriz bidimensional con una columna por nivel configurado; el seed se aplica al parámetro `seed` de LightGBM por fold; la API documenta `as_pandas` como selector entre objeto pandas y `numpy.ndarray`. Si devuelve una serie puntual, el fold falla; nunca se interpreta un pronóstico puntual como probabilístico.
 
 ## Integridad de la partición temporal
 
