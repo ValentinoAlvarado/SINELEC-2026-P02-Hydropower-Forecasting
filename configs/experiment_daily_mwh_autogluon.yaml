@@ -122,7 +122,7 @@ validation:
   no_future_covariates: true
   require_available_at_le_forecast_origin: true
   target_labels_must_be_available_at_forecast_origin: true
-  holdout_steps: 1
+  holdout_steps: 14
   same_forecast_origin_for_all_entities: true
   require_regular_complete_series: true
   minimum_training_steps: 365
