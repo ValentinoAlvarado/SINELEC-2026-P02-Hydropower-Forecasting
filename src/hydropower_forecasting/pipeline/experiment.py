@@ -149,6 +149,14 @@ def run_experiment(config_path: str | Path = "configs/experiment.yaml",
         )
     except ProcessingError as exc:
         return finish("FAIL", f"processing_error:{exc}")
+    features_path = output_dir / "causal_features.csv"
+    features.to_csv(features_path, index=False)
+    manifest["processed_features"] = {
+        "path": str(features_path.relative_to(root)),
+        "sha256": _hash(features_path),
+        "rows": int(len(features)),
+        "columns": list(features.columns),
+    }
     feature_columns = (
         [f"{target}_lag_{lag}" for lag in config["features"]["generation_lags_days"]]
         + [f"{target}_rolling_mean_{window}" for window in config["features"]["rolling_windows_days"]]
