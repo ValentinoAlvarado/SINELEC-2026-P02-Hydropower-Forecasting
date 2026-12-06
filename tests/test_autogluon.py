@@ -201,9 +201,7 @@ def test_real_autogluon_quantile_fit_predict_and_reload(tmp_path):
     pytest.importorskip("autogluon.tabular")
     cfg = config()
     cfg["time_limit"] = 45
-    cfg["hyperparameters"] = {
-        "GBM": {"num_boost_round": 40, "learning_rate": 0.05, "num_leaves": 7},
-    }
+    cfg["hyperparameters"] = {"NN_TORCH": {"num_epochs": 20, "learning_rate": 1e-3, "batch_size": 32}}
     frame = make_frame(80)
     predictor_path = tmp_path / "real-autogluon"
     predictor = ag.train_quantile_predictor(
