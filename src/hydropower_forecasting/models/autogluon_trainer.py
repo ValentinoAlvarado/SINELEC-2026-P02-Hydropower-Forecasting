@@ -256,7 +256,7 @@ def walk_forward_autogluon_evaluate(
             continue
         if (train["available_at"] > origin_time).any():
             raise AutoGluonIntegrationError("Training labels/features violate available_at gate.")
-        fold_id = f"{entity_id}_{test.iloc[0]['observed_at'].strftime('%Y%m%d')}"
+        fold_id = f"{entity_id}_h{horizon_days}_{test.iloc[0]['observed_at'].strftime('%Y%m%d')}"
         model_dir_name = Path(config.get("models_dir", "models")).name or "models"
         fold_path = base / model_dir_name / str(entity_id) / fold_id
         predictor = train_quantile_predictor(
@@ -265,7 +265,8 @@ def walk_forward_autogluon_evaluate(
         x_test = test[feature_columns].copy()
         quantile_frame = _extract_quantile_predictions(predictor, x_test, quantiles)
         row: dict[str, Any] = {
-            "entity_id": str(entity_id), "timestamp": test.iloc[0]["observed_at"],
+            "entity_id": str(entity_id), "horizon_days": int(horizon_days),
+            "timestamp": test.iloc[0]["observed_at"],
             "origin_time": origin_time, "actual": float(test.iloc[0][TARGET]),
             "train_rows": len(train), "origin_index": origin_index,
             "model": "autogluon_tabular_quantile",
@@ -447,7 +448,10 @@ def run_autogluon_experiment(config_path: str | Path) -> dict[str, Any]:
     if target_long.empty or target_long["unit"].nunique() != 1 or target_long["unit"].iloc[0] != target_unit:
         return finish("BLOCKED", "target_missing_or_unit_incompatible")
     target_long = target_long.rename(columns={"value": TARGET})
-    horizon = int(project["forecast_horizon_days"][0])
+    horizons = project.get("forecast_horizon_days", [])
+    if len(horizons) != 1:
+        return finish("BLOCKED", "baseline_runner_currently_supports_one_horizon_per_run")
+    horizon = int(horizons[0])
     try:
         features = build_causal_generation_features(
             target_long[["entity_id", "observed_at", "available_at", TARGET]], TARGET,
@@ -525,8 +529,8 @@ def run_autogluon_experiment(config_path: str | Path) -> dict[str, Any]:
             common_frame = pd.DataFrame(list(common), columns=keys)
             ag_common = ag_group.merge(common_frame, on=keys, how="inner").sort_values("timestamp")
             ag_y = ag_common["actual"].to_numpy(dtype=float)
-            ag_row = {"entity_id": str(entity_id), "model": "autogluon_tabular_quantile",
-                      "n_common": len(ag_common)}
+            ag_row = {"entity_id": str(entity_id), "horizon_days": horizon,
+                      "model": "autogluon_tabular_quantile", "n_common": len(ag_common)}
             if "q0.5" in ag_common:
                 ag_row.update({"mae": mae(ag_y, ag_common["q0.5"].to_numpy()),
                                "rmse": rmse(ag_y, ag_common["q0.5"].to_numpy())})
@@ -555,7 +559,8 @@ def run_autogluon_experiment(config_path: str | Path) -> dict[str, Any]:
             for model_name, model_frame in point_entity.groupby("model"):
                 aligned = ag_group.merge(model_frame, on=keys, suffixes=("_ag", "_base"))
                 if not aligned.empty:
-                    baseline_rows.append({"entity_id": str(entity_id), "model": model_name,
+                    baseline_rows.append({"entity_id": str(entity_id), "horizon_days": horizon,
+                        "model": model_name,
                         "n_common": len(aligned),
                         "mae": mae(aligned["actual"].to_numpy(), aligned["prediction"].to_numpy()),
                         "rmse": rmse(aligned["actual"].to_numpy(), aligned["prediction"].to_numpy())})
@@ -563,7 +568,8 @@ def run_autogluon_experiment(config_path: str | Path) -> dict[str, Any]:
             alignedq = ag_group.merge(quantile_entity, on=keys, suffixes=("_ag", "_base"))
             if not alignedq.empty:
                 yq = alignedq["actual"].to_numpy(dtype=float)
-                rowq = {"entity_id": str(entity_id), "model": "hist_gradient_boosting_quantile",
+                rowq = {"entity_id": str(entity_id), "horizon_days": horizon,
+                        "model": "hist_gradient_boosting_quantile",
                         "n_common": len(alignedq)}
                 qloss_base = {}
                 for q in config["quantile_levels"]:
@@ -597,7 +603,7 @@ def run_autogluon_experiment(config_path: str | Path) -> dict[str, Any]:
         {"entity_id": str(entity_id), "fold_count": int(len(group)),
          "model_directories": [
              str(Path("models") / str(entity_id) /
-                 f"{str(entity_id)}_{timestamp.strftime('%Y%m%d')}")
+                 f"{str(entity_id)}_h{horizon}_{timestamp.strftime('%Y%m%d')}")
              for timestamp in group["timestamp"]
          ]}
         for entity_id, group in ag_predictions.groupby("entity_id", sort=True)
