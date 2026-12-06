@@ -34,8 +34,8 @@ python -m pip install --upgrade pip
 python -m pip install -e ".[dev]"
 python -m pip check
 python -m pytest -vv --tb=long
-python scripts/download_data.py --config configs/data.yaml
-python scripts/run_pipeline.py --config configs/experiment.yaml
+python scripts/ingest_official_sources.py --source all
+python scripts/run_pipeline.py --config configs/experiment.yaml\npython scripts/audit_multisource_inventory.py --summary data/manifests/external/multisource_ingestion_summary.json --raw-dir data/raw/external\npython scripts/run_pipeline.py --config configs/experiment.yaml
 python scripts/run_experiment.py --config configs/experiment.yaml --plants configs/plants.yaml
 ```
 
