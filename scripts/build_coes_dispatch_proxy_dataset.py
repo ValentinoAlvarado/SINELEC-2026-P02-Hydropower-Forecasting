@@ -117,7 +117,7 @@ def build_dataset(raw_dir: Path = RAW_DIR) -> tuple[pd.DataFrame, dict[str, Any]
         "date_min": str(frame["observed_at"].min()),
         "date_max": str(frame["observed_at"].max()),
         "raw_record_count": raw_record_count,
-        "input_audit": str(audit_path.relative_to(ROOT)),
+        "input_audit": str(audit_path.relative_to(ROOT)) if audit_path.is_relative_to(ROOT) else str(audit_path),
         "input_chunks": source_hashes,
         "limitations": [
             "COES executed dispatch is not asserted to be metered plant generation.",
