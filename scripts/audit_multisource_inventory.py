@@ -287,6 +287,12 @@ def run_audit(summary_path: Path, raw_dir: Path, output_dir: Path) -> dict[str, 
             lines.append(f"- Features GIS: {detail['feature_count']}")
             lines.append(f"- Tipos de sistema: {detail['system_type_counts_raw']}")
             lines.append(f"- Campos: {', '.join(detail['properties'])}")
+        parser_info = detail.get("parser", {})
+        if "ragged_record_count" in parser_info:
+            lines.append(
+                f"- Registros CSV con ancho irregular: {parser_info['ragged_record_count']} "
+                "(conservados; revisar columnas adicionales/faltantes)"
+            )
         for sheet in detail.get("sheets", []):
             lines.append(
                 f"- Hoja {sheet.get('sheet')}: "
