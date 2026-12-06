@@ -1,7 +1,8 @@
-"""Probe the official COES generation-meter API without fabricating observations.
+"""Compare COES generation-meter GET and POST endpoints.
 
-Downloads the raw response and audits whether it contains usable plant,
-date, measurement-type and interval metadata. It does not convert MW to MWh.
+The GET endpoint is documented as returning 96 quarter-hour intervals.
+The POST endpoint exposes a richer DTO but may return incomplete metadata.
+This probe preserves both raw responses and never converts values to energy.
 """
 
 from __future__ import annotations
@@ -19,147 +20,160 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT_DIR = ROOT / "data" / "raw" / "coes"
 BASE_URL = "https://appserver.coes.org.pe/waMediciones/api/MedidoresGeneracion"
-
 YEAR = int(sys.argv[1]) if len(sys.argv) > 1 else 2025
 DATE = f"{YEAR}-01-01"
+INVALID_DATES = (None, "", "0001-01-01T00:00:00")
 
 
-def fetch() -> bytes:
+def fetch(method: str) -> bytes:
     url = f"{BASE_URL}?{urlencode({'fechaInicio': DATE})}"
     request = Request(
         url,
-        data=b"",
         headers={
             "Accept": "application/json",
             "User-Agent": "SINELEC-P02-research/1.0",
         },
-        method="POST",
+        method=method,
+        data=b"" if method == "POST" else None,
     )
     try:
         with urlopen(request, timeout=120) as response:
-            print("HTTP:", response.status)
-            print("Content-Type:", response.headers.get("Content-Type"))
+            print(f"{method} HTTP:", response.status)
+            print(f"{method} Content-Type:", response.headers.get("Content-Type"))
             return response.read()
     except (HTTPError, URLError, TimeoutError) as exc:
-        raise RuntimeError(f"COES request failed: {exc}") from exc
+        raise RuntimeError(f"COES {method} request failed: {exc}") from exc
+
+
+def parse_records(payload: bytes, method: str) -> list[dict]:
+    try:
+        records = json.loads(payload)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"{method} response is not valid JSON: {exc}") from exc
+
+    if isinstance(records, dict):
+        records = records.get("data", records.get("Data", []))
+    if not isinstance(records, list):
+        raise RuntimeError(
+            f"{method} returned {type(records).__name__}, expected a list"
+        )
+    return [row for row in records if isinstance(row, dict) and "$ref" not in row]
+
+
+def nonempty_count(records: list[dict], field: str) -> int:
+    return sum(row.get(field) not in INVALID_DATES for row in records)
+
+
+def audit_response(method: str) -> dict:
+    payload = fetch(method)
+    records = parse_records(payload, method)
+    digest = hashlib.sha256(payload).hexdigest().upper()
+    stem = f"coes_medidores_{method.lower()}_{YEAR}"
+    raw_path = OUTPUT_DIR / f"{stem}.json"
+    raw_path.write_bytes(payload)
+
+    print(f"\n========== {method} RESPONSE ==========")
+    print("Records:", len(records))
+    print("Raw file:", raw_path.relative_to(ROOT))
+    print("SHA256:", digest)
+
+    fields = sorted({key for row in records for key in row})
+    print("Fields:", ", ".join(fields))
+
+    candidates = (
+        "Central",
+        "Medifecha",
+        "PTOMEDICODI",
+        "Tipoinfocodidesc",
+        "H1",
+        "H96",
+    )
+    completeness = {
+        field: nonempty_count(records, field) for field in candidates
+    }
+    for field, count in completeness.items():
+        print(f"{field}: {count}/{len(records)}")
+
+    if records:
+        print("Sample:")
+        print(
+            json.dumps(
+                {key: records[0].get(key) for key in candidates},
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+
+    types = Counter(
+        str(row.get("Tipoinfocodidesc", "")).strip()
+        for row in records
+        if row.get("Tipoinfocodidesc") not in INVALID_DATES
+    )
+    if types:
+        print("Measurement types:", dict(types))
+
+    return {
+        "method": method,
+        "record_count": len(records),
+        "fields": fields,
+        "completeness": completeness,
+        "measurement_types": dict(types),
+        "sha256": digest,
+        "raw_file": str(raw_path.relative_to(ROOT)),
+    }
 
 
 def main() -> int:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    results = {}
+    errors = {}
 
-    payload = fetch()
-    digest = hashlib.sha256(payload).hexdigest().upper()
+    for method in ("GET", "POST"):
+        try:
+            results[method] = audit_response(method)
+        except RuntimeError as exc:
+            errors[method] = str(exc)
+            print(f"\n{method} ERROR:", exc)
 
-    raw_path = OUTPUT_DIR / f"coes_medidores_post_{YEAR}.json"
-    raw_path.write_bytes(payload)
+    get_data = results.get("GET", {})
+    post_data = results.get("POST", {})
+    get_counts = get_data.get("completeness", {})
+    post_counts = post_data.get("completeness", {})
 
-    try:
-        records = json.loads(payload)
-    except json.JSONDecodeError as exc:
-        print("HOLD: response is not valid JSON:", exc)
-        return 2
-
-    if isinstance(records, dict):
-        records = records.get("data", records.get("Data", []))
-
-    if not isinstance(records, list):
-        print("HOLD: unexpected response structure:", type(records).__name__)
-        return 2
-
-    print("\n========== RESPONSE ==========")
-    print("Records:", len(records))
-    print("Raw file:", raw_path)
-    print("SHA256:", digest)
-
-    if not records:
-        print("HOLD: COES returned no records.")
-        return 2
-
-    fields = sorted(
-        {key for row in records if isinstance(row, dict) for key in row}
+    has_plant_and_date = (
+        post_counts.get("Central", 0) > 0
+        and post_counts.get("Medifecha", 0) > 0
     )
-    print("\n========== AVAILABLE FIELDS ==========")
-    print(", ".join(fields))
-
-    required = ["Central", "Medifecha", "Tipoinfocodidesc", "H1", "H96"]
-
-    print("\n========== FIELD COMPLETENESS ==========")
-    for field in required:
-        present = sum(
-            1
-            for row in records
-            if isinstance(row, dict)
-            and row.get(field) not in (None, "", "0001-01-01T00:00:00")
-        )
-        print(f"{field}: {present}/{len(records)}")
-
-    print("\n========== MEASUREMENT TYPES ==========")
-    types = Counter(
-        str(row.get("Tipoinfocodidesc"))
-        for row in records
-        if isinstance(row, dict)
-    )
-    for name, count in types.most_common():
-        print(f"{name}: {count}")
-
-    print("\n========== SAMPLE RECORDS ==========")
-    for row in records[:3]:
-        if isinstance(row, dict):
-            sample = {
-                key: row.get(key)
-                for key in (
-                    "Central",
-                    "Equinomb",
-                    "Emprnomb",
-                    "Medifecha",
-                    "Tipoinfocodidesc",
-                    "Indicador",
-                    "H1",
-                    "H2",
-                    "H96",
-                )
-            }
-            print(json.dumps(sample, ensure_ascii=False, indent=2))
-
-    valid_plant = sum(
-        1 for row in records if isinstance(row, dict) and row.get("Central")
-    )
-    valid_date = sum(
-        1
-        for row in records
-        if isinstance(row, dict)
-        and row.get("Medifecha")
-        and not str(row["Medifecha"]).startswith("0001-01-01")
-    )
+    has_get_point_codes = get_counts.get("PTOMEDICODI", 0) > 0
 
     report = {
         "source": "COES",
         "endpoint": BASE_URL,
-        "method": "POST",
         "requested_year": YEAR,
         "retrieved_at_utc": datetime.now(UTC).isoformat(),
-        "record_count": len(records),
-        "records_with_central": valid_plant,
-        "records_with_valid_medifecha": valid_date,
-        "sha256": digest,
-        "raw_file": str(raw_path.relative_to(ROOT)),
-        "status": (
-            "CANDIDATE" if valid_plant > 0 and valid_date > 0 else "HOLD"
-        ),
+        "results": results,
+        "errors": errors,
+        "get_has_measurement_point_code": has_get_point_codes,
+        "post_has_plant_and_valid_date": has_plant_and_date,
+        "status": "CANDIDATE" if has_plant_and_date else "HOLD",
         "unit_status": "UNVERIFIED",
         "license_status": "REVIEW_REQUIRED",
+        "limitations": [
+            "H1-H96 are quarter-hour intervals; their physical unit is not established by this probe.",
+            "PTOMEDICODI is retained as a measurement-point identifier, not interpreted as a plant name.",
+            "No MW-to-MWh conversion or daily aggregation is performed.",
+        ],
     }
 
-    report_path = OUTPUT_DIR / f"coes_medidores_post_{YEAR}_audit.json"
+    report_path = OUTPUT_DIR / f"coes_medidores_{YEAR}_comparison_audit.json"
     report_path.write_text(
         json.dumps(report, indent=2, ensure_ascii=False),
         encoding="utf-8",
     )
 
-    print("\n========== AUDIT ==========")
+    print("\n========== COMPARISON AUDIT ==========")
     print(json.dumps(report, indent=2, ensure_ascii=False))
     print("Audit file:", report_path)
-
     return 0 if report["status"] == "CANDIDATE" else 2
 
 
