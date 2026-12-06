@@ -10,7 +10,7 @@ La fuente de verdad de los perfiles es `configs/autogluon_target_registry.yaml`.
 
 | Perfil | Target | Unidad | Frecuencia | Horizonte | Uso |
 |---|---|---:|---:|---:|---|
-| Primario del paper | `generation_energy_mwh` | MWh | 1 día | 1 día | Objetivo científico principal |
+| Primario del paper | `generation_energy_mwh` | MWh | 1 día | D+1, D+3, D+7, D+14 | Objetivo científico principal |
 | Operativo exploratorio | `active_power_mw_15min` | MW | 15 min | 96 pasos = 24 h | Diagnóstico de potencia; no reemplaza el objetivo MWh |
 | Proxy independiente | `dispatch_mean_mw` | MW | 1 día | 1 día | Proxy de despacho CDispatch; no es generación medida de planta |
 
@@ -28,7 +28,8 @@ El perfil primario usa un target por central y día:
 - Target: `generation_energy_mwh`.
 - Unidad: MWh por día.
 - Timestamp de target: `interval_start` (inicio del día operativo en `America/Lima`).
-- Horizonte predeterminado: un paso diario.
+- Horizontes preespecificados: D+1, D+3, D+7 y D+14. Cada horizonte se ajusta con un `TimeSeriesPredictor` independiente.
+- Todos comparten el mismo origen: se reserva una ventana común de 14 días; D+1, D+3 y D+7 evalúan los primeros 1, 3 y 7 días de esa ventana, y D+14 evalúa los 14 días completos.
 - Past covariates seleccionadas para el escenario B:
 
 | Columna canónica | Variable | Fuente | Unidad |
@@ -55,6 +56,16 @@ Known covariates determinísticas activas del perfil diario:
 Known covariates externas candidatas, pero deshabilitadas: pronósticos NWP de precipitación/temperatura, pronósticos operativos de caudal, despacho programado, indisponibilidad programada y liberación programada. Requieren forecast vintage con `issue_time`/ `available_at <= forecast_origin` y `valid_time` igual al día objetivo.
 
 **Condición del target:** el daily MWh debe ser energía integrada sobre un día completo y una frontera de medida constante. Si se deriva de 96 intervalos de potencia en MW, cada valor debe ser la potencia media de su intervalo, la unidad debe estar verificada y no debe faltar ningún intervalo: `MWh_day = sum(P_avg_MW × 0.25 h)`. No se convierten valores instantáneos ni se imputan huecos para cerrar la suma. Para las fuentes COES actualmente auditadas no existe todavía fecha de disponibilidad de etiqueta validada ni reconciliación central–medidor aprobada; este perfil está configurado, pero permanece en HOLD.
+
+## 4A. Control de calidad obligatorio del panel diario
+
+El control de calidad se ejecuta antes de comprobar autorización científica y antes de importar/ajustar AutoGluon. Cada intento escribe un directorio único con `quality_control_report.json`, `row_missingness.csv` y `calendar_gaps.csv`.
+
+La tabla canónica debe construirse como una espina de calendario `entity_id × cada fecha diaria` dentro del período operativo validado de cada central; las fuentes se incorporan mediante `LEFT JOIN`. El control verifica que no se hayan eliminado fechas, que cada timestamp sea timezone-aware y represente la medianoche de `America/Lima`, que no existan duplicados, que cada intervalo dure exactamente un día y que el origen de pronóstico respete la regla temporal.
+
+Los huecos de medición se conservan como `NaN`. Nunca se sustituyen por cero, nunca se interpolan y nunca se eliminan sus filas. El informe cuantifica faltantes por target, predictor, entidad y fecha. Un faltante de target o de una covariable seleccionada produce `HOLD` para entrenamiento hasta que exista una estrategia explícita, validada y preespecificada; no se deja que el relleno automático por defecto de la librería decida el tratamiento. Una fecha ausente del calendario esperado es un fallo estructural distinto de una fecha presente cuyo dato esté ausente.
+
+También se auditan valores finitos y físicamente admisibles, unidades, frontera de medición, `target_available_at`, trazabilidad de `event_time`/`available_at`, causalidad respecto del origen y cobertura por entidad/fuente. La aprobación de QC no sustituye las compuertas científicas de identidad de central, unidad, frontera de medida, cruce estación-cuenca y autorización de uso.
 
 ## 4. Covariables del target exploratorio de 15 minutos
 
