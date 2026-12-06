@@ -2,11 +2,11 @@
 
 ## Decisión de compatibilidad
 
-La integración usa la distribución modular `autogluon.tabular==1.6.4` como extra opcional. La documentación y el repositorio oficial de AutoGluon 1.6.x indican soporte para Python 3.10–3.13 y Windows. Esto es una declaración del proveedor; no sustituye una instalación real ni una prueba de wheels en el Windows/Python 3.13.2 de destino.
+La integración usa la distribución modular `autogluon.tabular==1.6.3` como extra opcional. La documentación y el repositorio oficial de AutoGluon 1.6.x indican soporte para Python 3.10–3.13 y Windows. Esto es una declaración del proveedor; no sustituye una instalación real ni una prueba de wheels en el Windows/Python 3.13.2 de destino.
 
 Referencias del proveedor:
-- Instalación modular: https://auto.gluon.ai/dev/install.html
-- API TabularPredictor: https://auto.gluon.ai/dev/api/autogluon.tabular.TabularPredictor.html
+- Instalación modular: https://auto.gluon.ai/stable/install.html
+- API TabularPredictor: https://auto.gluon.ai/stable/api/autogluon.tabular.TabularPredictor.html
 - API fit: https://auto.gluon.ai/dev/api/autogluon.tabular.TabularPredictor.fit.html
 - API predict: https://auto.gluon.ai/dev/api/autogluon.tabular.TabularPredictor.predict.html
 - Repositorio y compatibilidad: https://github.com/autogluon/autogluon
