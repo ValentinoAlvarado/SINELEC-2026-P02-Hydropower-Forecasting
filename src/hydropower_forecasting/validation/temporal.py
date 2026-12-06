@@ -1,9 +1,19 @@
 """Validation rules for timestamped observations and causal availability."""
+
 from __future__ import annotations
+
 import pandas as pd
 
-REQUIRED_COLUMNS = {"entity_id", "variable", "value", "unit", "observed_at",
-                    "available_at", "source_id"}
+REQUIRED_COLUMNS = {
+    "entity_id",
+    "variable",
+    "value",
+    "unit",
+    "observed_at",
+    "available_at",
+    "source_id",
+}
+
 
 def _timezone_aware(series: pd.Series) -> bool:
     """Return whether every non-null timestamp carries an explicit UTC offset."""
@@ -11,6 +21,7 @@ def _timezone_aware(series: pd.Series) -> bool:
         return all(pd.Timestamp(value).tzinfo is not None for value in series.dropna())
     except (TypeError, ValueError):
         return False
+
 
 def validate_observations(frame: pd.DataFrame) -> list[str]:
     """Return schema/integrity errors without mutating or silently localizing timestamps."""
@@ -37,8 +48,8 @@ def validate_observations(frame: pd.DataFrame) -> list[str]:
         errors.append("non_numeric_or_null_value")
     return errors
 
-def filter_available_as_of(frame: pd.DataFrame,
-                           origin_time: str | pd.Timestamp) -> pd.DataFrame:
+
+def filter_available_as_of(frame: pd.DataFrame, origin_time: str | pd.Timestamp) -> pd.DataFrame:
     """Return only rows available no later than a timezone-aware forecast origin."""
     origin = pd.Timestamp(origin_time)
     if origin.tzinfo is None:

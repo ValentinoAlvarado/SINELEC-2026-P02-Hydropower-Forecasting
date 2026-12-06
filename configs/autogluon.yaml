@@ -1,0 +1,58 @@
+# Optional AutoGluon Tabular quantile integration.
+enabled: true
+experiment_config: configs/experiment.yaml
+plants_config: configs/plants.yaml
+runs_dir: outputs/autogluon
+models_dir: outputs/autogluon/models
+
+target: generation_energy_mwh
+problem_type: quantile
+eval_metric: pinball_loss
+quantile_levels: [0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95]
+
+# Strict CUDA-only PyTorch neural quantile model. CPU fallback is forbidden.
+presets: medium_quality
+device: cuda
+num_gpus: 1
+hyperparameters:
+  NN_TORCH: {num_epochs: 100, learning_rate: 0.001, batch_size: 64}
+time_limit: 30
+max_runtime_seconds: 540  # Global budget; leaves 60 s for finalization within the 10 min cap.
+num_bag_folds: 0
+num_stack_levels: 0
+inner_validation_fraction: 0.15
+seed: 20261205
+require_cuda: true
+verbosity: 1
+feature_importance: false
+feature_columns: from_project
+forbidden_columns:
+  - entity_id
+  - plant_id
+  - acquisition_id
+  - source_id
+  - observed_at
+  - available_at
+  - origin_time
+  - timestamp
+  - source_file
+  - file_name
+  - record_id
+  - measurement_id
+  - run_id
+  - fold_id
+  - split
+  - partition
+  - station_id
+  - station_code
+  - plant_name
+  - plant_code
+  - asset_id
+  - tenant_id
+  - site_id
+  - measurement_point_id
+  - source_manifest_id
+  - source_version
+  - license
+  - actual
+  - target

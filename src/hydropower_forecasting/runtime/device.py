@@ -1,4 +1,5 @@
 """Optional PyTorch device selection with a deterministic CPU fallback."""
+
 from __future__ import annotations
 
 import logging

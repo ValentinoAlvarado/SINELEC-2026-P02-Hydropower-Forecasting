@@ -1,10 +1,15 @@
 """Canonical observation processing and causal feature construction."""
+
 from __future__ import annotations
+
 import pandas as pd
+
 from hydropower_forecasting.validation.temporal import validate_observations
+
 
 class ProcessingError(ValueError):
     """Observations cannot be transformed without ambiguity."""
+
 
 def observations_to_wide(frame: pd.DataFrame) -> pd.DataFrame:
     """Pivot validated long observations to entity/time rows."""
@@ -15,13 +20,17 @@ def observations_to_wide(frame: pd.DataFrame) -> pd.DataFrame:
     data["value"] = pd.to_numeric(data["value"], errors="raise")
     data["observed_at"] = pd.to_datetime(data["observed_at"], utc=True)
     if data.duplicated(["entity_id", "observed_at", "variable"]).any():
-        raise ProcessingError("Duplicate entity/time/variable cells require explicit source resolution.")
+        raise ProcessingError(
+            "Duplicate entity/time/variable cells require explicit source resolution."
+        )
     wide = data.pivot(index=["entity_id", "observed_at"], columns="variable", values="value")
     wide.columns.name = None
     return wide.sort_index().reset_index()
 
-def build_generation_features(frame: pd.DataFrame, target: str,
-                              lags: list[int], windows: list[int]) -> pd.DataFrame:
+
+def build_generation_features(
+    frame: pd.DataFrame, target: str, lags: list[int], windows: list[int]
+) -> pd.DataFrame:
     """Create strictly historical lags, rolling means and calendar features.
 
     Rolling values are shifted one period before aggregation. Input must be
@@ -37,16 +46,22 @@ def build_generation_features(frame: pd.DataFrame, target: str,
     for lag in sorted(set(lags)):
         data[f"{target}_lag_{lag}"] = data.groupby("entity_id", sort=False)[target].shift(lag)
     for window in sorted(set(windows)):
-        data[f"{target}_rolling_mean_{window}"] = data.groupby("entity_id", sort=False)[target].transform(
-            lambda values: values.shift(1).rolling(window, min_periods=window).mean())
+        data[f"{target}_rolling_mean_{window}"] = data.groupby("entity_id", sort=False)[
+            target
+        ].transform(lambda values: values.shift(1).rolling(window, min_periods=window).mean())
     data["day_of_week"] = data["observed_at"].dt.dayofweek
     data["month"] = data["observed_at"].dt.month
     data["day_of_year"] = data["observed_at"].dt.dayofyear
     return data
 
-def build_causal_generation_features(frame: pd.DataFrame, target: str,
-                                     lags: list[int], windows: list[int],
-                                     forecast_horizon_days: int = 1) -> pd.DataFrame:
+
+def build_causal_generation_features(
+    frame: pd.DataFrame,
+    target: str,
+    lags: list[int],
+    windows: list[int],
+    forecast_horizon_days: int = 1,
+) -> pd.DataFrame:
     """Build daily target features using only records available at each forecast origin.
 
     Timestamps denote the start of the target interval. The forecast origin is
@@ -82,10 +97,16 @@ def build_causal_generation_features(frame: pd.DataFrame, target: str,
         for lag in sorted(set(lags)):
             values = []
             for timestamp in group["observed_at"]:
-                origin = (timestamp - pd.Timedelta(days=forecast_horizon_days - 1)
-                          - pd.Timedelta(nanoseconds=1))
+                origin = (
+                    timestamp
+                    - pd.Timedelta(days=forecast_horizon_days - 1)
+                    - pd.Timedelta(nanoseconds=1)
+                )
                 source_time = timestamp - pd.Timedelta(days=lag)
-                if source_time in lookup.index and lookup.loc[source_time, "available_at"] <= origin:
+                if (
+                    source_time in lookup.index
+                    and lookup.loc[source_time, "available_at"] <= origin
+                ):
                     values.append(float(lookup.loc[source_time, target]))
                 else:
                     values.append(float("nan"))
@@ -93,25 +114,39 @@ def build_causal_generation_features(frame: pd.DataFrame, target: str,
         for window in sorted(set(windows)):
             values = []
             for timestamp in group["observed_at"]:
-                origin = timestamp - pd.Timedelta(days=forecast_horizon_days)
-                expected = pd.date_range(end=timestamp - pd.Timedelta(days=1),
-                                         periods=window, freq="D", tz="UTC")
-                if all(day in lookup.index and lookup.loc[day, "available_at"] <= origin
-                       for day in expected):
+                origin = (
+                    timestamp
+                    - pd.Timedelta(days=forecast_horizon_days - 1)
+                    - pd.Timedelta(nanoseconds=1)
+                )
+                expected = pd.date_range(
+                    end=timestamp - pd.Timedelta(days=1), periods=window, freq="D", tz="UTC"
+                )
+                if all(
+                    day in lookup.index and lookup.loc[day, "available_at"] <= origin
+                    for day in expected
+                ):
                     values.append(float(lookup.loc[expected, target].mean()))
                 else:
                     values.append(float("nan"))
             group[f"{target}_rolling_mean_{window}"] = values
         outputs.append(group)
-    result = pd.concat(outputs, ignore_index=True).sort_values(
-        ["entity_id", "observed_at"]).reset_index(drop=True)
+    result = (
+        pd.concat(outputs, ignore_index=True)
+        .sort_values(["entity_id", "observed_at"])
+        .reset_index(drop=True)
+    )
     result["day_of_week"] = result["observed_at"].dt.dayofweek
     result["month"] = result["observed_at"].dt.month
     result["day_of_year"] = result["observed_at"].dt.dayofyear
     return result
 
-def normalize_source_timestamps(frame: pd.DataFrame, source_timezone: str,
-                                columns: tuple[str, ...] = ("observed_at", "available_at")) -> pd.DataFrame:
+
+def normalize_source_timestamps(
+    frame: pd.DataFrame,
+    source_timezone: str,
+    columns: tuple[str, ...] = ("observed_at", "available_at"),
+) -> pd.DataFrame:
     """Normalize naive source timestamps only with an explicitly declared IANA timezone.
 
     Mixed naive/aware timestamp columns are rejected. Aware timestamps are
@@ -138,5 +173,7 @@ def normalize_source_timestamps(frame: pd.DataFrame, source_timezone: str,
                     source_timezone, ambiguous="raise", nonexistent="raise"
                 ).dt.tz_convert("UTC")
         except (TypeError, ValueError) as exc:
-            raise ProcessingError(f"Could not localize {column} using {source_timezone}: {exc}") from exc
+            raise ProcessingError(
+                f"Could not localize {column} using {source_timezone}: {exc}"
+            ) from exc
     return data
