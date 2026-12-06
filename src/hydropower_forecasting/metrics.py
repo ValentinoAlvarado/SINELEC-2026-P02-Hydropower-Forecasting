@@ -11,14 +11,20 @@ def rmse(y_true: np.ndarray, y_pred: np.ndarray) -> float:
     return float(np.sqrt(np.mean((np.asarray(y_true) - np.asarray(y_pred)) ** 2)))
 
 def normalized_errors(y_true: np.ndarray, y_pred: np.ndarray,
-                      capacity_mw: float | None = None) -> dict[str, float | None]:
-    """Return point errors; normalize only with a verified, unit-compatible denominator."""
+                      normalization_denominator: float | None = None) -> dict[str, float | None]:
+    """Return point errors normalized by an explicit unit-compatible denominator.
+
+    For daily energy in MWh/day, a verified effective capacity in MW is not
+    dimensionally compatible by itself; use the documented daily-energy
+    denominator (e.g. capacity_MW multiplied by 24 h/day, when justified).
+    """
     absolute, squared = mae(y_true, y_pred), rmse(y_true, y_pred)
-    valid = capacity_mw is not None and np.isfinite(capacity_mw) and capacity_mw > 0
+    valid = (normalization_denominator is not None and
+             np.isfinite(normalization_denominator) and normalization_denominator > 0)
     return {"mae": absolute, "rmse": squared,
-            "nmae": absolute / capacity_mw if valid else None,
-            "nrmse": squared / capacity_mw if valid else None,
-            "normalization_denominator": float(capacity_mw) if valid else None}
+            "nmae": absolute / normalization_denominator if valid else None,
+            "nrmse": squared / normalization_denominator if valid else None,
+            "normalization_denominator": float(normalization_denominator) if valid else None}
 
 def pinball_loss(y_true: np.ndarray, quantile_prediction: np.ndarray,
                  quantile: float) -> float:
