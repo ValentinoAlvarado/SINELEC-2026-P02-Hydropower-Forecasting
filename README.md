@@ -147,11 +147,19 @@ uv sync --python .\\.venv\\Scripts\\python.exe --extra dev --extra autogluon-tim
 
 ### AutoGluon-TimeSeries commands
 
-Primary paper target (daily energy, MWh):
+Primary paper target (daily energy, MWh), default D+1:
 
 ```powershell
 .\.venv\Scripts\python.exe scripts/train_autogluon_timeseries.py
 ```
+
+Run the complete predeclared daily horizon set (D+1, D+3, D+7 and D+14) from the same forecast origin:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/train_autogluon_timeseries.py --all-horizons
+```
+
+Every run first writes a mandatory, non-overwriting QC report under `outputs/quality_control_daily/`. Missing dates in the expected calendar spine fail QC; missing measurements stay as `NaN` and hold model fitting. No row deletion, zero substitution or automatic imputation is allowed.
 
 Exploratory 15-minute active power (MW), 24-hour horizon:
 
