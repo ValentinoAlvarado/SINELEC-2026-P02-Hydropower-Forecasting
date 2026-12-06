@@ -51,7 +51,7 @@ def parse_records(payload: bytes, label: str) -> list[dict]:
     if isinstance(value, dict):
         value = value.get("data", value.get("Data", []))
     if not isinstance(value, list):
-        raise RuntimeError(f"{label}: expected list, got {type(value).__name__}")
+        raise TypeError(f"{label}: expected list, got {type(value).__name__}")
     return [row for row in value if isinstance(row, dict) and "$ref" not in row]
 
 
