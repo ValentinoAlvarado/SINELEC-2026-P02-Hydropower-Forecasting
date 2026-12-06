@@ -85,7 +85,7 @@ def audit_tabular(path: Path, record: dict[str, Any]) -> dict[str, Any]:
     else:
         try:
             workbook = pd.ExcelFile(path, engine="openpyxl")
-        except Exception as exc:
+        except (OSError, ValueError, ImportError) as exc:
             raise InventoryAuditError(f"XLSX open failed: {exc}") from exc
         parser = {"engine": workbook.engine}
         for name in workbook.sheet_names:
