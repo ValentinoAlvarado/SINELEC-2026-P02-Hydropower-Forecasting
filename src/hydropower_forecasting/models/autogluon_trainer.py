@@ -298,6 +298,10 @@ def train_quantile_predictor(
         "peak_allocated_bytes": cuda_peak_allocated,
         "fitted_models": fitted_models,
     }
+    (predictor_path / "cuda_training_audit.json").write_text(
+        json.dumps(predictor._p02_cuda_audit, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
     if getattr(predictor, "problem_type", None) != "quantile":
         raise AutoGluonIntegrationError("Fitted AutoGluon predictor is not a quantile model.")
     fitted_levels = tuple(float(q) for q in predictor.quantile_levels)
