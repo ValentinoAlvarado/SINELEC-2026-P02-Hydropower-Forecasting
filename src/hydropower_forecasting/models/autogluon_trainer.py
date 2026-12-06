@@ -258,6 +258,9 @@ def train_quantile_predictor(
     torch = _require_cuda()
     torch.manual_seed(int(seed))
     torch.cuda.manual_seed_all(int(seed))
+    torch.cuda.synchronize()
+    cuda_allocated_before = int(torch.cuda.memory_allocated())
+    torch.cuda.reset_peak_memory_stats()
     predictor.fit(
         train_data=train_data,
         tuning_data=tuning_data,
@@ -272,8 +275,29 @@ def train_quantile_predictor(
         dynamic_stacking=False,
         num_gpus=1,
     )
+    torch.cuda.synchronize()
+    cuda_peak_allocated = int(torch.cuda.max_memory_allocated())
     if not predictor.is_fit:
         raise AutoGluonIntegrationError("AutoGluon fit returned an unfitted predictor.")
+    fitted_models = list(predictor.model_names())
+    if not any("NeuralNetTorch" in name for name in fitted_models):
+        raise AutoGluonIntegrationError(
+            f"CUDA-only policy expected a fitted NeuralNetTorch model; got {fitted_models!r}."
+        )
+    if cuda_peak_allocated <= cuda_allocated_before:
+        raise AutoGluonIntegrationError(
+            "CUDA-only policy could not verify GPU memory allocation during NN_TORCH fitting."
+        )
+    predictor._p02_cuda_audit = {
+        "verified": True,
+        "device": "cuda:0",
+        "device_name": torch.cuda.get_device_name(0),
+        "torch_version": torch.__version__,
+        "cuda_version": torch.version.cuda,
+        "allocated_before_bytes": cuda_allocated_before,
+        "peak_allocated_bytes": cuda_peak_allocated,
+        "fitted_models": fitted_models,
+    }
     if getattr(predictor, "problem_type", None) != "quantile":
         raise AutoGluonIntegrationError("Fitted AutoGluon predictor is not a quantile model.")
     fitted_levels = tuple(float(q) for q in predictor.quantile_levels)
