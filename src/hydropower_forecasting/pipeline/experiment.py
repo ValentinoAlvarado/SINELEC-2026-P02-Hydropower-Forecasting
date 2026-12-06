@@ -116,6 +116,9 @@ def run_experiment(config_path: str | Path = "configs/experiment.yaml",
             return finish("FAIL", f"invalid_observations:{path.name}:{errors}")
         frames.append(frame)
     observations = pd.concat(frames, ignore_index=True)
+    manifest["source_ids"] = sorted(
+        observations["source_id"].dropna().astype(str).unique().tolist()
+    )
     observations["value"] = pd.to_numeric(observations["value"], errors="raise")
     project = config["project"]
     target, target_unit = project["target_variable"], project.get("target_unit")
