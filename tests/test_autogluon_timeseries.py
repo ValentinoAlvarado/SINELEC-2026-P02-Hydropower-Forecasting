@@ -174,6 +174,7 @@ def test_blocks_irregular_series():
     data.loc[5:, "forecast_origin"] = (
         data.loc[5:, "interval_start"] - pd.Timedelta(1, unit="ns")
     )
+    data.loc[5:, "target_available_at"] += pd.Timedelta(minutes=15)
     with pytest.raises(TimeSeriesExperimentError, match="regular 15min"):
         validate_experiment_frame(data, config_15min())
 
