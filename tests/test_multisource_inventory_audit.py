@@ -59,3 +59,20 @@ def test_report_never_authorizes_training(tmp_path):
     assert report["scientific_use_status"] == "HOLD"
     assert report["training_authorized"] is False
     assert (tmp_path / "out" / "multisource_inventory_audit.md").is_file()
+
+
+def test_csv_ragged_rows_are_preserved_and_reported(tmp_path):
+    from scripts.audit_multisource_inventory import read_csv
+
+    path = tmp_path / "ragged.csv"
+    path.write_text(
+        "A;B;C\\n1;2;3\\n4;5;6;EXTRA\\n7;8\\n",
+        encoding="utf-8",
+    )
+    frame, parser = read_csv(path)
+    assert len(frame) == 3
+    assert frame.iloc[1]["__extra_field_1"] == "EXTRA"
+    assert frame.iloc[2]["C"] == ""
+    assert parser["records_read"] == 3
+    assert parser["ragged_record_count"] == 2
+    assert parser["record_width_policy"].startswith("preserve_all_records")
