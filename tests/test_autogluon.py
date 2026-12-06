@@ -43,6 +43,8 @@ def test_target_and_forbidden_predictor_validation():
     frame = make_frame()
     with pytest.raises(ag.AutoGluonIntegrationError, match="Forbidden predictors"):
         ag.validate_training_frame(frame, ag.TARGET, ["lag_1", "entity_id"])
+    with pytest.raises(ag.AutoGluonIntegrationError, match="Forbidden predictors"):
+        ag.validate_training_frame(frame, ag.TARGET, ["lag_1", "acquisition_id"])
     with pytest.raises(ag.AutoGluonIntegrationError, match="Unexpected target"):
         ag.validate_training_frame(frame, "wrong_target", ["lag_1"])
 
@@ -119,6 +121,7 @@ def test_walk_forward_autogluon_preserves_outer_origins_and_quantiles(monkeypatc
     assert all(instance.kwargs["problem_type"] == "quantile" for instance in FakePredictor.instances)
     assert (tmp_path / "predictions_PLANT-A.csv").is_file()
     assert (tmp_path / "leaderboard_PLANT-A.csv").is_file()
+    assert (tmp_path / "error_analysis_PLANT-A.csv").is_file()
 
 
 def test_point_prediction_is_not_accepted_as_quantile_output():
