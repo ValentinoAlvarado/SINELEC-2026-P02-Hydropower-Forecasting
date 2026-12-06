@@ -1,0 +1,94 @@
+project:
+  id: SINELEC-2026-P02
+  experiment_id: P02-HYDRO-15MIN-MULTISOURCE
+  timezone: America/Lima
+  target_frequency: 15min
+  forecast_horizons_steps: [1, 4, 8, 24, 96]
+  forecast_origin_rule: immediately_before_target_interval_end
+target:
+  source: COES MedidoresGeneracion
+  measurement_filter: "POTENCIA ACTIVA GEN"
+  variable: active_power_mw_15min
+  source_fields: [Ptomedicodi, Medifecha, H1-H96]
+  interval_semantics: interval_end
+  interval_minutes: 15
+  unit: MW
+  unit_status: PROVISIONAL_REQUIRES_OFFICIAL_CONFIRMATION
+  plant_identity_status: REQUIRES_APPROVED_POINT_CROSSWALK
+  require_verified_crosswalk: true
+  require_verified_unit: true
+data:
+  raw_dir: data/raw
+  interim_dir: data/interim
+  processed_dir: data/processed
+  manifests_dir: data/manifests
+  coes_meter_glob: "data/raw/coes/medidores_generacion/**/*.json"
+  point_crosswalk: "configs/coes_generation_point_crosswalk.csv"
+  max_target_missing_fraction: 0.05
+  reject_sentinel_dates: true
+  reject_duplicate_entity_timestamp: true
+  reject_ambiguous_rows: true
+covariates:
+  # Historical/reanalysis sources are lagged only. Never use future reanalysis as if it were a forecast.
+  - source_id: senamhi_station_observations
+    frequency: hourly_or_daily
+    variables: [precipitation_mm, air_temperature_c, relative_humidity_pct]
+    alignment: backward_asof
+    max_age: "7D"
+    role: observed_lagged_hydrometeorology
+    training_status: requires_station_basin_crosswalk_and_availability_audit
+  - source_id: ana_snirh_hydrology
+    frequency: hourly_or_daily
+    variables: [streamflow_m3_s, river_stage_m]
+    alignment: backward_asof
+    max_age: "7D"
+    role: observed_lagged_hydrology
+    training_status: requires_station_basin_crosswalk_and_availability_audit
+  - source_id: senamhi_pisco
+    frequency: daily
+    variables: [precipitation_mm, temperature_min_c, temperature_max_c]
+    alignment: backward_asof
+    max_age: "30D"
+    role: gridded_lagged_hydrometeorology
+    training_status: requires_grid_cell_basin_mapping_and_vintage_audit
+  - source_id: era5_land
+    frequency: hourly
+    variables: [total_precipitation, temperature_2m, runoff, soil_water]
+    alignment: backward_asof
+    max_age: "7D"
+    role: retrospective_lagged_reanalysis
+    training_status: exploratory_only_until_availability_and_basin_mapping_audit
+  - source_id: coes_operational_context
+    frequency: 15min_or_event
+    variables: [dispatch_mw, outage_status, reservoir_or_cascade_operational_state]
+    alignment: backward_asof
+    max_age: "1D"
+    role: operational_context
+    training_status: requires_primary_source_contract_and_point_crosswalk
+  - source_id: minem_osinergmin_plant_metadata
+    frequency: static_or_annual
+    variables: [installed_capacity_mw, effective_capacity_mw, head_m, turbine_type]
+    alignment: static_by_entity
+    role: static_plant_metadata
+    training_status: contextual_only_until_vintage_and_reuse_review
+validation:
+  chronological: true
+  group_by_entity: true
+  no_random_split: true
+  no_future_covariates: true
+  require_available_at_le_forecast_origin: true
+  holdout_days: 90
+  inner_validation_days: 30
+model:
+  engine: AutoGluon-TimeSeries
+  prediction_length_steps: 96
+  quantiles: [0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95]
+  presets: medium_quality
+  time_limit_seconds: 1800
+  device: cuda
+  num_gpus: 1
+scientific_gates:
+  target_unit_confirmed: false
+  point_crosswalk_approved: false
+  source_availability_audited: false
+  training_authorized: false
