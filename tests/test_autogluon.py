@@ -69,7 +69,7 @@ class FakePredictor:
         assert "available_at" not in train.columns
         return self
 
-    def predict(self, frame):
+    def predict(self, frame, as_pandas=True):
         # Fixture relation: target = lag_1 + 1; the outer test label was never fitted.
         assert self.fit_args["tuning_data"][ag.TARGET].max() < frame["lag_1"].iloc[0] + 1
         return pd.DataFrame({"0.1": [1.0], "0.5": [2.0], "0.9": [3.0]})
@@ -115,7 +115,7 @@ def test_point_prediction_is_not_accepted_as_quantile_output():
     class PointOnly:
         problem_type = "quantile"
         quantile_levels = [0.1, 0.5, 0.9]
-        def predict(self, frame):
+        def predict(self, frame, as_pandas=True):
             return pd.Series([2.0])
     with pytest.raises(ag.AutoGluonIntegrationError, match="point Series"):
         ag._extract_quantile_predictions(PointOnly(), pd.DataFrame({"x": [1]}), [0.1, 0.5, 0.9])
