@@ -20,3 +20,9 @@ def test_existing_original_is_skipped_incrementally(tmp_path):
     item=source(); item["expected_sha256"]=hashlib.sha256(payload).hexdigest()
     result=acquire_source(item,raw,tmp_path/"manifests")
     assert result["status"] == "SKIPPED_VALID"
+
+def test_acquisition_blocks_unresolved_licence(tmp_path):
+    item = source()
+    item["license"] = "not_found"
+    with pytest.raises(AcquisitionError):
+        acquire_source(item, tmp_path / "raw", tmp_path / "manifests")
