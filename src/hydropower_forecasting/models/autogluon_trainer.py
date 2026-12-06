@@ -17,7 +17,7 @@ import pandas as pd
 import yaml
 
 from hydropower_forecasting.evaluation.walk_forward import (
-    EvaluationError, _origin_time, _prepare_daily_frame,
+    _origin_time, _prepare_daily_frame,
 )
 from hydropower_forecasting.metrics import mae, rmse, pinball_loss
 
