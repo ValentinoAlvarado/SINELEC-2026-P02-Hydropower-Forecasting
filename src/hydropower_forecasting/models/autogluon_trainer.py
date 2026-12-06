@@ -162,6 +162,13 @@ def train_quantile_predictor(
     )
     if not predictor.is_fit:
         raise AutoGluonIntegrationError("AutoGluon fit returned an unfitted predictor.")
+    if getattr(predictor, "problem_type", None) != "quantile":
+        raise AutoGluonIntegrationError("Fitted AutoGluon predictor is not a quantile model.")
+    fitted_levels = tuple(float(q) for q in predictor.quantile_levels)
+    if fitted_levels != tuple(float(q) for q in config["quantile_levels"]):
+        raise AutoGluonIntegrationError(
+            f"Fitted quantile levels {fitted_levels} differ from configured levels."
+        )
     if config.get("feature_importance", False):
         importance = predictor.feature_importance(data=tuning_data)
         importance.to_csv(
@@ -173,6 +180,10 @@ def train_quantile_predictor(
 def _extract_quantile_predictions(predictor: Any, x_test: pd.DataFrame,
                                   quantiles: Sequence[float]) -> pd.DataFrame:
     """Require actual quantile outputs; never reinterpret a point forecast."""
+    if getattr(predictor, "problem_type", None) != "quantile":
+        raise AutoGluonIntegrationError("Prediction source is not configured as quantile regression.")
+    if tuple(float(q) for q in predictor.quantile_levels) != tuple(float(q) for q in quantiles):
+        raise AutoGluonIntegrationError("Predictor quantile levels do not match requested levels.")
     result = predictor.predict(x_test)
     if isinstance(result, pd.Series):
         raise AutoGluonIntegrationError(
@@ -281,7 +292,17 @@ def walk_forward_autogluon_evaluate(
                 ) if valid.any() else float("nan")
                 metrics[f"width_{level}"] = float(np.mean(hi[valid] - lo[valid])) if valid.any() else float("nan")
                 metrics[f"valid_interval_fraction_{level}"] = float(np.mean(valid))
-    predictions.to_csv(base / f"predictions_{entity_id}.csv", index=False)
+    if not predictions.empty and "q0.5" in predictions:
+        predictions["error"] = predictions["actual"] - predictions["q0.5"]
+        predictions["absolute_error"] = predictions["error"].abs()
+        predictions["squared_error"] = predictions["error"] ** 2
+        predictions.to_csv(base / f"predictions_{entity_id}.csv", index=False)
+        predictions[["entity_id", "timestamp", "origin_time", "actual", "q0.5",
+                     "error", "absolute_error", "squared_error"]].to_csv(
+            base / f"error_analysis_{entity_id}.csv", index=False
+        )
+    else:
+        predictions.to_csv(base / f"predictions_{entity_id}.csv", index=False)
     if leaderboard_rows:
         pd.concat(leaderboard_rows, ignore_index=True).to_csv(
             base / f"leaderboard_{entity_id}.csv", index=False
@@ -326,6 +347,8 @@ def run_autogluon_experiment(config_path: str | Path) -> dict[str, Any]:
         "run_id": run_id, "created_at_utc": datetime.now(timezone.utc).isoformat(),
         "status": "BLOCKED", "reason": None, "git_commit": _git_commit(root),
         "python": platform.python_version(), "platform": platform.platform(),
+        "hardware": {"processor": platform.processor(), "machine": platform.machine(),
+                     "cpu_only": True},
         "autogluon_version": None, "config": config, "config_sha256": _sha256(config_path),
         "experiment_config_sha256": _sha256(experiment_path) if experiment_path.is_file() else None,
         "plants_config_sha256": _sha256(plants_path) if plants_path.is_file() else None,
@@ -350,12 +373,12 @@ def run_autogluon_experiment(config_path: str | Path) -> dict[str, Any]:
         return {"status": status, "reason": reason, "run_id": run_id,
                 "output_dir": str(out), "manifest_path": str(manifest_path),
                 "metrics": manifest["metrics"]}
+    if not config.get("enabled", True):
+        return finish("BLOCKED", "disabled_by_configuration")
     try:
         manifest["autogluon_version"] = importlib.metadata.version("autogluon.tabular")
     except importlib.metadata.PackageNotFoundError:
         return finish("BLOCKED", "optional_dependency_not_installed")
-    if not config.get("enabled", True):
-        return finish("BLOCKED", "disabled_by_configuration")
     if not experiment_path.is_file() or not plants_path.is_file():
         return finish("BLOCKED", "project_or_plant_config_missing")
     project_config = yaml.safe_load(experiment_path.read_text(encoding="utf-8"))
@@ -548,6 +571,15 @@ def run_autogluon_experiment(config_path: str | Path) -> dict[str, Any]:
     if baseline_rows:
         pd.DataFrame(baseline_rows).to_csv(out / "baseline_comparison.csv", index=False)
     manifest["models"] = ["AutoGluon Tabular quantile predictor"]
+    manifest["folds"] = [
+        {"entity_id": str(entity_id), "fold_count": int(len(group)),
+         "model_directories": [
+             str(Path("models") / str(entity_id) /
+                 f"{str(entity_id)}_{timestamp.strftime('%Y%m%d')}")
+             for timestamp in group["timestamp"]
+         ]}
+        for entity_id, group in ag_predictions.groupby("entity_id", sort=True)
+    ]
     manifest["prediction_rows"] = len(ag_predictions)
     manifest["comparison_rows"] = len(baseline_rows)
     return finish("COMPLETED", "walk_forward_quantile_evaluation_completed")
