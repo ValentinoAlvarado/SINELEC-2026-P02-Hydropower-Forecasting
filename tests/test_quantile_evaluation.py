@@ -18,3 +18,4 @@ def test_quantile_walk_forward_produces_oos_predictions_and_pinball_scores():
     assert not result["predictions"].empty
     assert "pinball_q0.5" in result["metrics"]
     assert "quantile_crossing_rate" in result["metrics"]
+    assert "wql" in result["metrics"]
