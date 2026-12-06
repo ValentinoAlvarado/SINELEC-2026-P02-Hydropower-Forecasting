@@ -303,7 +303,7 @@ def test_walk_forward_excludes_labels_not_available_at_origin(monkeypatch, tmp_p
 def test_quantile_numpy_matrix_is_mapped_to_configured_levels():
     class MatrixPredictor:
         problem_type = "quantile"
-        quantile_levels = [0.1, 0.5, 0.9]
+        quantile_levels: ClassVar[list[float]] = [0.1, 0.5, 0.9]
 
         def predict(self, frame, as_pandas=False):
             return np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
@@ -340,7 +340,7 @@ def test_predictor_features_must_be_numeric_and_finite():
 def test_non_finite_quantile_matrix_is_rejected():
     class InvalidMatrixPredictor:
         problem_type = "quantile"
-        quantile_levels = [0.1, 0.5, 0.9]
+        quantile_levels: ClassVar[list[float]] = [0.1, 0.5, 0.9]
 
         def predict(self, frame, as_pandas=False):
             return np.array([[1.0, np.nan, 3.0]])
