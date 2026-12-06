@@ -127,7 +127,7 @@ def run_experiment(
     }
     source_manifest_dir = (root / config["data"].get("manifests_dir", "data/manifests")).resolve()
     if source_manifest_dir.exists():
-        for path in sorted(source_manifest_dir.glob("*.json")):
+        for path in sorted(source_manifest_dir.rglob("*.json")):
             try:
                 manifest["source_manifests"].append(json.loads(path.read_text(encoding="utf-8")))
             except (OSError, json.JSONDecodeError):
