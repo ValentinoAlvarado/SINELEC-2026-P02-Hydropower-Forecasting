@@ -8,15 +8,22 @@ import pytest
 import yaml
 
 from hydropower_forecasting.models.timeseries_trainer import (
-    TARGET,
     TimeSeriesExperimentError,
     run_experiment,
     validate_experiment_frame,
 )
 
 
-PAST = ["ana_hydrology__streamflow_m3_s"]
-KNOWN = [
+GATES = {
+    "target_unit_confirmed": True,
+    "point_crosswalk_approved": True,
+    "measurement_boundary_verified": True,
+    "source_availability_audited": True,
+    "hydrological_station_crosswalk_approved": True,
+    "training_authorized": True,
+}
+MW_PAST = ["ana_hydrology__streamflow_m3_s"]
+MW_KNOWN = [
     "calendar__minute_of_day_sin",
     "calendar__minute_of_day_cos",
     "calendar__day_of_week_sin",
@@ -25,33 +32,46 @@ KNOWN = [
     "calendar__day_of_year_cos",
     "calendar__is_weekend",
 ]
+DAILY_PAST = ["ana_hydrology_daily__streamflow_m3_s"]
+DAILY_KNOWN = [
+    "calendar__day_of_week_sin",
+    "calendar__day_of_week_cos",
+    "calendar__day_of_year_sin",
+    "calendar__day_of_year_cos",
+    "calendar__month_sin",
+    "calendar__month_cos",
+    "calendar__is_weekend",
+]
 
 
-def config() -> dict:
+def config_15min() -> dict:
     return {
         "project": {"target_frequency": "15min", "timezone": "America/Lima"},
         "target": {
-            "variable": TARGET,
+            "variable": "active_power_mw_15min",
             "unit": "MW",
-            "interval_minutes": 15,
+            "timestamp_column": "interval_end",
+            "timestamp_semantics": "interval_end",
+            "interval_start_column": "interval_start",
+            "interval_end_column": "interval_end",
+            "forecast_origin_column": "forecast_origin",
+            "target_available_at_column": "target_available_at",
         },
-        "model": {"prediction_length_steps": 4, "model": "Chronos2"},
+        "model": {
+            "engine": "AutoGluon-TimeSeries",
+            "frequency": "15min",
+            "prediction_length_steps": 4,
+            "model": "Chronos2",
+        },
         "covariates": {
-            "past": {"selected": PAST},
-            "known": {"deterministic": KNOWN, "external_selected": []},
+            "past": {"selected": MW_PAST},
+            "known": {"deterministic": MW_KNOWN, "external_selected": []},
         },
-        "scientific_gates": {
-            "target_unit_confirmed": True,
-            "point_crosswalk_approved": True,
-            "measurement_boundary_verified": True,
-            "source_availability_audited": True,
-            "hydrological_station_crosswalk_approved": True,
-            "training_authorized": True,
-        },
+        "scientific_gates": GATES.copy(),
     }
 
 
-def frame() -> pd.DataFrame:
+def frame_15min() -> pd.DataFrame:
     interval_end = pd.date_range(
         "2025-01-01 00:15", periods=12, freq="15min", tz="UTC"
     )
@@ -61,86 +81,151 @@ def frame() -> pd.DataFrame:
             "entity_id": ["plant_A"] * 12,
             "interval_start": interval_start,
             "interval_end": interval_end,
-            "forecast_origin": interval_start,
+            "forecast_origin": interval_start - pd.Timedelta(1, unit="ns"),
             "target_available_at": interval_end + pd.Timedelta(minutes=2),
-            TARGET: np.arange(12, dtype=float) + 10.0,
-            PAST[0]: np.arange(12, dtype=float) + 2.0,
+            "active_power_mw_15min": np.arange(12, dtype=float) + 10.0,
+            MW_PAST[0]: np.arange(12, dtype=float) + 2.0,
             "ana_hydrology__event_time": interval_start - pd.Timedelta(hours=1),
             "ana_hydrology__available_at": interval_start - pd.Timedelta(minutes=30),
         }
     )
 
 
-def test_accepts_explicit_past_and_generated_known_covariates():
-    result, past, known = validate_experiment_frame(frame(), config())
+def config_daily() -> dict:
+    return {
+        "project": {"target_frequency": "1D", "timezone": "America/Lima"},
+        "target": {
+            "variable": "generation_energy_mwh",
+            "unit": "MWh",
+            "timestamp_column": "interval_start",
+            "timestamp_semantics": "interval_start",
+            "interval_start_column": "interval_start",
+            "interval_end_column": "interval_end",
+            "forecast_origin_column": "forecast_origin",
+            "target_available_at_column": "target_available_at",
+        },
+        "model": {
+            "engine": "AutoGluon-TimeSeries",
+            "frequency": "1D",
+            "prediction_length_steps": 1,
+            "model": "Chronos2",
+        },
+        "covariates": {
+            "past": {"selected": DAILY_PAST},
+            "known": {"deterministic": DAILY_KNOWN, "external_selected": []},
+        },
+        "scientific_gates": GATES.copy(),
+    }
+
+
+def frame_daily() -> pd.DataFrame:
+    interval_start = pd.date_range(
+        "2025-01-01", periods=6, freq="1D", tz="America/Lima"
+    ).tz_convert("UTC")
+    interval_end = interval_start + pd.Timedelta(days=1)
+    return pd.DataFrame(
+        {
+            "entity_id": ["plant_A"] * 6,
+            "interval_start": interval_start,
+            "interval_end": interval_end,
+            "forecast_origin": interval_start - pd.Timedelta(1, unit="ns"),
+            "target_available_at": interval_end + pd.Timedelta(hours=1),
+            "generation_energy_mwh": np.arange(6, dtype=float) * 10.0 + 100.0,
+            DAILY_PAST[0]: np.arange(6, dtype=float) + 50.0,
+            "ana_hydrology_daily__event_time": interval_start - pd.Timedelta(hours=6),
+            "ana_hydrology_daily__available_at": interval_start - pd.Timedelta(hours=1),
+        }
+    )
+
+
+def test_accepts_explicit_past_and_generated_known_covariates_for_15min_mw():
+    result, past, known = validate_experiment_frame(frame_15min(), config_15min())
     assert len(result) == 12
-    assert past == PAST
-    assert known == KNOWN
-    assert set(KNOWN).issubset(result.columns)
-    assert np.isfinite(result[KNOWN].to_numpy(dtype=float)).all()
+    assert past == MW_PAST
+    assert known == MW_KNOWN
+    assert set(known).issubset(result.columns)
+    assert np.isfinite(result[known].to_numpy(dtype=float)).all()
+
+
+def test_accepts_daily_energy_target_as_separate_predictor_profile():
+    result, past, known = validate_experiment_frame(frame_daily(), config_daily())
+    assert len(result) == 6
+    assert past == DAILY_PAST
+    assert known == DAILY_KNOWN
+    assert result["generation_energy_mwh"].dtype.kind in "fi"
 
 
 def test_blocks_unapproved_scientific_gates():
-    cfg = config()
+    cfg = config_15min()
     cfg["scientific_gates"]["point_crosswalk_approved"] = False
     with pytest.raises(TimeSeriesExperimentError, match="Scientific authorization"):
-        validate_experiment_frame(frame(), cfg)
+        validate_experiment_frame(frame_15min(), cfg)
 
 
 def test_blocks_missing_selected_past_covariate():
     with pytest.raises(TimeSeriesExperimentError, match="missing required"):
-        validate_experiment_frame(frame().drop(columns=PAST[0]), config())
+        validate_experiment_frame(frame_15min().drop(columns=MW_PAST[0]), config_15min())
 
 
 def test_blocks_irregular_series():
-    data = frame()
+    data = frame_15min()
     data.loc[5:, "interval_end"] += pd.Timedelta(minutes=15)
-    with pytest.raises(TimeSeriesExperimentError, match="regular 15-minute"):
-        validate_experiment_frame(data, config())
+    data.loc[5:, "interval_start"] += pd.Timedelta(minutes=15)
+    data.loc[5:, "forecast_origin"] = (
+        data.loc[5:, "interval_start"] - pd.Timedelta(1, unit="ns")
+    )
+    with pytest.raises(TimeSeriesExperimentError, match="regular 15min"):
+        validate_experiment_frame(data, config_15min())
 
 
-def test_blocks_short_series():
+def test_blocks_short_series_relative_to_prediction_length():
     with pytest.raises(TimeSeriesExperimentError, match="at least 12"):
-        validate_experiment_frame(frame().iloc[:8], config())
+        validate_experiment_frame(frame_15min().iloc[:8], config_15min())
 
 
 def test_blocks_past_covariate_published_after_row_origin():
-    data = frame()
+    data = frame_15min()
     data.loc[4, "ana_hydrology__available_at"] = (
         data.loc[4, "forecast_origin"] + pd.Timedelta(minutes=1)
     )
     with pytest.raises(TimeSeriesExperimentError, match="published after"):
-        validate_experiment_frame(data, config())
+        validate_experiment_frame(data, config_15min())
 
 
 def test_blocks_past_covariate_with_future_event_time():
-    data = frame()
+    data = frame_15min()
     data.loc[4, "ana_hydrology__event_time"] = (
         data.loc[4, "forecast_origin"] + pd.Timedelta(minutes=1)
     )
     with pytest.raises(TimeSeriesExperimentError, match="event_time after"):
-        validate_experiment_frame(data, config())
+        validate_experiment_frame(data, config_15min())
 
 
 def test_blocks_naive_source_availability_timestamps():
-    data = frame()
+    data = frame_15min()
     data["ana_hydrology__available_at"] = (
         data["ana_hydrology__available_at"].dt.tz_localize(None)
     )
     with pytest.raises(TimeSeriesExperimentError, match="timezone-aware"):
-        validate_experiment_frame(data, config())
+        validate_experiment_frame(data, config_15min())
 
 
-def test_blocks_energy_target_in_power_predictor():
-    cfg = config()
-    cfg["target"]["variable"] = "generation_energy_mwh"
-    cfg["target"]["unit"] = "MWh"
-    with pytest.raises(TimeSeriesExperimentError, match="restricted to active_power"):
-        validate_experiment_frame(frame(), cfg)
+def test_blocks_forecast_origin_equal_to_interval_start():
+    data = frame_15min()
+    data["forecast_origin"] = data["interval_start"]
+    with pytest.raises(TimeSeriesExperimentError, match="strictly before"):
+        validate_experiment_frame(data, config_15min())
+
+
+def test_blocks_external_known_covariates_without_vintage_loader():
+    cfg = config_15min()
+    cfg["covariates"]["known"]["external_selected"] = ["senamhi_nwp__precipitation_forecast_mm"]
+    with pytest.raises(TimeSeriesExperimentError, match="vintage-aware"):
+        validate_experiment_frame(frame_15min(), cfg)
 
 
 def test_holds_before_loading_data_when_scientific_gates_are_false(tmp_path: Path):
-    cfg = config()
+    cfg = config_daily()
     cfg["scientific_gates"]["training_authorized"] = False
     config_path = tmp_path / "experiment.yaml"
     config_path.write_text(yaml.safe_dump(cfg), encoding="utf-8")
