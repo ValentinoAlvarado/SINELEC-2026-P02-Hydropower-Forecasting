@@ -109,6 +109,13 @@ def validate_experiment_frame(
     event_time and available_at metadata and satisfy both cutoffs. Known features
     must be deterministic or supplied by a separately vintage-audited future table.
     """
+    gates = config.get("scientific_gates", {})
+    failed_gates = [name for name in REQUIRED_GATES if gates.get(name) is not True]
+    if failed_gates:
+        raise TimeSeriesExperimentError(
+            "Scientific authorization is HOLD; unmet gates: " + ", ".join(failed_gates)
+        )
+
     target_config = config.get("target", {})
     target = str(target_config.get("variable", "")).strip()
     unit = str(target_config.get("unit", "")).strip()
