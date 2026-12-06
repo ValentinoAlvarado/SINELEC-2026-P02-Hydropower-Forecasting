@@ -18,7 +18,7 @@ dependencies = [
 dev = ["pytest>=8.3", "ruff>=0.9", "nbformat>=5.10", "ipykernel>=6.29"]
 # Install only when a concrete GPU model requires PyTorch.
 torch = ["torch==2.9.0"]
-autogluon = ["autogluon.tabular==1.6.4"]
+autogluon = ["autogluon.tabular==1.6.3"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
