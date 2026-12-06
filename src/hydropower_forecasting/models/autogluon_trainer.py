@@ -186,6 +186,7 @@ def train_quantile_predictor(
         parameter_sets = model_params if isinstance(model_params, list) else [model_params]
         for parameters in parameter_sets:
             if isinstance(parameters, dict):
+                parameters.setdefault("criterion", "squared_error")
                 parameters["random_state"] = int(seed)
     predictor.fit(
         train_data=train_data,
@@ -195,6 +196,7 @@ def train_quantile_predictor(
         time_limit=float(config["time_limit"]),
         num_bag_folds=0,
         num_stack_levels=0,
+        auto_stack=False,
         refit_full=True,
         set_best_to_refit_full=True,
         dynamic_stacking=False,
