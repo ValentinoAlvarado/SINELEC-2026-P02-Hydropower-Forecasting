@@ -92,7 +92,9 @@ def test_quantile_training_uses_chronological_inner_validation(monkeypatch, tmp_
     assert predictor.kwargs["eval_metric"] == "pinball_loss"
     assert predictor.fit_args["num_bag_folds"] == 0
     assert predictor.fit_args["num_stack_levels"] == 0
+    assert predictor.fit_args["auto_stack"] is False
     assert predictor.fit_args["refit_full"] is True
+    assert predictor.fit_args["hyperparameters"]["RF"]["criterion"] == "squared_error"
     assert predictor.fit_args["hyperparameters"]["RF"]["random_state"] == 9
     assert predictor.fit_args["hyperparameters"]["XT"]["random_state"] == 9
     assert "random_seed" not in predictor.fit_args
