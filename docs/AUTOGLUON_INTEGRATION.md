@@ -2,7 +2,7 @@
 
 ## Decisión de compatibilidad
 
-La integración usa la distribución modular `autogluon.tabular==1.6.3` como extra opcional. La documentación y el repositorio oficial de AutoGluon 1.6.x indican soporte para Python 3.10–3.13 y Windows. Esto es una declaración del proveedor; no sustituye una instalación real ni una prueba de wheels en el Windows/Python 3.13.2 de destino.
+La integración usa la distribución modular `autogluon.tabular==1.6.3` como extra opcional. La documentación oficial de AutoGluon 1.6.x declara soporte general para Python 3.10–3.13 y Windows; su guía específica de Windows recomienda Anaconda y Python 3.11. Por eso se incluye una matriz CI Windows/Linux con Python 3.13.2: la compatibilidad efectiva del entorno objetivo no se da por aprobada hasta que ese job termine correctamente.
 
 Referencias del proveedor:
 - Instalación modular: https://auto.gluon.ai/stable/install.html
@@ -20,7 +20,7 @@ El predictor se construye con:
 - `eval_metric="pinball_loss"`
 - `quantile_levels=[0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95]`
 
-La API TabularPredictor reconoce `quantile` como problem type y `pinball_loss` como métrica predeterminada. El código llama `predict(..., as_pandas=False)` y exige una matriz bidimensional con una columna por nivel configurado; la API documenta `as_pandas` como selector entre objeto pandas y `numpy.ndarray`. Si devuelve una serie puntual, el fold falla; nunca se interpreta un pronóstico puntual como probabilístico.
+La API TabularPredictor reconoce `quantile` como problem type y `pinball_loss` como métrica predeterminada. El código llama `predict(..., as_pandas=False)` y exige una matriz bidimensional con una columna por nivel configurado; el seed se aplica como `random_state` a los estimadores RF/XT, porque `TabularPredictor.fit` no documenta un parámetro global `random_seed`; la API documenta `as_pandas` como selector entre objeto pandas y `numpy.ndarray`. Si devuelve una serie puntual, el fold falla; nunca se interpreta un pronóstico puntual como probabilístico.
 
 ## Integridad de la partición temporal
 
