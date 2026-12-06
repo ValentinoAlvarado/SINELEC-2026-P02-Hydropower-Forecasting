@@ -90,3 +90,18 @@ Jerarquía: identificadores oficiales documentados > relación equipo/empresa co
 ## Puerta de entrenamiento
 
 La adquisición exitosa no equivale a validez científica. `training_authorized` permanece `false` hasta verificar identidad de central/unidad, unidad física, semántica de la variable, tiempo observado, zona horaria, frecuencia, disponibilidad de publicación y derechos de uso. La capa OSINERGMIN 2014 y la capacidad MINEM son metadatos de contexto, nunca targets temporales.
+
+## Auditoría local de los archivos adquiridos
+
+Después de una adquisición con estado PASS, inspeccionar los cinco recursos descargados sin modificar los originales:
+
+```powershell
+python scripts/audit_multisource_inventory.py
+```
+
+El auditor verifica tamaño y SHA-256 contra el resumen de adquisición, inspecciona el GeoJSON, los encabezados y duplicados CSV, y las hojas/filas candidatas de cada XLSX. Genera:
+
+- `outputs/multisource_inventory_audit/multisource_inventory_audit.json`
+- `outputs/multisource_inventory_audit/multisource_inventory_audit.md`
+
+La detección de encabezados es exploratoria: no confirma unidades ni semántica. El auditor no crea un crosswalk de centrales, no transforma capacidad en generación y mantiene `training_authorized=false`.
