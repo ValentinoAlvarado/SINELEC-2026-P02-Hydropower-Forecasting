@@ -135,11 +135,40 @@ The trainer builds causal per-point lags (1, 2, 3, 7, 14, 28 days), shifted roll
 
 ## AutoGluon-TimeSeries — target and covariate contract
 
-See `docs/AUTOGLUON_TARGET_AND_COVARIATE_CONTRACT.md` and `configs/autogluon_target_registry.yaml` for the separated MWh, MW/15-minute and dispatch-proxy targets, the exact past/known covariate roles, and the timestamp-availability rules. The multivariate 15-minute path uses Chronos-2; training remains HOLD until its target labels, point crosswalk, units and covariate vintages are approved.
+See `docs/AUTOGLUON_TARGET_AND_COVARIATE_CONTRACT.md` and `configs/autogluon_target_registry.yaml` for the separated MWh, MW/15-minute and dispatch-proxy targets, exact past/known covariate roles and timestamp-availability rules. The generic AutoGluon-TimeSeries runner uses Chronos-2 for separate daily-MWh and 15-minute-MW profiles. The CLI defaults to the primary daily-MWh profile; use `--config configs/experiment_15min_multisource.yaml` for the exploratory 15-minute profile, and `--prediction-length-steps` only for horizons predeclared in that profile. Training remains HOLD until target labels, point crosswalk, units, hydrological station mapping and covariate vintages are approved.
 
 Install the TimeSeries extra after refreshing the lockfile:
 
 ```powershell
 uv lock
 uv sync --python .\\.venv\\Scripts\\python.exe --extra dev --extra autogluon-timeseries
+```
+
+
+### AutoGluon-TimeSeries commands
+
+Primary paper target (daily energy, MWh):
+
+```powershell
+.\.venv\Scripts\python.exe scripts/train_autogluon_timeseries.py
+```
+
+Exploratory 15-minute active power (MW), 24-hour horizon:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/train_autogluon_timeseries.py --config configs/experiment_15min_multisource.yaml
+```
+
+A predeclared horizon sensitivity run (for example, 8 × 15 minutes):
+
+```powershell
+.\.venv\Scripts\python.exe scripts/train_autogluon_timeseries.py --config configs/experiment_15min_multisource.yaml --prediction-length-steps 8
+```
+
+Install the pinned TimeSeries extra after updating the project lockfile:
+
+```powershell
+uv lock
+uv sync --python .\.venv\Scripts\python.exe --extra dev --extra autogluon-timeseries
+.\.venv\Scripts\python.exe -c "import torch, importlib.metadata as m; from autogluon.timeseries import TimeSeriesPredictor; print(m.version('autogluon.timeseries'), torch.__version__, torch.version.cuda, torch.cuda.is_available())"
 ```
