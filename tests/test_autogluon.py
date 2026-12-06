@@ -91,6 +91,9 @@ def test_quantile_training_uses_chronological_inner_validation(monkeypatch, tmp_
     assert predictor.fit_args["num_bag_folds"] == 0
     assert predictor.fit_args["num_stack_levels"] == 0
     assert predictor.fit_args["refit_full"] is True
+    assert predictor.fit_args["hyperparameters"]["RF"]["random_state"] == 9
+    assert predictor.fit_args["hyperparameters"]["XT"]["random_state"] == 9
+    assert "random_seed" not in predictor.fit_args
 
 
 def test_walk_forward_autogluon_preserves_outer_origins_and_quantiles(monkeypatch, tmp_path):
