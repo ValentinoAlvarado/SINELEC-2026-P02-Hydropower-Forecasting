@@ -8,8 +8,9 @@ def main():
     parser.add_argument("--raw-dir",type=Path,default=Path("data/raw/coes/dispatch_year"))
     parser.add_argument("--output-dir",type=Path,default=Path("data/interim/coes_dispatch_year"))
     args=parser.parse_args()
-    for key,path in run_audit(args.raw_dir,args.output_dir).items():
-        print(f"{key}: {path}")
+    outputs=run_audit(args.raw_dir,args.output_dir)
+    for key,path in outputs.items():
+        print("{}: {}".format(key,path))
     print("Structural audit only: zeros are not proof of outage or physical zero generation.")
     return 0
 

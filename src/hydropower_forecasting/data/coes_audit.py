@@ -1,14 +1,29 @@
 """Structural COES audit for CDispatch H1-H48 profiles; no physical inference."""
 from __future__ import annotations
 import json
+import warnings
 from pathlib import Path
 import pandas as pd
 
 SLOTS = [f"h{i}" for i in range(1, 49)]
 POINTS = ("151", "152", "153")
+RECORD_KEYS = ("data", "records", "items", "result", "results", "mediciones")
 
 class CoesAuditError(ValueError):
-    pass
+    """Raised when measurement records cannot be interpreted safely."""
+
+def _measurement_records(payload):
+    """Extract measurement rows from list, record, or common API envelope."""
+    if isinstance(payload, list):
+        return [item for item in payload if isinstance(item, dict) and "Ptomedicodi" in item]
+    if isinstance(payload, dict):
+        if "Ptomedicodi" in payload:
+            return [payload]
+        for key in RECORD_KEYS:
+            value = payload.get(key)
+            if isinstance(value, list):
+                return [item for item in value if isinstance(item, dict) and "Ptomedicodi" in item]
+    return []
 
 def load_point_records(raw_dir, point_codes=POINTS):
     root = Path(raw_dir)
@@ -16,18 +31,26 @@ def load_point_records(raw_dir, point_codes=POINTS):
         raise FileNotFoundError(root)
     rows = []
     wanted = set(map(str, point_codes))
+    skipped = []
     for path in sorted(root.glob("*.json")):
         try:
             payload = json.loads(path.read_text(encoding="utf-8-sig"))
         except (OSError, json.JSONDecodeError) as exc:
             raise CoesAuditError(f"Invalid JSON {path.name}: {exc}") from exc
-        if not isinstance(payload, list):
-            raise CoesAuditError(f"Expected JSON array: {path.name}")
-        for record in payload:
+        file_rows = _measurement_records(payload)
+        if not file_rows:
+            skipped.append(path.name)
+            continue
+        for record in file_rows:
             if str(record.get("Ptomedicodi")) in wanted:
                 row = dict(record)
                 row["_source_file"] = path.name
                 rows.append(row)
+    if skipped:
+        warnings.warn(
+            "Ignored auxiliary JSON files without COES measurement rows: " + ", ".join(skipped),
+            RuntimeWarning, stacklevel=2,
+        )
     if not rows:
         raise CoesAuditError("No requested point records found")
     frame = pd.DataFrame(rows)
@@ -106,20 +129,14 @@ def compare_critical_dates(records, dates=("2025-01-22","2025-02-05","2025-02-07
 def run_audit(raw_dir, output_dir):
     output = Path(output_dir); output.mkdir(parents=True, exist_ok=True)
     records = load_point_records(raw_dir)
-    frames = {
-        "daily": numeric_profiles(records),
-        "summary": summarize_points(numeric_profiles(records)),
-        "slots": slot_zero_frequency(records),
-        "identity": point_identity(records),
-        "critical": compare_critical_dates(records),
-    }
-    names = {
-        "daily":"charcani_151_152_153_daily_audit.csv",
-        "summary":"charcani_151_152_153_summary.csv",
-        "slots":"charcani_152_slot_zero_audit.csv",
+    daily = numeric_profiles(records)
+    frames = {"daily":daily,"summary":summarize_points(daily),
+        "slots":slot_zero_frequency(records),"identity":point_identity(records),
+        "critical":compare_critical_dates(records)}
+    names = {"daily":"charcani_151_152_153_daily_audit.csv",
+        "summary":"charcani_151_152_153_summary.csv","slots":"charcani_152_slot_zero_audit.csv",
         "identity":"charcani_151_152_153_identity.csv",
-        "critical":"charcani_151_152_153_critical_dates.csv",
-    }
+        "critical":"charcani_151_152_153_critical_dates.csv"}
     paths = {}
     for key, frame in frames.items():
         path = output / names[key]
