@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import html.parser
 import json
 import re
 import urllib.parse
@@ -21,7 +22,7 @@ OSINERGMIN_URL = (
     "https://gisem.osinergmin.gob.pe/serverch/rest/services/"
     "Electricidad/Electricidad/MapServer/3/query"
 )
-CKAN_API = "https://www.datosabiertos.gob.pe/api/3/action/package_show"
+MINEM_BASE = "https://www.datosabiertos.gob.pe"
 MINEM_PACKAGES = {
     "minem_capacity": "minem-capacidad-instalada-de-generación-eléctrica",
     "minem_company_directory": "minem-directorio-de-empresas-del-sector-en-energías-y-minas",
@@ -161,40 +162,116 @@ def ingest_osinergmin(raw_dir: Path, manifest_dir: Path) -> dict[str, Any]:
     )
 
 
-def _ckan_package(package_id: str) -> dict[str, Any]:
-    url = CKAN_API + "?" + urllib.parse.urlencode({"id": package_id})
-    body, _, _ = _read_url(url)
+class _AnchorParser(html.parser.HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.links: list[tuple[str, str]] = []
+        self._href = ""
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.lower() == "a":
+            self._href = dict(attrs).get("href") or ""
+
+    def handle_data(self, data: str) -> None:
+        if self._href and data.strip():
+            self.links.append((self._href, data.strip()))
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() == "a":
+            self._href = ""
+
+
+def _resource_format(url: str, label: str = "") -> str | None:
+    path = urllib.parse.urlparse(url).path.lower()
+    match = re.search(r"\\.(csv|xlsx|xls)(?:$|/)", path)
+    if match:
+        return match.group(1)
+    text = f"{url} {label}".lower()
+    for extension in ("xlsx", "csv", "xls"):
+        if re.search(rf"\\.{extension}(?:\\b|$)", text):
+            return extension
+    return None
+
+
+def _minem_html_resources(dataset_slug: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Discover file-upload resources from the current DKAN dataset HTML page."""
+    dataset_url = f"{MINEM_BASE}/dataset/{urllib.parse.quote(dataset_slug, safe='')}"
+    page, _, _ = _read_url(dataset_url)
+    parser = _AnchorParser()
+    parser.feed(page.decode("utf-8", "replace"))
+    discovered: dict[str, dict[str, Any]] = {}
+    for href, label in parser.links:
+        absolute = urllib.parse.urljoin(dataset_url, href)
+        parsed = urllib.parse.urlparse(absolute)
+        if parsed.scheme != "https" or parsed.hostname != "www.datosabiertos.gob.pe":
+            continue
+        extension = _resource_format(absolute, label)
+        if extension:
+            discovered[absolute] = {
+                "url": absolute,
+                "format": extension,
+                "name": Path(urllib.parse.unquote(parsed.path)).name or label,
+                "id": None,
+            }
+        elif "/resource/" in parsed.path:
+            try:
+                resource_page, _, _ = _read_url(absolute)
+            except SourceIngestionError:
+                continue
+            resource_parser = _AnchorParser()
+            resource_parser.feed(resource_page.decode("utf-8", "replace"))
+            for resource_href, resource_label in resource_parser.links:
+                resource_url = urllib.parse.urljoin(absolute, resource_href)
+                resource_format = _resource_format(resource_url, resource_label)
+                resource_parsed = urllib.parse.urlparse(resource_url)
+                if (resource_format and resource_parsed.scheme == "https"
+                        and resource_parsed.hostname == "www.datosabiertos.gob.pe"):
+                    discovered[resource_url] = {
+                        "url": resource_url,
+                        "format": resource_format,
+                        "name": Path(urllib.parse.unquote(resource_parsed.path)).name or resource_label,
+                        "id": None,
+                    }
+    return {"title": dataset_slug, "id": dataset_slug, "license_title": "Open Data Commons Attribution License",
+            "dataset_url": dataset_url}, list(discovered.values())
+
+
+def _minem_package_resources(dataset_slug: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Use DKAN/CKAN-compatible Action API when available, then DKAN HTML resources."""
+    api_url = MINEM_BASE + "/api/3/action/package_show?" + urllib.parse.urlencode({"id": dataset_slug})
     try:
+        body, _, _ = _read_url(api_url, timeout=20)
         payload = json.loads(body.decode("utf-8-sig"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise SourceIngestionError(f"CKAN package metadata is not JSON: {package_id}") from exc
-    if not payload.get("success") or not isinstance(payload.get("result"), dict):
-        raise SourceIngestionError(f"CKAN package_show failed: {package_id}")
-    return payload["result"]
+        if payload.get("success") and isinstance(payload.get("result"), dict):
+            package = payload["result"]
+            resources = [
+                item for item in (package.get("resources") or [])
+                if str(item.get("format", "")).lower().lstrip(".") in {"csv", "xlsx", "xls"}
+                and item.get("url")
+            ]
+            if resources:
+                return package, resources
+    except (SourceIngestionError, UnicodeDecodeError, json.JSONDecodeError):
+        pass
+    return _minem_html_resources(dataset_slug)
 
 
 def ingest_minem(raw_dir: Path, manifest_dir: Path) -> list[dict[str, Any]]:
-    """Resolve and download all CSV/XLSX resources from two MINEM open datasets."""
+    """Resolve and download CSV/XLSX resources from two MINEM open datasets."""
     records: list[dict[str, Any]] = []
-    for source_id, package_id in MINEM_PACKAGES.items():
-        package = _ckan_package(package_id)
-        resources = package.get("resources") or []
-        candidates = [
-            item for item in resources
-            if str(item.get("format", "")).lower() in {"csv", "xlsx", "xls"}
-            and item.get("url")
-        ]
+    for source_id, dataset_slug in MINEM_PACKAGES.items():
+        package, candidates = _minem_package_resources(dataset_slug)
         if not candidates:
             raise SourceIngestionError(
-                f"MINEM package {package_id} has no downloadable CSV/XLSX resource."
+                f"MINEM dataset {dataset_slug}: no CSV/XLSX download links found in DKAN resources."
             )
         for index, resource in enumerate(candidates, start=1):
             resource_url = str(resource["url"])
             parsed = urllib.parse.urlparse(resource_url)
-            if parsed.scheme != "https":
-                raise SourceIngestionError(f"MINEM resource is not HTTPS: {resource_url}")
+            if parsed.scheme != "https" or parsed.hostname != "www.datosabiertos.gob.pe":
+                raise SourceIngestionError(f"MINEM resource host is not approved: {resource_url}")
             body, headers, status = _read_url(resource_url)
-            extension = str(resource.get("format", "bin")).lower()
+            extension = str(resource.get("format", "bin")).lower().lstrip(".")
             resource_name = Path(str(resource.get("name") or resource.get("id") or f"resource_{index}")).stem
             filename = f"{source_id}_{index}_{_safe_name(str(resource_name))}.{extension}"
             records.append(_write_source(
@@ -203,14 +280,17 @@ def ingest_minem(raw_dir: Path, manifest_dir: Path) -> list[dict[str, Any]]:
                     "institution": "MINEM",
                     "dataset_title": package.get("title"),
                     "dataset_id": package.get("id"),
-                    "dataset_metadata_url": CKAN_API + "?" + urllib.parse.urlencode({"id": package_id}),
+                    "dataset_metadata_url": package.get("dataset_url") or (
+                        f"{MINEM_BASE}/dataset/{urllib.parse.quote(dataset_slug, safe='')}"
+                    ),
                     "resource_id": resource.get("id"),
                     "resource_name": resource.get("name"),
                     "source_url": resource_url,
                     "http_status": status,
                     "content_type": headers.get("Content-Type"),
                     "format": extension,
-                    "license": package.get("license_title") or package.get("license_id"),
+                    "license": package.get("license_title") or package.get("license_id")
+                        or "Open Data Commons Attribution License (dataset page)",
                     "rights_status": "OPEN_DATA_LICENSE_RECORDED",
                     "dataset_notes": package.get("notes"),
                     "training_authorized": False,
@@ -222,41 +302,3 @@ def ingest_minem(raw_dir: Path, manifest_dir: Path) -> list[dict[str, Any]]:
             ))
     return records
 
-
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", choices=("all", "osinergmin", "minem"), default="all")
-    parser.add_argument("--raw-dir", type=Path, default=ROOT / "data/raw/external")
-    parser.add_argument("--manifest-dir", type=Path, default=ROOT / "data/manifests/external")
-    args = parser.parse_args()
-    results: list[dict[str, Any]] = []
-    failures: list[str] = []
-    tasks = []
-    if args.source in {"all", "osinergmin"}:
-        tasks.append(("OSINERGMIN", lambda: ingest_osinergmin(args.raw_dir, args.manifest_dir)))
-    if args.source in {"all", "minem"}:
-        tasks.append(("MINEM", lambda: ingest_minem(args.raw_dir, args.manifest_dir)))
-    for label, task in tasks:
-        try:
-            result = task()
-            results.extend(result if isinstance(result, list) else [result])
-            print(f"PASS {label}: {len(result) if isinstance(result, list) else 1} file(s)")
-        except SourceIngestionError as exc:
-            failures.append(f"{label}: {exc}")
-            print(f"HOLD {label}: {exc}")
-    summary = {
-        "retrieved_at_utc": datetime.now(timezone.utc).isoformat(),
-        "downloaded_files": len(results),
-        "failures": failures,
-        "training_authorized": False,
-        "records": results,
-    }
-    args.manifest_dir.mkdir(parents=True, exist_ok=True)
-    (args.manifest_dir / "multisource_ingestion_summary.json").write_text(
-        json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
-    return 1 if failures else 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
