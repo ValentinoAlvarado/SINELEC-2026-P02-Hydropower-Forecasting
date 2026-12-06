@@ -1,6 +1,7 @@
 """Leakage-aware AutoGluon Tabular quantile training for scientific walk-forward folds."""
 from __future__ import annotations
 
+import copy
 import hashlib
 import importlib.metadata
 import json
@@ -167,11 +168,17 @@ def train_quantile_predictor(
         verbosity=int(config.get("verbosity", 1)),
         log_to_file=True,
     )
+    hyperparameters = copy.deepcopy(config.get("hyperparameters", {"RF": {}, "XT": {}}))
+    for model_params in hyperparameters.values():
+        parameter_sets = model_params if isinstance(model_params, list) else [model_params]
+        for parameters in parameter_sets:
+            if isinstance(parameters, dict):
+                parameters.setdefault("random_state", int(seed))
     predictor.fit(
         train_data=train_data,
         tuning_data=tuning_data,
         presets=config["presets"],
-        hyperparameters=config.get("hyperparameters", {"RF": {}, "XT": {}}),
+        hyperparameters=hyperparameters,
         time_limit=float(config["time_limit"]),
         num_bag_folds=0,
         num_stack_levels=0,
@@ -179,7 +186,6 @@ def train_quantile_predictor(
         set_best_to_refit_full=True,
         dynamic_stacking=False,
         num_gpus=0,
-        random_seed=int(seed),
     )
     if not predictor.is_fit:
         raise AutoGluonIntegrationError("AutoGluon fit returned an unfitted predictor.")
