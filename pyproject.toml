@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "sinelec-p02-hydropower-forecasting"
 version = "0.1.0"
-description = "Probabilistic day-ahead hydropower generation forecasting for selected SEIN plants"
+description = "Probabilistic daily multi-horizon hydropower generation forecasting for selected SEIN plants"
 requires-python = ">=3.13,<3.14"
 dependencies = [
   "numpy>=2.1",
