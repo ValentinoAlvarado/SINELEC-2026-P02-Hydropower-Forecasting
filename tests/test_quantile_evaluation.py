@@ -4,8 +4,10 @@ from hydropower_forecasting.evaluation import walk_forward_quantile_evaluate
 
 def test_quantile_walk_forward_produces_oos_predictions_and_pinball_scores():
     n = 45
+    dates = pd.date_range("2026-01-01", periods=n, freq="D", tz="UTC")
     frame = pd.DataFrame({
-        "observed_at": pd.date_range("2026-01-01", periods=n, freq="D", tz="UTC"),
+        "observed_at": dates,
+        "available_at": dates + pd.Timedelta(hours=1),
         "target": np.linspace(10., 20., n),
         "lag": np.r_[np.nan, np.linspace(9., 19.75, n - 1)],
     })
