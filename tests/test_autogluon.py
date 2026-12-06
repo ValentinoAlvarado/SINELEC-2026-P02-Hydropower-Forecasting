@@ -1,0 +1,125 @@
+"""Tests for optional AutoGluon integration; no empirical data are used."""
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+import yaml
+
+from hydropower_forecasting.models import autogluon_trainer as ag
+
+
+def config():
+    return {
+        "enabled": True, "problem_type": "quantile", "eval_metric": "pinball_loss",
+        "presets": "medium_quality", "time_limit": 1, "num_bag_folds": 0,
+        "num_stack_levels": 0, "quantile_levels": [0.1, 0.5, 0.9],
+        "inner_validation_fraction": 0.15, "models_dir": "outputs/autogluon/models",
+        "feature_columns": "from_project", "forbidden_columns": [],
+        "hyperparameters": {"RF": {}, "XT": {}},
+    }
+
+
+def make_frame(n=30):
+    dates = pd.date_range("2025-01-01", periods=n, freq="D", tz="UTC")
+    return pd.DataFrame({
+        "observed_at": dates,
+        "available_at": dates + pd.Timedelta(hours=1),
+        ag.TARGET: np.arange(n, dtype=float) + 5,
+        "lag_1": np.arange(n, dtype=float) + 4,
+        "day_of_week": dates.dayofweek,
+    })
+
+
+def test_config_validation_rejects_random_bagging():
+    cfg = config()
+    cfg["num_bag_folds"] = 5
+    with pytest.raises(ag.AutoGluonIntegrationError, match="num_bag_folds=0"):
+        ag.load_autogluon_config_from_mapping(cfg)
+
+
+def test_target_and_forbidden_predictor_validation():
+    frame = make_frame()
+    with pytest.raises(ag.AutoGluonIntegrationError, match="Forbidden predictors"):
+        ag.validate_training_frame(frame, ag.TARGET, ["lag_1", "entity_id"])
+    with pytest.raises(ag.AutoGluonIntegrationError, match="Unexpected target"):
+        ag.validate_training_frame(frame, "wrong_target", ["lag_1"])
+
+
+class FakePredictor:
+    instances = []
+
+    def __init__(self, **kwargs):
+        self.kwargs = kwargs
+        self.is_fit = False
+        self.fit_args = None
+        FakePredictor.instances.append(self)
+
+    def fit(self, **kwargs):
+        self.fit_args = kwargs
+        self.is_fit = True
+        train = kwargs["train_data"]
+        tuning = kwargs["tuning_data"]
+        assert train["observed_at"].max() < tuning["observed_at"].min()
+        self.outer_train_max = tuning["observed_at"].max()
+        return self
+
+    def predict(self, frame):
+        return pd.DataFrame({"0.1": [1.0], "0.5": [2.0], "0.9": [3.0]})
+
+    def leaderboard(self, silent=True):
+        return pd.DataFrame({"model": ["FakeQuantile"], "score_val": [-0.1]})
+
+
+def test_quantile_training_uses_chronological_inner_validation(monkeypatch, tmp_path):
+    FakePredictor.instances.clear()
+    monkeypatch.setattr(ag, "_predictor_class", lambda: FakePredictor)
+    frame = make_frame(25)
+    predictor = ag.train_quantile_predictor(
+        frame, ["lag_1", "day_of_week"], tmp_path / "fold-model", config(), seed=9
+    )
+    assert predictor.is_fit
+    assert predictor.kwargs["problem_type"] == "quantile"
+    assert predictor.kwargs["eval_metric"] == "pinball_loss"
+    assert predictor.fit_args["num_bag_folds"] == 0
+    assert predictor.fit_args["num_stack_levels"] == 0
+    assert predictor.fit_args["refit_full"] is True
+
+
+def test_walk_forward_autogluon_preserves_outer_origins_and_quantiles(monkeypatch, tmp_path):
+    FakePredictor.instances.clear()
+    monkeypatch.setattr(ag, "_predictor_class", lambda: FakePredictor)
+    result = ag.walk_forward_autogluon_evaluate(
+        make_frame(30), ["lag_1", "day_of_week"], config(), tmp_path,
+        entity_id="PLANT-A", min_train_days=25, step_days=1, horizon_days=1, seed=12,
+    )
+    predictions = result["predictions"]
+    assert len(predictions) == 5
+    assert predictions["timestamp"].is_monotonic_increasing
+    assert {"q0.1", "q0.5", "q0.9"}.issubset(predictions.columns)
+    assert result["metrics"]["pinball_q0.5"] >= 0
+    assert (predictions["origin_time"] < predictions["timestamp"]).all()
+    assert all(instance.kwargs["problem_type"] == "quantile" for instance in FakePredictor.instances)
+    assert (tmp_path / "predictions_PLANT-A.csv").is_file()
+    assert (tmp_path / "leaderboard_PLANT-A.csv").is_file()
+
+
+def test_point_prediction_is_not_accepted_as_quantile_output():
+    class PointOnly:
+        def predict(self, frame):
+            return pd.Series([2.0])
+    with pytest.raises(ag.AutoGluonIntegrationError, match="point Series"):
+        ag._extract_quantile_predictions(PointOnly(), pd.DataFrame({"x": [1]}), [0.1, 0.5, 0.9])
+
+
+def test_autogluon_cli_runner_returns_blocked_manifest_without_optional_dependency(tmp_path, monkeypatch):
+    cfg_path = tmp_path / "configs" / "autogluon.yaml"
+    cfg_path.parent.mkdir()
+    cfg_path.write_text(yaml.safe_dump(config()), encoding="utf-8")
+    monkeypatch.setattr(ag.importlib.metadata, "version",
+                        lambda name: (_ for _ in ()).throw(ag.importlib.metadata.PackageNotFoundError(name)))
+    result = ag.run_autogluon_experiment(cfg_path)
+    assert result["status"] == "BLOCKED"
+    manifest = yaml.safe_load(Path(result["manifest_path"]).read_text(encoding="utf-8"))
+    assert manifest["status"] == "BLOCKED"
+    assert manifest["metrics"] == {}
