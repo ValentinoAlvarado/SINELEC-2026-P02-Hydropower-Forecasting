@@ -48,10 +48,12 @@ def build_causal_generation_features(frame: pd.DataFrame, target: str,
                                      forecast_horizon_days: int = 1) -> pd.DataFrame:
     """Build daily target features using only records available at each forecast origin.
 
-    Each row's forecast origin is target timestamp minus the configured horizon.
-    Lag features require the exact historical day and availability no later than
-    that origin. Rolling means require a complete daily window with every value
-    available at the origin; incomplete windows remain NaN.
+    Timestamps denote the start of the target interval. The forecast origin is
+    the instant immediately before that interval, shifted backward by
+    horizon_days - 1 whole days. Lag features require the exact historical day
+    and availability no later than that origin. Rolling means require a complete
+    daily window with every value available at the origin; incomplete windows
+    remain NaN.
     """
     required = {"entity_id", "observed_at", "available_at", target}
     if not required.issubset(frame.columns):
@@ -79,7 +81,8 @@ def build_causal_generation_features(frame: pd.DataFrame, target: str,
         for lag in sorted(set(lags)):
             values = []
             for timestamp in group["observed_at"]:
-                origin = timestamp - pd.Timedelta(days=forecast_horizon_days)
+                origin = (timestamp - pd.Timedelta(days=forecast_horizon_days - 1)
+                          - pd.Timedelta(nanoseconds=1))
                 source_time = timestamp - pd.Timedelta(days=lag)
                 if source_time in lookup.index and lookup.loc[source_time, "available_at"] <= origin:
                     values.append(float(lookup.loc[source_time, target]))
