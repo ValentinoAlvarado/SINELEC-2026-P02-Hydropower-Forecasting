@@ -49,3 +49,13 @@ Abrir y ejecutar `notebooks/01_experimentation.ipynb` con el kernel de `.venv`.
 - El workflow ahora solicita pytest verbose, validación nbformat, pip check y artefacto JUnit; todavía no hay una nueva ejecución confirmada.
 - No se ejecutó pytest localmente en esta sesión.
 - No se adquirieron datos ni se ejecutó un experimento empírico.
+
+## Adquisición multisource — actualización 2026-12-06
+
+- Ejecución local verificada: OSINERGMIN GeoJSON (125 features; 112 con tipo de sistema interconectado) y cuatro recursos MINEM (dos datasets en CSV/XLSX).
+- Integridad inicial: cinco manifiestos individuales con tamaño y SHA-256; resumen global `PASS`.
+- Auditor estructural implementado: `scripts/audit_multisource_inventory.py`; genera informe JSON/Markdown, inspecciona tablas/hojas y marca candidatos de campos sin inferir semántica.
+- Estado científico: `HOLD`. No se ha demostrado aún identidad de unidades generadoras, equivalencia de unidades, disponibilidad temporal ni relación central-estación.
+- No se ha promovido ninguna central a `configs/plants.yaml`; sigue vacío deliberadamente.
+- No se ha ejecutado AutoGluon ni un experimento empírico con estos recursos.
+- Los workflows de Actions asociados a la última actualización concluyeron `failure`; los logs no estuvieron disponibles a través de la API. La adquisición local sí está verificada por la salida y manifiestos proporcionados.
