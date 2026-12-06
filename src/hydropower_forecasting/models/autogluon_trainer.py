@@ -162,6 +162,11 @@ def train_quantile_predictor(
     )
     if not predictor.is_fit:
         raise AutoGluonIntegrationError("AutoGluon fit returned an unfitted predictor.")
+    if config.get("feature_importance", False):
+        importance = predictor.feature_importance(data=tuning_data)
+        importance.to_csv(
+            predictor_path.with_name(predictor_path.name + "_feature_importance.csv")
+        )
     return predictor
 
 
@@ -326,7 +331,15 @@ def run_autogluon_experiment(config_path: str | Path) -> dict[str, Any]:
         "plants_config_sha256": _sha256(plants_path) if plants_path.is_file() else None,
         "target": TARGET, "problem_type": config["problem_type"],
         "eval_metric": config["eval_metric"], "seed": config.get("seed", 20261205),
-        "data_hashes": [], "models": [], "metrics": {}, "fold_protocol": {},
+        "data_hashes": [], "source_manifests": [], "models": [],
+        "model_parameters": config.get("hyperparameters", {}),
+        "metrics": {}, "fold_protocol": {},
+        "limitations": [
+            "AutoGluon is trained independently at every outer forecast origin; runtime scales with folds.",
+            "Only RF and XT quantile-capable CPU estimators are enabled by default.",
+            "Internal validation uses a chronological tail within the outer training fold.",
+            "Feature importance is optional and based on inner tuning data, never outer test data.",
+        ],
         "warnings": [],
     }
     def finish(status: str, reason: str) -> dict[str, Any]:
@@ -341,6 +354,8 @@ def run_autogluon_experiment(config_path: str | Path) -> dict[str, Any]:
         manifest["autogluon_version"] = importlib.metadata.version("autogluon.tabular")
     except importlib.metadata.PackageNotFoundError:
         return finish("BLOCKED", "optional_dependency_not_installed")
+    if not config.get("enabled", True):
+        return finish("BLOCKED", "disabled_by_configuration")
     if not experiment_path.is_file() or not plants_path.is_file():
         return finish("BLOCKED", "project_or_plant_config_missing")
     project_config = yaml.safe_load(experiment_path.read_text(encoding="utf-8"))
@@ -378,6 +393,15 @@ def run_autogluon_experiment(config_path: str | Path) -> dict[str, Any]:
             approved[str(item["entity_id"])] = item
     if not approved:
         return finish("BLOCKED", "no_evidence_approved_plant_cohort")
+    manifests_dir = (root / project_config["data"].get("manifests_dir", "data/manifests")).resolve()
+    if manifests_dir.exists():
+        for source_manifest in sorted(manifests_dir.glob("*.json")):
+            try:
+                manifest["source_manifests"].append(json.loads(
+                    source_manifest.read_text(encoding="utf-8")
+                ))
+            except (OSError, json.JSONDecodeError):
+                manifest["warnings"].append(f"Invalid source manifest: {source_manifest.name}")
     target_long = observations.loc[
         (observations["variable"] == TARGET)
         & observations["entity_id"].astype(str).isin(approved)
