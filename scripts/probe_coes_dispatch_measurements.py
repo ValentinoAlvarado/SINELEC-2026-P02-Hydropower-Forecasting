@@ -68,7 +68,7 @@ def get_field(row: dict, name: str):
 def main() -> int:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     if (END - START).days > 6:
-        raise ValueError("COES API allows no more than seven calendar days per request.")
+        raise TypeError("COES API allows no more than seven calendar days per request.")
 
     payload, content_type = fetch()
     rows = records_from(payload)
