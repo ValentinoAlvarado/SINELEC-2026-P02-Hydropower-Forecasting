@@ -4,7 +4,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from profile_coes_dispatch_year import INTERVAL_FIELDS, load_rows, numeric, profile
+from profile_coes_dispatch_year import INTERVAL_FIELDS, load_rows, numeric, profile  # noqa: E402
 
 
 def test_profile_separates_hydro_name_candidates_from_verified_identity():
