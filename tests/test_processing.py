@@ -58,7 +58,7 @@ def test_causal_rolling_window_uses_forecast_origin_not_previous_midnight():
         {
             "entity_id": ["A", "A", "A"],
             "observed_at": observed,
-            "available_at": observed + pd.Timedelta(hours=12),
+            "available_at": observed + pd.Timedelta(12, unit="h"),
             "generation": [1.0, 2.0, 3.0],
         }
     )
