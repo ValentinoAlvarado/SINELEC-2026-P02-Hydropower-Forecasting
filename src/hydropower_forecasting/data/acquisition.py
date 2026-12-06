@@ -29,6 +29,11 @@ def acquire_source(source: dict[str, Any], raw_dir: str | Path, manifest_dir: st
     missing = [key for key in required if not source.get(key)]
     if missing:
         raise AcquisitionError("Missing source metadata: " + ", ".join(missing))
+    license_value = str(source["license"]).strip().lower()
+    if license_value in {"unknown", "not found", "not_found", "unspecified", "none", "hold"}:
+        raise AcquisitionError("A verified licence/terms statement is required; unresolved rights remain HOLD.")
+    if not isinstance(source["units"], dict) or not source["units"]:
+        raise AcquisitionError("units must be a non-empty variable-to-unit mapping.")
     url = str(source["download_url"])
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme != "https" or parsed.hostname not in set(source["allowed_hosts"]):
