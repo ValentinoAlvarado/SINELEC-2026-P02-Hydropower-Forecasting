@@ -162,10 +162,10 @@ def quality_control_panel(
     base_time_columns = [timestamp, start_col, end_col, origin_col]
     try:
         _require_aware_timestamps(data, base_time_columns)
-        for column in base_time_columns:
-            data[column] = pd.to_datetime(data[column], utc=True, errors="coerce")
     except TimeSeriesExperimentError as exc:
         report["blocking_issues"].append(f"invalid_timestamp_timezone:{exc}")
+    for column in base_time_columns:
+        data[column] = pd.to_datetime(data[column], utc=True, errors="coerce")
     invalid_time_count = int(data[base_time_columns].isna().any(axis=1).sum())
     report["checks"]["timestamp_validity"] = {
         "status": "PASS" if invalid_time_count == 0 else "FAIL",
