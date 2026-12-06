@@ -9,6 +9,8 @@ import yaml
 
 from hydropower_forecasting.models.timeseries_trainer import (
     TimeSeriesExperimentError,
+    _select_common_origin_holdout,
+    quality_control_panel,
     run_experiment,
     validate_experiment_frame,
 )
@@ -251,3 +253,84 @@ def test_allows_only_preconfigured_prediction_horizons(tmp_path: Path):
 
     with pytest.raises(TimeSeriesExperimentError, match="not in the preconfigured horizon set"):
         run_experiment(config_path, prediction_length_steps=32)
+
+
+def test_quality_control_preserves_calendar_rows_and_holds_on_missing_target():
+    data = frame_daily()
+    data.loc[2, "generation_energy_mwh"] = np.nan
+    data.loc[2, "target_available_at"] = pd.NaT
+
+    report, diagnostics, gaps = quality_control_panel(data, config_daily())
+
+    assert report["status"] == "HOLD"
+    assert report["model_ready"] is False
+    assert report["target_quality"]["missing_or_non_numeric"] == 1
+    assert report["rows_preserved"] == len(data)
+    assert report["rows_dropped"] == 0
+    assert len(diagnostics) == len(data)
+    assert diagnostics["target_missing"].sum() == 1
+    assert gaps.empty
+
+
+def test_quality_control_fails_when_calendar_timestamp_was_dropped():
+    data = frame_daily().drop(index=2).reset_index(drop=True)
+
+    report, diagnostics, gaps = quality_control_panel(data, config_daily())
+
+    assert report["status"] == "FAIL"
+    assert report["checks"]["continuous_calendar_spine"]["missing_calendar_rows"] == 1
+    assert len(gaps) == 1
+    assert len(diagnostics) == len(data)
+
+
+def test_quality_control_fails_future_published_or_future_event_covariate():
+    data = frame_daily()
+    data.loc[3, "ana_hydrology_daily__event_time"] = (
+        data.loc[3, "forecast_origin"] + pd.Timedelta(minutes=1)
+    )
+
+    report, _, _ = quality_control_panel(data, config_daily())
+
+    assert report["status"] == "FAIL"
+    assert any(issue.startswith("future_event_time:") for issue in report["blocking_issues"])
+
+
+def test_quality_control_reports_missing_selected_past_covariate_without_imputation():
+    data = frame_daily()
+    data.loc[4, DAILY_PAST[0]] = np.nan
+
+    report, diagnostics, _ = quality_control_panel(data, config_daily())
+
+    assert report["status"] == "HOLD"
+    assert report["past_covariate_quality"]["imputation_applied"] is False
+    assert diagnostics["any_selected_past_covariate_missing"].sum() == 1
+    assert len(data) == len(diagnostics)
+
+
+def test_daily_horizons_share_the_same_forecast_origin_anchor():
+    data = frame_daily()
+    second = data.assign(entity_id="plant_B")
+    data = pd.concat([data, second], ignore_index=True)
+    one_day = _select_common_origin_holdout(data, 1, 4, "interval_start")
+    three_days = _select_common_origin_holdout(data, 3, 4, "interval_start")
+
+    assert one_day.groupby("entity_id")["interval_start"].first().nunique() == 1
+    assert three_days.groupby("entity_id")["interval_start"].first().nunique() == 1
+    assert one_day["interval_start"].min() == three_days["interval_start"].min()
+    assert one_day.groupby("entity_id").size().eq(1).all()
+    assert three_days.groupby("entity_id").size().eq(3).all()
+
+
+def test_daily_profile_declares_all_primary_horizons_and_mandatory_qc():
+    project_root = Path(__file__).resolve().parents[1]
+    config = yaml.safe_load(
+        (project_root / "configs" / "experiment_daily_mwh_autogluon.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+
+    assert config["project"]["forecast_horizon_steps"] == [1, 3, 7, 14]
+    assert config["validation"]["common_origin_horizon_steps"] == 14
+    assert config["quality_control"]["required_before_every_model_run"] is True
+    assert config["quality_control"]["target_imputation"] == "disabled"
+    assert config["quality_control"]["drop_rows_to_hide_missingness"] is False
