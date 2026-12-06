@@ -110,8 +110,12 @@ def load_autogluon_config_from_mapping(config: dict[str, Any]) -> dict[str, Any]
         )
     if not isinstance(config["hyperparameters"], dict) or not config["hyperparameters"]:
         raise AutoGluonIntegrationError("hyperparameters must be a non-empty model mapping.")
-    if set(config["hyperparameters"]) - {"GBM"}:
-        raise AutoGluonIntegrationError("Only the CPU LightGBM (GBM) quantile model is approved.")
+    if set(config["hyperparameters"]) != {"NN_TORCH"}:
+        raise AutoGluonIntegrationError(
+            "CUDA-only policy: configure NN_TORCH exclusively; CPU estimators are forbidden."
+        )
+    if config.get("device") != "cuda" or int(config.get("num_gpus", 0)) != 1:
+        raise AutoGluonIntegrationError("CUDA-only policy requires device=cuda and num_gpus=1.")
     if config["problem_type"] != "quantile" or config["eval_metric"] != "pinball_loss":
         raise AutoGluonIntegrationError(
             "Hydropower probabilistic mode requires problem_type=quantile and eval_metric=pinball_loss."
@@ -177,8 +181,26 @@ def _safe_component(value: str) -> str:
     return component[:120]
 
 
+def _require_cuda() -> Any:
+    """Fail closed unless the project interpreter exposes a working CUDA device."""
+    try:
+        import torch
+    except (ImportError, OSError) as exc:
+        raise AutoGluonIntegrationError("CUDA-only training requires PyTorch in the project environment.") from exc
+    if not torch.cuda.is_available() or torch.cuda.device_count() < 1:
+        raise AutoGluonIntegrationError(
+            "CUDA-only training blocked: torch.cuda.is_available() is false or no CUDA device is visible."
+        )
+    torch.manual_seed(int(torch.initial_seed()))
+    torch.cuda.manual_seed_all(int(torch.initial_seed()))
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
+    return torch
+
+
 def _predictor_class() -> Any:
     """Import the optional AutoGluon dependency only when requested."""
+    _require_cuda()
     try:
         from autogluon.tabular import TabularPredictor
     except (ImportError, OSError) as exc:
@@ -200,6 +222,7 @@ def train_quantile_predictor(
     The tuning tail is strictly inside the outer training fold. The predictor
     is refit on the complete outer training fold after internal model selection.
     """
+    _require_cuda()
     validate_training_frame(
         train_frame, TARGET, feature_columns, config.get("forbidden_columns", [])
     )
@@ -231,14 +254,10 @@ def train_quantile_predictor(
         verbosity=int(config.get("verbosity", 1)),
         log_to_file=True,
     )
-    hyperparameters = copy.deepcopy(config.get("hyperparameters", {"GBM": {}}))
-    for model_params in hyperparameters.values():
-        parameter_sets = model_params if isinstance(model_params, list) else [model_params]
-        for parameters in parameter_sets:
-            if isinstance(parameters, dict):
-                parameters["seed"] = int(seed)
-                parameters["deterministic"] = True
-                parameters["force_col_wise"] = True
+    hyperparameters = copy.deepcopy(config["hyperparameters"])
+    torch = _require_cuda()
+    torch.manual_seed(int(seed))
+    torch.cuda.manual_seed_all(int(seed))
     predictor.fit(
         train_data=train_data,
         tuning_data=tuning_data,
@@ -251,7 +270,7 @@ def train_quantile_predictor(
         refit_full=True,
         set_best_to_refit_full=True,
         dynamic_stacking=False,
-        num_gpus=0,
+        num_gpus=1,
     )
     if not predictor.is_fit:
         raise AutoGluonIntegrationError("AutoGluon fit returned an unfitted predictor.")
@@ -563,7 +582,7 @@ def run_autogluon_experiment(
         },
         "limitations": [
             "AutoGluon is trained independently at every outer forecast origin; runtime scales with folds.",
-            "Only the CPU LightGBM (GBM) quantile estimator is enabled by default.",
+            "CUDA-only PyTorch NN_TORCH quantile estimator; execution fails closed without a CUDA device.",
             "Internal validation uses a chronological tail within the outer training fold.",
             "Feature importance is optional and based on inner tuning data, never outer test data.",
         ],
@@ -885,7 +904,7 @@ def run_autogluon_experiment(
         }
     ]
     model_dir_name = Path(config.get("models_dir", "models")).name or "models"
-    manifest["seed_application"] = "base_seed + outer_origin_index, applied as LightGBM seed on GBM"
+    manifest["seed_application"] = "base_seed + outer_origin_index, applied to PyTorch CPU/CUDA RNG before NN_TORCH fitting"
     manifest["folds"] = [
         {
             "entity_id": str(entity_id),
