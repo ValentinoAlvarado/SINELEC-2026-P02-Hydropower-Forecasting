@@ -290,7 +290,7 @@ def walk_forward_autogluon_evaluate(
             for q in quantiles
         }
         metrics.update(pinballs)
-        denominator = float(np.sum(np.abs(y)))
+        denominator = float(np.mean(np.abs(y)))
         metrics["wql"] = (2.0 * sum(pinballs.values()) / denominator
                           if denominator > 0 else float("nan"))
         matrix = predictions[[f"q{q:g}" for q in quantiles]].to_numpy()
@@ -539,7 +539,7 @@ def run_autogluon_experiment(config_path: str | Path) -> dict[str, Any]:
                 key = f"q{float(q):g}"
                 qloss[key] = pinball_loss(ag_y, ag_common[key].to_numpy(), float(q))
                 ag_row[f"pinball_{key}"] = qloss[key]
-            denom = float(np.sum(np.abs(ag_y)))
+            denom = float(np.mean(np.abs(ag_y)))
             ag_row["wql"] = 2 * sum(qloss.values()) / denom if denom > 0 else float("nan")
             matrix = ag_common[[f"q{float(q):g}" for q in config["quantile_levels"]]].to_numpy()
             ag_row["quantile_crossing_rate"] = float(
@@ -578,7 +578,7 @@ def run_autogluon_experiment(config_path: str | Path) -> dict[str, Any]:
                         continue
                     qloss_base[key] = pinball_loss(yq, alignedq[f"{key}_base"].to_numpy(), float(q))
                     rowq[f"pinball_{key}"] = qloss_base[key]
-                denomq = float(np.sum(np.abs(yq)))
+                denomq = float(np.mean(np.abs(yq)))
                 rowq["wql"] = 2 * sum(qloss_base.values()) / denomq if denomq > 0 else float("nan")
                 if len(qloss_base) == len(config["quantile_levels"]):
                     base_matrix = alignedq[[f"q{float(q):g}_base" for q in config["quantile_levels"]]].to_numpy()
