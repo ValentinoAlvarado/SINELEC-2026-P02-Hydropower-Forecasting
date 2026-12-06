@@ -443,69 +443,31 @@ def run_autogluon_experiment(config_path: str | Path) -> dict[str, Any]:
     if not experiment_path.is_file() or not plants_path.is_file():
         return finish("BLOCKED", "project_or_plant_config_missing")
     project_config = yaml.safe_load(experiment_path.read_text(encoding="utf-8"))
-    registry = yaml.safe_load(plants_path.read_text(encoding="utf-8")) or {}
-    raw_dir = (root / project_config["data"]["raw_dir"]).resolve()
-    files = sorted(raw_dir.rglob("*.csv")) if raw_dir.exists() else []
-    if not files:
-        return finish("BLOCKED", "no_real_hydropower_csv_files")
-    frames = []
-    for path in files:
-        try:
-            frame = pd.read_csv(path)
-        except Exception as exc:
-            return finish("BLOCKED", f"csv_read_error:{path.name}:{exc}")
-        errors = validate_observations(frame)
-        if errors:
-            return finish("BLOCKED", f"invalid_observations:{path.name}:{errors}")
-        manifest["data_hashes"].append({
-            "path": str(path.relative_to(root)), "sha256": _sha256(path),
-            "bytes": path.stat().st_size,
-        })
-        frames.append(frame)
-    observations = pd.concat(frames, ignore_index=True)
-    observations["value"] = pd.to_numeric(observations["value"], errors="raise")
-    project = project_config["project"]
-    if project.get("target_variable") != TARGET:
-        return finish("BLOCKED", "project_target_mismatch")
-    target_unit = project.get("target_unit")
-    approved = {}
-    for item in registry.get("plants", []):
-        required = ("entity_id", "plant_name", "primary_source", "target_unit", "source_refs")
-        if (item.get("evidence_status") == "PASS"
-                and all(item.get(key) for key in required)
-                and item.get("target_unit") == target_unit):
-            approved[str(item["entity_id"])] = item
-    if not approved:
-        return finish("BLOCKED", "no_evidence_approved_plant_cohort")
-    manifests_dir = (root / project_config["data"].get("manifests_dir", "data/manifests")).resolve()
-    if manifests_dir.exists():
-        for source_manifest in sorted(manifests_dir.glob("*.json")):
-            try:
-                manifest["source_manifests"].append(json.loads(
-                    source_manifest.read_text(encoding="utf-8")
-                ))
-            except (OSError, json.JSONDecodeError):
-                manifest["warnings"].append(f"Invalid source manifest: {source_manifest.name}")
-    target_long = observations.loc[
-        (observations["variable"] == TARGET)
-        & observations["entity_id"].astype(str).isin(approved)
-    ].copy()
-    if target_long.empty or target_long["unit"].nunique() != 1 or target_long["unit"].iloc[0] != target_unit:
-        return finish("BLOCKED", "target_missing_or_unit_incompatible")
-    target_long = target_long.rename(columns={"value": TARGET})
-    horizons = project.get("forecast_horizon_days", [])
+    horizons = project_config.get("project", {}).get("forecast_horizon_days", [])
     if len(horizons) != 1:
         return finish("BLOCKED", "baseline_runner_currently_supports_one_horizon_per_run")
     horizon = int(horizons[0])
-    try:
-        features = build_causal_generation_features(
-            target_long[["entity_id", "observed_at", "available_at", TARGET]], TARGET,
-            project_config["features"]["generation_lags_days"],
-            project_config["features"]["rolling_windows_days"],
-            forecast_horizon_days=horizon,
-        )
-    except ProcessingError as exc:
-        return finish("BLOCKED", f"causal_feature_construction_failed:{exc}")
+
+    # Reuse the established project runner as the sole ingestion, cohort,
+    # validation, causal-feature and outer-partition implementation.
+    baseline_result = run_experiment(experiment_path, plants_path)
+    if baseline_result["status"] != "COMPLETED_RAW_METRICS_ONLY":
+        return finish("BLOCKED", f"baseline_pipeline_not_ready:{baseline_result['reason']}")
+    baseline_manifest_path = Path(baseline_result["manifest_path"])
+    baseline_manifest = json.loads(baseline_manifest_path.read_text(encoding="utf-8"))
+    features_path = Path(baseline_result["output_dir"]) / "causal_features.csv"
+    if not features_path.is_file():
+        return finish("BLOCKED", "shared_causal_feature_artifact_missing")
+    features = pd.read_csv(features_path)
+    manifest["data_hashes"] = [
+        {"path": item["path"], "sha256": item["sha256"], "bytes": item["bytes"]}
+        for item in baseline_manifest.get("input_files", [])
+    ]
+    manifest["source_manifests"] = baseline_manifest.get("source_manifests", [])
+    manifest["processed_features"] = baseline_manifest.get("processed_features")
+    manifest["baseline_run_id"] = baseline_result["run_id"]
+    manifest["baseline_manifest_path"] = str(baseline_manifest_path)
+
     feature_columns = (
         [f"{TARGET}_lag_{lag}" for lag in project_config["features"]["generation_lags_days"]]
         + [f"{TARGET}_rolling_mean_{window}" for window in project_config["features"]["rolling_windows_days"]]
@@ -515,17 +477,11 @@ def run_autogluon_experiment(config_path: str | Path) -> dict[str, Any]:
         requested = list(config["feature_columns"])
         if requested != feature_columns:
             return finish("BLOCKED", "configured_features_do_not_match_project_feature_builder")
-    # Run the established baselines first. They use the same input cohort, feature
-    # builder, origin rule and outer folds; AutoGluon predictions are aligned to them below.
-    baseline_result = run_experiment(experiment_path, plants_path)
-    if baseline_result["status"] != "COMPLETED_RAW_METRICS_ONLY":
-        return finish("BLOCKED", f"baseline_pipeline_not_ready:{baseline_result['reason']}")
+
     point_path = Path(baseline_result["output_dir"]) / "point_predictions.csv"
     quantile_path = Path(baseline_result["output_dir"]) / "quantile_predictions.csv"
     point_baselines = pd.read_csv(point_path) if point_path.is_file() else pd.DataFrame()
     quantile_baseline = pd.read_csv(quantile_path) if quantile_path.is_file() else pd.DataFrame()
-    manifest["baseline_run_id"] = baseline_result["run_id"]
-    manifest["baseline_manifest_path"] = baseline_result["manifest_path"]
     manifest["fold_protocol"] = {
         "strategy": project_config["backtest"]["strategy"],
         "min_train_days": project_config["backtest"]["min_train_days"],
