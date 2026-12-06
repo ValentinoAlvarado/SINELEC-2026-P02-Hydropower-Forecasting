@@ -455,15 +455,20 @@ def run_autogluon_experiment(config_path: str | Path) -> dict[str, Any]:
         return finish("BLOCKED", f"baseline_pipeline_not_ready:{baseline_result['reason']}")
     baseline_manifest_path = Path(baseline_result["manifest_path"])
     baseline_manifest = json.loads(baseline_manifest_path.read_text(encoding="utf-8"))
+    source_manifests = baseline_manifest.get("source_manifests", [])
+    if not source_manifests:
+        return finish("BLOCKED", "source_provenance_manifest_missing")
+    if not baseline_manifest.get("input_files"):
+        return finish("BLOCKED", "input_file_hash_manifest_missing")
     features_path = Path(baseline_result["output_dir"]) / "causal_features.csv"
-    if not features_path.is_file():
+    if not features_path.is_file() or not baseline_manifest.get("processed_features"):
         return finish("BLOCKED", "shared_causal_feature_artifact_missing")
     features = pd.read_csv(features_path)
     manifest["data_hashes"] = [
         {"path": item["path"], "sha256": item["sha256"], "bytes": item["bytes"]}
         for item in baseline_manifest.get("input_files", [])
     ]
-    manifest["source_manifests"] = baseline_manifest.get("source_manifests", [])
+    manifest["source_manifests"] = source_manifests
     manifest["processed_features"] = baseline_manifest.get("processed_features")
     manifest["baseline_run_id"] = baseline_result["run_id"]
     manifest["baseline_manifest_path"] = str(baseline_manifest_path)
