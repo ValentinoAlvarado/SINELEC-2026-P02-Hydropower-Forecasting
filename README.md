@@ -38,6 +38,16 @@ python scripts/download_data.py --config configs/data.yaml
 
 Para fuentes autenticadas, define la variable de entorno indicada por `auth_env`; nunca incluyas tokens en YAML ni en Git.
 
+## Fuentes oficiales multisource
+
+Descarga reproducible de inventario hidroeléctrico OSINERGMIN y recursos MINEM:
+
+```powershell
+python scripts/ingest_official_sources.py --source all
+```
+
+Runbook: `docs/MULTISOURCE_DATA_INGESTION.md`. La adquisición de SENAMHI y ANA requiere seleccionar/exportar series y metadatos desde sus portales oficiales; el procedimiento y sus restricciones están documentados. Descargar no equivale a validar ni autoriza entrenamiento.
+
 ## Procesamiento y evaluación
 
 Los módulos `data.processing`, `models.forecast`, `metrics` y `evaluation.walk_forward` son importables desde el paquete. La evaluación walk-forward disponible es de un paso y una entidad por llamada; no sustituye todavía un protocolo multi-central con features hidrológicas causalmente alineadas. Las métricas normalizadas quedan nulas si no se proporciona un denominador verificado y compatible con la unidad del target.
