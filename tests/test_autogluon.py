@@ -105,6 +105,13 @@ def test_walk_forward_autogluon_preserves_outer_origins_and_quantiles(monkeypatc
     assert predictions["timestamp"].is_monotonic_increasing
     assert {"q0.1", "q0.5", "q0.9"}.issubset(predictions.columns)
     assert result["metrics"]["pinball_q0.5"] >= 0
+    expected_pinballs = [
+        ag.pinball_loss(predictions["actual"].to_numpy(),
+                        predictions[f"q{q:g}"].to_numpy(), q)
+        for q in config()["quantile_levels"]
+    ]
+    expected_wql = 2 * sum(expected_pinballs) / np.mean(np.abs(predictions["actual"]))
+    assert np.isclose(result["metrics"]["wql"], expected_wql)
     assert (predictions["origin_time"] < predictions["timestamp"]).all()
     assert all(instance.kwargs["problem_type"] == "quantile" for instance in FakePredictor.instances)
     assert (tmp_path / "predictions_PLANT-A.csv").is_file()
