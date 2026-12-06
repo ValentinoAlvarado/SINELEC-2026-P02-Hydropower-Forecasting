@@ -217,6 +217,14 @@ def train_quantile_predictor(
     return predictor
 
 
+def _validate_quantile_output(frame: pd.DataFrame) -> pd.DataFrame:
+    """Reject non-finite quantile predictions before scoring or export."""
+    values = frame.to_numpy(dtype=float)
+    if not np.isfinite(values).all():
+        raise AutoGluonIntegrationError("AutoGluon returned non-finite quantile predictions.")
+    return frame
+
+
 def _extract_quantile_predictions(predictor: Any, x_test: pd.DataFrame,
                                   quantiles: Sequence[float]) -> pd.DataFrame:
     """Require actual quantile outputs; never reinterpret a point forecast."""
@@ -235,11 +243,15 @@ def _extract_quantile_predictions(predictor: Any, x_test: pd.DataFrame,
         expected = [str(float(q)) for q in quantiles]
         normalized = {str(column): column for column in frame.columns}
         if all(key in normalized for key in expected):
-            return pd.DataFrame({f"q{q:g}": frame[normalized[str(float(q))]].to_numpy()
-                                 for q in quantiles})
+            return _validate_quantile_output(pd.DataFrame({
+                f"q{q:g}": frame[normalized[str(float(q))]].to_numpy()
+                for q in quantiles
+            }))
         if frame.shape == (len(x_test), len(quantiles)):
-            return pd.DataFrame({f"q{q:g}": frame.iloc[:, index].to_numpy()
-                                 for index, q in enumerate(quantiles)})
+            return _validate_quantile_output(pd.DataFrame({
+                f"q{q:g}": frame.iloc[:, index].to_numpy()
+                for index, q in enumerate(quantiles)
+            }))
         raise AutoGluonIntegrationError(
             f"Quantile DataFrame shape/columns {frame.shape}/{list(frame.columns)!r} "
             f"do not match {len(quantiles)} requested quantiles."
@@ -249,8 +261,9 @@ def _extract_quantile_predictions(predictor: Any, x_test: pd.DataFrame,
         raise AutoGluonIntegrationError(
             f"AutoGluon did not return a quantile matrix; got shape {array.shape}."
         )
-    return pd.DataFrame({f"q{q:g}": array[:, index]
-                         for index, q in enumerate(quantiles)})
+    return _validate_quantile_output(pd.DataFrame({
+        f"q{q:g}": array[:, index] for index, q in enumerate(quantiles)
+    }))
 
 
 def walk_forward_autogluon_evaluate(
