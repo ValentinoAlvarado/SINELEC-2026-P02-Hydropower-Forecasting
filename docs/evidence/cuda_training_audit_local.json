@@ -1,0 +1,57 @@
+{
+  "record_type": "local_cuda_integration_test_audit",
+  "recorded_on": "2026-12-06",
+  "provenance": {
+    "source": "Terminal output supplied by the project owner in this conversation",
+    "transcription": "The audit fields below were transcribed from the displayed JSON output.",
+    "raw_audit_file_committed": false,
+    "note": "This is a versioned transcription, not a byte-for-byte copy of the original temporary JSON file."
+  },
+  "test": {
+    "name": "test_real_autogluon_quantile_fit_predict_and_reload",
+    "scope": "Real AutoGluon fit, quantile prediction, model reload, and persisted CUDA-audit contract",
+    "data_scope": "Synthetic test fixture used only to validate the model engine; not an empirical SEIN dataset.",
+    "quantile_levels": [
+      0.1,
+      0.5,
+      0.9
+    ]
+  },
+  "audit": {
+    "allocated_before_bytes": 0,
+    "cuda_version": "12.8",
+    "device": "cuda:0",
+    "device_name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+    "fit_completed": true,
+    "fitted_models": [
+      "NeuralNetTorch",
+      "WeightedEnsemble_L2",
+      "NeuralNetTorch_FULL",
+      "WeightedEnsemble_L2_FULL"
+    ],
+    "peak_allocated_bytes": 19299840,
+    "problem_type": "quantile",
+    "quantile_levels": [
+      0.1,
+      0.5,
+      0.9
+    ],
+    "torch_version": "2.9.0+cu128",
+    "verification_scope": "cuda_fit_and_quantile_predictor_contract",
+    "verified": true
+  },
+  "interpretation": {
+    "cuda_peak_allocation_mib": 18.405,
+    "confirmed": [
+      "AutoGluon fit completed successfully.",
+      "The fitted predictor included NeuralNetTorch.",
+      "PyTorch recorded positive CUDA memory allocation during fit.",
+      "The quantile predictor contract and persisted audit checks passed."
+    ],
+    "not_established": [
+      "That every AutoGluon operation ran exclusively on the GPU.",
+      "Hydropower forecasting performance on SEIN observations.",
+      "Scientific validity of any plant cohort, source mapping, target, or hydrological covariates."
+    ]
+  }
+}

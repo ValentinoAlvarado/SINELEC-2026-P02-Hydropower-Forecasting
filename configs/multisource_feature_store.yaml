@@ -1,0 +1,24 @@
+target: active_power_mw_15min
+target_dataset: data/interim/coes_hydro_15min/coes_hydro_active_power_15min.csv
+output: data/processed/coes_hydro_15min/multisource_training_table.csv
+covariate_files:
+  - source_id: senamhi_station
+    path: data/interim/covariates/senamhi_station_15min_or_hourly.csv
+    max_age: 7D
+    required: false
+  - source_id: ana_hydrology
+    path: data/interim/covariates/ana_hydrology_15min_or_hourly.csv
+    max_age: 7D
+    required: false
+  - source_id: pisco
+    path: data/interim/covariates/pisco_daily.csv
+    max_age: 30D
+    required: false
+  - source_id: era5_land
+    path: data/interim/covariates/era5_land_hourly.csv
+    max_age: 7D
+    required: false
+  - source_id: coes_operations
+    path: data/interim/covariates/coes_operational_context.csv
+    max_age: 1D
+    required: false

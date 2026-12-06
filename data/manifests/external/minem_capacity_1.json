@@ -1,0 +1,23 @@
+{
+  "source_id": "minem_capacity_1",
+  "retrieved_at_utc": "2026-12-06T18:21:00.003661+00:00",
+  "filename": "minem_capacity_1_9_Capacidad_Instalada_de_Generaci_n_El_ctrica.csv",
+  "bytes": 46337,
+  "sha256": "769b44e96f99bfd0abaa13d7aa666420dd78e2a5addb4e46fadb08719dcb01ff",
+  "local_path": "C:\\Users\\plieg\\PycharmProjects\\SINELEC-2026-P02-Hydropower-Forecasting\\data\\raw\\external\\minem_capacity_1_9_Capacidad_Instalada_de_Generaci_n_El_ctrica.csv",
+  "institution": "MINEM",
+  "dataset_title": "minem-capacidad-instalada-de-generación-eléctrica",
+  "dataset_id": "minem-capacidad-instalada-de-generación-eléctrica",
+  "dataset_metadata_url": "https://www.datosabiertos.gob.pe/dataset/minem-capacidad-instalada-de-generaci%C3%B3n-el%C3%A9ctrica",
+  "resource_id": null,
+  "resource_name": "9_Capacidad_Instalada_de_Generación_Eléctrica.csv",
+  "source_url": "https://www.datosabiertos.gob.pe/sites/default/files/9_Capacidad_Instalada_de_Generaci%C3%B3n_El%C3%A9ctrica.csv",
+  "http_status": 200,
+  "content_type": "application/octet-stream",
+  "format": "csv",
+  "license": "Open Data Commons Attribution License",
+  "rights_status": "OPEN_DATA_LICENSE_RECORDED",
+  "dataset_notes": null,
+  "training_authorized": false,
+  "note": "Capacity and company directory are contextual metadata; they are not time-series generation targets."
+}

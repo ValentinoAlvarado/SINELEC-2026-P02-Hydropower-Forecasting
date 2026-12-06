@@ -1,0 +1,23 @@
+{
+  "source_id": "minem_company_directory_2",
+  "retrieved_at_utc": "2026-12-06T18:21:04.544329+00:00",
+  "filename": "minem_company_directory_2_10_Directorio_de_Empresas_del_Sector_en_Energ_as_y_minas.xlsx",
+  "bytes": 536847,
+  "sha256": "d026730d3a22327fd47d79d7db9a97d941fcabd80ed5ec84e2b4238d84e9fa97",
+  "local_path": "C:\\Users\\plieg\\PycharmProjects\\SINELEC-2026-P02-Hydropower-Forecasting\\data\\raw\\external\\minem_company_directory_2_10_Directorio_de_Empresas_del_Sector_en_Energ_as_y_minas.xlsx",
+  "institution": "MINEM",
+  "dataset_title": "minem-directorio-de-empresas-del-sector-en-energías-y-minas",
+  "dataset_id": "minem-directorio-de-empresas-del-sector-en-energías-y-minas",
+  "dataset_metadata_url": "https://www.datosabiertos.gob.pe/dataset/minem-directorio-de-empresas-del-sector-en-energ%C3%ADas-y-minas",
+  "resource_id": null,
+  "resource_name": "10_Directorio_de_Empresas_del_Sector_en_Energías_y_minas.xlsx",
+  "source_url": "https://www.datosabiertos.gob.pe/sites/default/files/10_Directorio_de_Empresas_del_Sector_en_Energ%C3%ADas_y_minas.xlsx",
+  "http_status": 200,
+  "content_type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "format": "xlsx",
+  "license": "Open Data Commons Attribution License",
+  "rights_status": "OPEN_DATA_LICENSE_RECORDED",
+  "dataset_notes": null,
+  "training_authorized": false,
+  "note": "Capacity and company directory are contextual metadata; they are not time-series generation targets."
+}

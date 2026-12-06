@@ -1,0 +1,37 @@
+name: p02-multisource-ingestion
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/p02-multisource-data-ingestion\n      - integration/p02-unified-research-pipeline
+permissions:
+  contents: read
+  actions: write
+jobs:
+  acquire-official-data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Download OSINERGMIN and MINEM official resources
+        id: ingest
+        continue-on-error: true
+        run: python scripts/ingest_official_sources.py --source all
+      - name: Upload raw data and provenance manifests
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p02-official-multisource-data
+          path: |
+            data/raw/external/**
+            data/manifests/external/**
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Report acquisition outcome
+        if: always()
+        run: |
+          echo "The artifact contains any successfully acquired raw source files and manifests."
+          echo "Review data/manifests/external/multisource_ingestion_summary.json before use."

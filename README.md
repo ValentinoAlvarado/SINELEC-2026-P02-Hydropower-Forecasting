@@ -10,28 +10,80 @@ py -3.13 -m venv .venv
 .venv\\Scripts\\activate
 python -m pip install --upgrade pip
 python -m pip install -e ".[dev]"
+python -m pip check
 python -m pytest -q
 ```
 Registra las versiones efectivas con `python --version` y `python -m pip freeze`. No se afirma compatibilidad de wheels hasta instalar y probar en el entorno objetivo.
 
-PyTorch es opcional y no se instala por defecto. Solo si un modelo concreto lo requiere:
-```bash
-python -m pip install "torch==2.9.0" --index-url https://download.pytorch.org/whl/cu128
-python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
+La ruta de entrenamiento probabilístico AutoGluon de P02 es CUDA-only: usa PyTorch 2.9.0 + CUDA 12.8 (`torch==2.9.0+cu128`, `torchvision==0.24.0+cu128`) y el estimador `NN_TORCH`. No se permite fallback a CPU. Instala el extra con el índice CUDA fijado en `pyproject.toml`:
+```powershell
+uv sync --python .\.venv\Scripts\python.exe --extra dev --extra autogluon --extra torch
+.\.venv\Scripts\python.exe -c "import torch; print(torch.__version__, torch.version.cuda, torch.cuda.is_available(), torch.cuda.get_device_name(0))"
 ```
-No instalar torchvision sin dependencia concreta. La inferencia CPU debe seguir siendo posible.
+Los tests de contrato pueden ejecutarse sin GPU; el entrenamiento real requiere una GPU NVIDIA CUDA visible.
 
 ## Ejecución
 ```bash
 python scripts/run_pipeline.py --config configs/experiment.yaml
+python scripts/run_experiment.py --config configs/experiment.yaml --plants configs/plants.yaml
 ```
-El pipeline actual audita datos y genera manifiesto de ejecución. Si faltan datos o la etapa experimental no está habilitada, devuelve HOLD/FAIL y no entrena modelos.
+El runner audita datos y genera manifiestos. Los módulos científicos incluyen adquisición segura, transformación causal, baselines, regresión y evaluación walk-forward; el entrenamiento integrado permanece bloqueado hasta verificar la cohorte, target, disponibilidad temporal y datos reales.
 
+## Adquisición
+
+El descargador solo procesa entradas en `download_sources` de `configs/data.yaml` con URL HTTPS explícita, host aprobado, licencia, unidades y metadatos. No infiere endpoints. En el estado actual no hay definiciones directas verificadas, por lo que el comando debe devolver HOLD:
+
+```bash
+python scripts/download_data.py --config configs/data.yaml
+```
+
+Para fuentes autenticadas, define la variable de entorno indicada por `auth_env`; nunca incluyas tokens en YAML ni en Git.
+
+## Fuentes oficiales multisource
+
+Descarga reproducible de inventario hidroeléctrico OSINERGMIN y recursos MINEM:
+
+```powershell
+python scripts/ingest_official_sources.py --source all
+```
+
+Runbook: `docs/MULTISOURCE_DATA_INGESTION.md`. La adquisición de SENAMHI y ANA requiere seleccionar/exportar series y metadatos desde sus portales oficiales; el procedimiento y sus restricciones están documentados. Descargar no equivale a validar ni autoriza entrenamiento.
+
+## Auditoría del inventario descargado
+
+Tras descargar OSINERGMIN y MINEM, inspecciona integridad, estructura de archivos, encabezados, hojas y duplicados:
+
+```powershell
+python scripts/audit_multisource_inventory.py
+```
+
+Los informes quedan en `outputs/multisource_inventory_audit/`. La auditoría no valida todavía unidades ni autoriza entrenamiento.
+
+## Procesamiento y evaluación
+
+Los módulos `data.processing`, `models.forecast`, `metrics` y `evaluation.walk_forward` son importables desde el paquete. La evaluación walk-forward disponible es de un paso y una entidad por llamada; no sustituye todavía un protocolo multi-central con features hidrológicas causalmente alineadas. Las métricas normalizadas quedan nulas si no se proporciona un denominador verificado y compatible con la unidad del target.
+
+
+## AutoGluon Tabular — CUDA-only
+
+La integración usa `autogluon.tabular==1.6.3` y el estimador PyTorch `NN_TORCH`. El entrenamiento probabilístico exige CUDA y `num_gpus=1`; LightGBM y cualquier estimador CPU están prohibidos en esta ruta. La configuración define siete cuantiles y `pinball_loss`.
+
+El trainer comprueba que AutoGluon ajustó un modelo `NeuralNetTorch` y que la memoria CUDA asignada aumentó durante `fit`. Cada predictor persiste `cuda_training_audit.json` con dispositivo, versiones, modelo y memoria GPU observada. Si CUDA no está disponible o no hay evidencia de asignación GPU, la ejecución falla cerrada.
+
+Instalación y ejecución:
+
+```powershell
+uv sync --python .\.venv\Scripts\python.exe --extra dev --extra autogluon --extra torch
+.\.venv\Scripts\python.exe -m pytest -v
+.\.venv\Scripts\python.exe scripts/train_autogluon.py --config configs/autogluon.yaml
+```
+
+La validación interna es cronológica y queda dentro del train externo; se deshabilitan bagging y stacking aleatorios. La prueba real usa un fixture sintético solo para verificar el motor, no representa resultados del SEIN. El entrenamiento empírico permanece en `HOLD/BLOCKED` hasta aprobar fuentes, semántica, unidades, licencias, disponibilidad temporal y cohorte de centrales. Véase [docs/AUTOGLUON_INTEGRATION.md](docs/AUTOGLUON_INTEGRATION.md) y [docs/CUDA_ONLY_TRAINING.md](docs/CUDA_ONLY_TRAINING.md).
 ## Arquitectura
 - `src/`: lógica reusable.
 - `scripts/`: puntos de entrada.
 - `configs/`: configuración YAML.
-- `notebooks/01_experiment.ipynb`: único notebook, solo orquestación.
+- `notebooks/01_experimentation.ipynb`: único notebook, solo orquestación.
 - `tests/`: pruebas.
 - `data/raw/`: fuentes originales inmutables y excluidas de Git.
 - `data/manifests/`: trazabilidad.
@@ -39,3 +91,43 @@ El pipeline actual audita datos y genera manifiesto de ejecución. Si faltan dat
 - `outputs/`: artefactos experimentales.
 
 Consulte `docs/INITIAL_AUDIT.md`, `docs/DATA_CONTRACT.md`, `docs/EXPERIMENT_PROTOCOL.md` y `docs/SOFTWARE_STANDARD.md`.
+
+## COES historical dispatch extraction and profiling
+
+The annual COES extraction is kept separate from the model-training pipeline. It preserves the original API responses in `data/raw/coes/dispatch_year/`, queries inclusive windows of no more than seven days, and writes a SHA-256 digest for every raw chunk.
+
+Run from the repository root after installing the project environment:
+
+```powershell
+python scripts/download_coes_dispatch_year.py 2025 6
+python scripts/profile_coes_dispatch_year.py
+```
+
+The profiler verifies every chunk against the annual audit manifest before producing catalogue, candidate, coverage, interval-statistics, data-quality and source-manifest outputs under `data/interim/coes_dispatch_year/`. The raw and generated data directories are intentionally excluded from Git; commit code and metadata, not bulk source observations.
+
+The candidate list is only a name-prefix screen (`C.H.` / `P.C.H.`) and is explicitly marked `UNVERIFIED`. The quality report remains `HOLD`: dispatch is not automatically plant-metered generation, interval timing is not established, and MW is not MWh. Do not train AutoGluon from these files until primary source documentation validates plant identity, interval semantics, units, licensing and target construction.
+
+
+## Provisional COES executed-dispatch model experiment
+
+A separate development track is available to train on actual COES executed-dispatch observations without mislabelling them as plant-metered generation. It uses points 151/152/153 (Charcani III/IV/V) as provisional source-point candidates, and its target is the daily arithmetic mean of the 48 source-native H1-H48 MW-labelled slots. The target remains `dispatch_mean_mw`; it is not MWh and does not establish a plant measurement boundary.
+
+After downloading the annual source chunks (the existing downloader preserves raw responses and SHA-256 hashes), run:
+
+```powershell
+python scripts/download_coes_dispatch_year.py 2025 6
+python scripts/profile_coes_dispatch_year.py
+python scripts/build_coes_dispatch_proxy_dataset.py
+```
+
+The model's explicit objective is **`dispatch_mean_mw` (MW)**, configured in `configs/coes_dispatch_proxy.yaml`. This is a daily mean of source-native H1-H48 values labelled MW; it is not energy in MWh and is not certified plant-metered generation.
+
+On the configured NVIDIA workstation with the project CUDA environment installed, execute:
+
+```powershell
+python scripts/train_coes_dispatch_proxy.py --config configs/coes_dispatch_proxy.yaml
+```
+
+The trainer builds causal per-point lags (1, 2, 3, 7, 14, 28 days), shifted rolling means, and calendar features; holds out the last 60 dates; uses a chronological inner validation tail; and fits AutoGluon quantile regression with `NN_TORCH` on one CUDA GPU. It writes holdout quantiles, pinball/median-MAE metrics, a model and a CUDA evidence report under `outputs/coes_dispatch_proxy/`. It fails closed if CUDA is unavailable, the target contract fails, or the data split is insufficient.
+
+**Interpretation boundary:** this experiment forecasts a COES executed-dispatch proxy only. It is useful for exercising the forecasting workflow and obtaining provisional predictive diagnostics, but its metrics must not be presented as measured hydroelectric generation performance or used to claim the hydrological value-add scenario B. The official plant-generation study remains on HOLD pending primary evidence for point identity, measurement statistic, interval semantics, units, boundary, and reuse conditions.

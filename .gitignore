@@ -1,4 +1,6 @@
 __pycache__/
+.idea/
+*.egg-info/
 *.py[cod]
 .venv/
 venv/
@@ -9,11 +11,24 @@ data/raw/*
 !data/raw/README.md
 data/interim/*
 data/processed/*
+data/external/*
 outputs/metrics/*
 outputs/figures/*
 outputs/tables/*
 outputs/models/*
 outputs/reports/*
 
+outputs/test-results/*
 outputs/runs/*
+outputs/autogluon/*
+!outputs/autogluon/README.md
 !outputs/runs/README.md
+
+# Local IDE configuration
+.idea/
+
+# Python generated package metadata
+*.egg-info/
+
+# AutoGluon generated artifacts
+outputs/autogluon/

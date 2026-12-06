@@ -1,23 +1,94 @@
 name: quality
+
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - feature/p02-coes-charcani-audit
+      - feature/p02-multisource-data-ingestion
+      - integration/p02-unified-research-pipeline
   pull_request:
-    branches: [main]
+    branches:
+      - main
+      - feature/p02-scientific-pipeline
+      - feature/p02-coes-charcani-audit
+
 jobs:
   tests:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13.2"
+          python-version: "3.13"
           cache: pip
+
+      - name: Runtime diagnostics
+        run: |
+          python --version
+          python -m pip --version
+
       - name: Install package and development dependencies
         run: python -m pip install -e ".[dev]"
+
+      - name: Dependency consistency
+        run: python -m pip check
+
       - name: Import smoke test
         run: python -c "import hydropower_forecasting; from hydropower_forecasting.runtime import resolve_device; assert resolve_device('cpu') == 'cpu'"
+
+      - name: Validate notebook format
+        run: |
+          python -c "import nbformat; from pathlib import Path; files=['notebooks/01_experimentation.ipynb','notebooks/02_coes_charcani_audit.ipynb']; [(nbformat.validate(nbformat.read(p, as_version=4))) for p in files if Path(p).exists()]; print('Notebook format PASS')"
+
       - name: Run tests
-        run: python -m pytest -q
+        run: |
+          mkdir -p outputs/test-results
+          python -m pytest -vv --tb=long --junitxml=outputs/test-results/junit.xml
+
       - name: Validate data pipeline state
         run: python scripts/validate_data.py
+
+      - name: Exercise experiment runner HOLD contract
+        run: |
+          if python scripts/run_experiment.py --config configs/experiment.yaml --plants configs/plants.yaml; then
+            echo "Experiment runner completed."
+          else
+            status=$?
+            test "$status" -eq 2
+            echo "Expected HOLD because no real hydropower dataset/cohort is committed."
+          fi
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p02-quality-results
+          path: outputs/test-results/junit.xml
+          if-no-files-found: ignore
+
+  autogluon-quantile:
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/integration/p02-unified-research-pipeline') || (github.event_name == 'pull_request' && (github.head_ref == 'feature/p02-autogluon' || github.head_ref == 'integration/p02-unified-research-pipeline'))
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+
+      - name: Set up Python
+        run: uv python install 3.13.2
+
+      - name: Install locked AutoGluon and PyTorch dependencies
+        run: uv sync --locked --extra dev --extra autogluon
+
+      - name: Dependency consistency
+        run: uv pip check
+
+      - name: Run AutoGluon integration tests
+        run: uv run python -m pytest -vv --tb=long tests/test_autogluon.py

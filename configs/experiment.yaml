@@ -5,6 +5,10 @@ project:
   target_frequency: daily
   forecast_horizon_days: [1]
   target_variable: generation_energy_mwh
+  target_unit: MWh
+  target_interval: 1D
+  target_timestamp_semantics: interval_start
+  forecast_origin_rule: immediately_before_target_interval_start
   random_seed: 20261205
 execution:
   device: auto
@@ -30,7 +34,7 @@ backtest:
   validation_days: 60
   test_start: null
 metrics:
-  normalization: verified_effective_capacity_mw
+  normalization: null_until_unit_compatible_denominator_verified
   pinball: true
   interval_levels: [0.50, 0.80, 0.90]
 models:
