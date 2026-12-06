@@ -121,9 +121,16 @@ def walk_forward_quantile_evaluate(
     scores["quantile_crossing_rate"] = float(np.mean(crossings))
     for lower, upper in ((0.05, 0.95), (0.10, 0.90), (0.25, 0.75)):
         if lower in quantiles and upper in quantiles:
-            interval = interval_metrics(y, predictions[f"q{lower:g}"].to_numpy(),
-                                        predictions[f"q{upper:g}"].to_numpy())
+            lo = predictions[f"q{lower:g}"].to_numpy()
+            hi = predictions[f"q{upper:g}"].to_numpy()
+            valid_interval = lo <= hi
             label = int((upper - lower) * 100)
-            scores[f"coverage_{label}"] = interval["coverage"]
-            scores[f"width_{label}"] = interval["mean_width"]
+            scores[f"interval_valid_fraction_{label}"] = float(np.mean(valid_interval))
+            scores[f"coverage_{label}"] = (
+                float(np.mean((y[valid_interval] >= lo[valid_interval]) &
+                              (y[valid_interval] <= hi[valid_interval])))
+                if valid_interval.any() else float("nan"))
+            scores[f"width_{label}"] = (
+                float(np.mean(hi[valid_interval] - lo[valid_interval]))
+                if valid_interval.any() else float("nan"))
     return {"predictions": predictions, "metrics": scores}
