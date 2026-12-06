@@ -230,6 +230,10 @@ def validate_experiment_frame(
             raise TimeSeriesExperimentError(
                 f"Entity {entity!r} is not a complete regular {frequency} series."
             )
+        if len(group) < 3 * horizon:
+            raise TimeSeriesExperimentError(
+                f"Entity {entity!r} has {len(group)} rows; at least {3*horizon} are required."
+            )
 
     source_prefixes = sorted({feature.split("__", 1)[0] for feature in past_features})
     for source_id in source_prefixes:
