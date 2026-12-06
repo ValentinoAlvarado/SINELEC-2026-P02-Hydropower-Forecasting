@@ -52,6 +52,8 @@ class FakePredictor:
     def __init__(self, **kwargs):
         self.kwargs = kwargs
         self.is_fit = False
+        self.problem_type = "quantile"
+        self.quantile_levels = [0.1, 0.5, 0.9]
         self.fit_args = None
         FakePredictor.instances.append(self)
 
