@@ -9,7 +9,7 @@
 - Features de generación con rezagos y ventanas móviles; el constructor causal usa disponibilidad publicada hasta el origen del pronóstico.
 - Baselines persistence/seasonal-naive, Ridge, ExtraTrees y estimador cuantílico HistGradientBoosting.
 - Walk-forward expansivo de un paso, métricas puntuales y probabilísticas, medición de cruces cuantílicos.
-- Manifiestos de auditoría con configuración, hashes, commit, versiones disponibles, hardware, fuentes, limitaciones y advertencias.
+- Runner reusable `pipeline.experiment.run_experiment` compartido por `scripts/run_experiment.py` y el notebook; manifiestos con configuración, hashes, commit, versiones, hardware, fuentes, parámetros, folds, limitaciones y advertencias.
 - Python objetivo 3.13.2; restricción `>=3.13,<3.14`. PyTorch opcional; no se incorpora torchvision.
 - Los datos originales se conservan fuera de Git. Los archivos de datos no se alteran.
 
