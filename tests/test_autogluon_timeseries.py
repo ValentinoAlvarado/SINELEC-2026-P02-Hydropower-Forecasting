@@ -235,3 +235,18 @@ def test_holds_before_loading_data_when_scientific_gates_are_false(tmp_path: Pat
     assert result["status"] == "HOLD"
     assert result["reason"] == "scientific_authorization_unresolved"
     assert "training_authorized" in result["unmet_gates"]
+
+
+def test_allows_only_preconfigured_prediction_horizons(tmp_path: Path):
+    cfg = config_15min()
+    cfg["project"]["sensitivity_horizons_steps"] = [1, 4, 8, 24, 96]
+    cfg["scientific_gates"]["training_authorized"] = False
+    config_path = tmp_path / "experiment.yaml"
+    config_path.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+
+    allowed = run_experiment(config_path, prediction_length_steps=96)
+    assert allowed["status"] == "HOLD"
+    assert allowed["reason"] == "scientific_authorization_unresolved"
+
+    with pytest.raises(TimeSeriesExperimentError, match="not in the preconfigured horizon set"):
+        run_experiment(config_path, prediction_length_steps=32)
