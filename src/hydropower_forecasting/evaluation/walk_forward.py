@@ -13,7 +13,7 @@ def walk_forward_evaluate(frame: pd.DataFrame, target: str, feature_columns: lis
                           min_train_days: int = 365, step_days: int = 1,
                           seed: int = 20261205,
                           model_names: tuple[str, ...] = ("persistence", "ridge"),
-                          capacity_mw: float | None = None) -> dict[str, Any]:
+                          normalization_denominator: float | None = None) -> dict[str, Any]:
     """Evaluate a single entity with one-step-ahead expanding-window folds.
 
     Feature availability must be enforced upstream for each forecast origin.
@@ -57,7 +57,7 @@ def walk_forward_evaluate(frame: pd.DataFrame, target: str, feature_columns: lis
     metrics = {}
     for name, group in predictions.groupby("model"):
         metrics[name] = normalized_errors(group.actual.to_numpy(), group.prediction.to_numpy(),
-                                          capacity_mw)
+                                          normalization_denominator)
     return {"predictions": predictions, "metrics": metrics}
 
 def evaluate_quantiles(y_true: np.ndarray,
