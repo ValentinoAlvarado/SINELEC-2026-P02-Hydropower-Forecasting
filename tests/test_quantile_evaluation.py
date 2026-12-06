@@ -1,6 +1,7 @@
 import numpy as np
 import pandas as pd
 from hydropower_forecasting.evaluation import walk_forward_quantile_evaluate
+from hydropower_forecasting.metrics import pinball_loss
 
 def test_quantile_walk_forward_produces_oos_predictions_and_pinball_scores():
     n = 45
@@ -19,3 +20,10 @@ def test_quantile_walk_forward_produces_oos_predictions_and_pinball_scores():
     assert "pinball_q0.5" in result["metrics"]
     assert "quantile_crossing_rate" in result["metrics"]
     assert "wql" in result["metrics"]
+    y = result["predictions"]["actual"].to_numpy()
+    pinballs = [
+        pinball_loss(y, result["predictions"][f"q{q:g}"].to_numpy(), q)
+        for q in (0.1, 0.5, 0.9)
+    ]
+    expected_wql = 2 * sum(pinballs) / np.mean(np.abs(y))
+    assert np.isclose(result["metrics"]["wql"], expected_wql)
