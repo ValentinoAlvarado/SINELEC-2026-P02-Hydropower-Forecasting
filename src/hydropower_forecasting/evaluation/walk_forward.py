@@ -4,7 +4,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from hydropower_forecasting.metrics import normalized_errors, pinball_loss
-from hydropower_forecasting.models.forecast import build_point_model, persistence_forecast
+from hydropower_forecasting.models.forecast import build_point_model, persistence_forecast, seasonal_naive_forecast
 
 class EvaluationError(ValueError):
     """Evaluation protocol cannot be constructed safely."""
@@ -12,7 +12,7 @@ class EvaluationError(ValueError):
 def walk_forward_evaluate(frame: pd.DataFrame, target: str, feature_columns: list[str],
                           min_train_days: int = 365, step_days: int = 1,
                           seed: int = 20261205,
-                          model_names: tuple[str, ...] = ("persistence", "ridge"),
+                          model_names: tuple[str, ...] = ("persistence", "seasonal_naive", "ridge", "extra_trees"),
                           normalization_denominator: float | None = None) -> dict[str, Any]:
     """Evaluate a single entity with one-step-ahead expanding-window folds.
 
@@ -33,7 +33,7 @@ def walk_forward_evaluate(frame: pd.DataFrame, target: str, feature_columns: lis
     data = data.dropna(subset=[target, *feature_columns]).reset_index(drop=True)
     if len(data) <= min_train_days:
         raise EvaluationError("Insufficient complete observations for walk-forward evaluation.")
-    unknown = set(model_names) - {"persistence", "ridge", "extra_trees"}
+    unknown = set(model_names) - {"persistence", "seasonal_naive", "ridge", "extra_trees"}
     if unknown:
         raise EvaluationError(f"Unsupported models: {sorted(unknown)}")
     rows: list[dict[str, Any]] = []
