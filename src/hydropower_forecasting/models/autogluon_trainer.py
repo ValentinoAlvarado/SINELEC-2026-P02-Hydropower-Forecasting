@@ -327,7 +327,7 @@ def walk_forward_autogluon_evaluate(
             base / f"error_analysis_{_safe_component(str(entity_id))}.csv", index=False
         )
     else:
-        predictions.to_csv(base / f"predictions_{entity_id}.csv", index=False)
+        predictions.to_csv(base / f"predictions_{_safe_component(str(entity_id))}.csv", index=False)
     if leaderboard_rows:
         pd.concat(leaderboard_rows, ignore_index=True).to_csv(
             base / f"leaderboard_{_safe_component(str(entity_id))}.csv", index=False
