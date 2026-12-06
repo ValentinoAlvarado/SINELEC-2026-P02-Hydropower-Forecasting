@@ -710,15 +710,6 @@ def run_experiment(
         config.setdefault("model", {})["prediction_length_steps"] = prediction_length_steps
     gates = config.get("scientific_gates", {})
     failed_gates = [name for name in REQUIRED_GATES if gates.get(name) is not True]
-    if failed_gates:
-        return {
-            "status": "HOLD",
-            "reason": "scientific_authorization_unresolved",
-            "unmet_gates": failed_gates,
-            "target": config.get("target", {}).get("variable"),
-            "metrics": None,
-        }
-
     project_root = config_path.parent.parent
     target_config = config["target"]
     target = str(target_config["variable"])
@@ -738,16 +729,93 @@ def run_experiment(
     ):
         raise TimeSeriesExperimentError("Quantiles must be unique, increasing and in (0, 1).")
 
-    dataset_path = (project_root / config["data"]["training_table"]).resolve()
-    if not dataset_path.is_file():
-        raise TimeSeriesExperimentError(f"Training table not found: {dataset_path}")
+    training_table = config.get("data", {}).get("training_table")
+    dataset_path = (project_root / training_table).resolve() if training_table else None
+    if dataset_path is None or not dataset_path.is_file():
+        if failed_gates:
+            return {
+                "status": "HOLD",
+                "reason": "scientific_authorization_unresolved",
+                "unmet_gates": failed_gates,
+                "target": target,
+                "quality_control": {"status": "NOT_RUN_NO_TRAINING_TABLE"},
+                "metrics": None,
+            }
+        raise TimeSeriesExperimentError(
+            f"Training table not found or not configured: {dataset_path}"
+        )
+
     raw = pd.read_csv(dataset_path)
+    qc_config = config.get("quality_control", {})
+    qc_report, qc_diagnostics, qc_gaps = quality_control_panel(raw, config)
+    qc_artifacts = _persist_quality_control(
+        project_root,
+        qc_report,
+        qc_diagnostics,
+        qc_gaps,
+        str(qc_config.get("report_root", "outputs/quality_control_daily")),
+    )
+    if qc_report["status"] != "PASS":
+        return {
+            "status": "FAIL" if qc_report["status"] == "FAIL" else "HOLD",
+            "reason": "mandatory_quality_control_failed" if qc_report["status"] == "FAIL"
+                else "mandatory_quality_control_found_unresolved_missingness",
+            "target": target,
+            "quality_control": {
+                "status": qc_report["status"],
+                "model_ready": False,
+                "report_path": qc_artifacts["report"],
+                "row_missingness_path": qc_artifacts["row_missingness"],
+                "calendar_gaps_path": qc_artifacts["calendar_gaps"],
+                "blocking_issues": qc_report["blocking_issues"],
+            },
+            "metrics": None,
+        }
+
+    if failed_gates:
+        return {
+            "status": "HOLD",
+            "reason": "scientific_authorization_unresolved",
+            "unmet_gates": failed_gates,
+            "target": target,
+            "quality_control": {
+                "status": qc_report["status"],
+                "model_ready": True,
+                "report_path": qc_artifacts["report"],
+                "row_missingness_path": qc_artifacts["row_missingness"],
+                "calendar_gaps_path": qc_artifacts["calendar_gaps"],
+            },
+            "metrics": None,
+        }
+
     data, past_features, known_features = validate_experiment_frame(raw, config)
 
-    # Every entity must share the same first target timestamp and forecast origin.
+    # Reserve the longest predeclared horizon so all horizon runs share one origin.
+    allowed_horizons = (
+        config.get("project", {}).get("sensitivity_horizons_steps")
+        or config.get("project", {}).get("forecast_horizon_steps")
+        or [horizon]
+    )
+    anchor_horizon = int(config.get("validation", {}).get(
+        "common_origin_horizon_steps", max(allowed_horizons)
+    ))
+    if horizon > anchor_horizon:
+        raise TimeSeriesExperimentError(
+            f"prediction_length_steps={horizon} exceeds common_origin_horizon_steps={anchor_horizon}."
+        )
+    short_entities = [
+        str(entity) for entity, group in data.groupby(ID_COLUMN, sort=False)
+        if len(group) < anchor_horizon
+    ]
+    if short_entities:
+        raise TimeSeriesExperimentError(
+            f"Entities do not cover the common {anchor_horizon}-step evaluation window: "
+            f"{short_entities}."
+        )
+    anchor_block = data.groupby(ID_COLUMN, sort=False).tail(anchor_horizon)
     test = (
-        data.groupby(ID_COLUMN, sort=False)
-        .tail(horizon)
+        anchor_block.groupby(ID_COLUMN, sort=False)
+        .head(horizon)
         .sort_values([ID_COLUMN, timestamp_column])
         .reset_index(drop=True)
     )
@@ -960,6 +1028,8 @@ def run_experiment(
         "timestamp_column": timestamp_column,
         "timestamp_semantics": target_config.get("timestamp_semantics"),
         "prediction_length_steps": horizon,
+        "evaluation_anchor_horizon_steps": anchor_horizon,
+        "forecast_origin_comparison_policy": "same_origin_across_all_predeclared_horizons",
         "forecast_horizon": str(interval * horizon),
         "forecast_origin": common_origin.isoformat(),
         "holdout_start": str(predictions[timestamp_column].min()),
@@ -973,6 +1043,13 @@ def run_experiment(
         "models": fitted_models,
         "quantiles": quantiles,
         "metrics": metrics,
+        "quality_control": {
+            "status": qc_report["status"],
+            "model_ready": qc_report["model_ready"],
+            "report_path": qc_artifacts["report"],
+            "row_missingness_path": qc_artifacts["row_missingness"],
+            "calendar_gaps_path": qc_artifacts["calendar_gaps"],
+        },
         "data_sha256": hashlib.sha256(dataset_path.read_bytes()).hexdigest(),
         "config_sha256": hashlib.sha256(config_path.read_bytes()).hexdigest(),
         "cuda": {
