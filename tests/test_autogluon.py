@@ -1,5 +1,6 @@
 """Tests for optional AutoGluon integration; no empirical data are used."""
 from pathlib import Path
+import time
 
 import numpy as np
 import pandas as pd
@@ -238,3 +239,17 @@ def test_non_finite_quantile_matrix_is_rejected():
         ag._extract_quantile_predictions(
             InvalidMatrixPredictor(), pd.DataFrame({"x": [1]}), [0.1, 0.5, 0.9]
         )
+
+
+def test_autogluon_walk_forward_stops_before_starting_fold_after_deadline(monkeypatch, tmp_path):
+    FakePredictor.instances.clear()
+    monkeypatch.setattr(ag, "_predictor_class", lambda: FakePredictor)
+    result = ag.walk_forward_autogluon_evaluate(
+        make_frame(30), ["lag_1", "day_of_week"], config(), tmp_path,
+        entity_id="PLANT-BUDGET", min_train_days=25, step_days=1,
+        horizon_days=1, seed=21, deadline_monotonic=time.monotonic() - 1,
+    )
+    assert result["predictions"].empty
+    assert result["folds_completed"] == 0
+    assert result["budget_exhausted"] is True
+    assert FakePredictor.instances == []
