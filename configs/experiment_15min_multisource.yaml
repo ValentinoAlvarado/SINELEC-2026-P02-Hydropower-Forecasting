@@ -7,7 +7,7 @@ project:
   # Each prediction length is a separate AutoGluon predictor/run.
   sensitivity_horizons_steps: [1, 4, 8, 24, 96]
   primary_prediction_length_steps: 96
-  forecast_origin_rule: immediately_before_first_target_interval_start
+  forecast_origin_rule: interval_start_minus_1ns
 
 target:
   variable: active_power_mw_15min
@@ -21,6 +21,10 @@ target:
   interval_start_column: interval_start
   forecast_origin_column: forecast_origin
   target_available_at_column: target_available_at
+  availability:
+    source_field: null
+    semantics_status: UNVERIFIED
+    note: Never infer label publication time from Medifecha, interval_end or retrieval time.
   unit_status: PROVISIONAL_REQUIRES_OFFICIAL_CONFIRMATION
   point_identity_status: REQUIRES_APPROVED_POINT_CROSSWALK
   measurement_boundary_status: HOLD
@@ -107,6 +111,7 @@ validation:
   require_available_at_le_forecast_origin: true
   target_labels_must_be_available_at_forecast_origin: true
   holdout_steps: 96
+  minimum_training_steps: 2048
   same_forecast_origin_for_all_entities: true
   require_regular_complete_series: true
 
@@ -129,12 +134,7 @@ model:
       device: cuda
       cross_learning: true
       context_length: 2048
-      fine_tune: true
-      fine_tune_mode: lora
-      fine_tune_steps: 500
-      fine_tune_lr: 0.00001
-      fine_tune_batch_size: 32
-      fine_tune_context_length: 2048
+      fine_tune: false
 
 metrics:
   quantiles: [0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95]
