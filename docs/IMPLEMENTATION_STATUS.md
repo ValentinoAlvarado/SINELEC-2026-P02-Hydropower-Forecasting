@@ -11,9 +11,9 @@
 | Tiempo | Normalización con zona IANA explícita; disponibilidad por origen | Requiere verificar que timestamp represente inicio del intervalo |
 | Procesamiento | Long-to-wide, rezagos, medias móviles; builder causal de target | No hay join hidrológico ni imputación científica |
 | Modelos | Persistence, seasonal-naive, Ridge, ExtraTrees, HistGradientBoosting cuantílico | Sin tuning temporal ni comparación multi-central |
-| Evaluación | Walk-forward expansivo de un paso por entidad; Pinball, cobertura, anchura y cruces cuantílicos | No se ha ejecutado con observaciones reales |
+| Evaluación | Walk-forward expansivo de un paso por entidad; Pinball, cobertura, anchura, cruces cuantílicos y filtro de etiquetas por available_at | No se ha ejecutado con observaciones reales |
 | Trazabilidad | Manifiesto de auditoría, configuración, hash, commit, versiones, hardware, fuentes, advertencias | Manifiesto del notebook no captura aún commit y versiones de todos los paquetes |
-| Notebook | 01_experimentation.ipynb con gates de cohorte y disponibilidad | Debe ejecutarse en el entorno local y revisarse la salida |
+| Orquestación | pipeline.experiment.run_experiment compartido por CLI y notebook | Sin datos/cohorte aprobada, el estado correcto es HOLD |\n| Notebook | 01_experimentation.ipynb como interfaz de experimentación, sin algoritmos duplicados | Debe ejecutarse en el entorno local y revisarse la salida |
 
 ## Bloqueos científicos
 
@@ -36,6 +36,7 @@ python -m pip check
 python -m pytest -vv --tb=long
 python scripts/download_data.py --config configs/data.yaml
 python scripts/run_pipeline.py --config configs/experiment.yaml
+python scripts/run_experiment.py --config configs/experiment.yaml --plants configs/plants.yaml
 ```
 
 Abrir y ejecutar `notebooks/01_experimentation.ipynb` con el kernel de `.venv`.
