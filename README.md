@@ -120,12 +120,14 @@ python scripts/profile_coes_dispatch_year.py
 python scripts/build_coes_dispatch_proxy_dataset.py
 ```
 
-Then, on the configured NVIDIA workstation with the project CUDA environment installed:
+The model's explicit objective is **`dispatch_mean_mw` (MW)**, configured in `configs/coes_dispatch_proxy.yaml`. This is a daily mean of source-native H1-H48 values labelled MW; it is not energy in MWh and is not certified plant-metered generation.
+
+On the configured NVIDIA workstation with the project CUDA environment installed, execute:
 
 ```powershell
-python scripts/train_coes_dispatch_proxy.py --input data/interim/coes_dispatch_proxy/coes_dispatch_daily_proxy.csv --output outputs/coes_dispatch_proxy --test-days 60
+python scripts/train_coes_dispatch_proxy.py --config configs/coes_dispatch_proxy.yaml
 ```
 
-The training script uses chronological inner validation, a final 60-day holdout, lagged-only features, AutoGluon `NN_TORCH`, and one CUDA GPU. It writes quantile predictions and an experiment report with GPU evidence. It fails closed if CUDA is unavailable or the data contract is violated.
+The trainer builds causal per-point lags (1, 2, 3, 7, 14, 28 days), shifted rolling means, and calendar features; holds out the last 60 dates; uses a chronological inner validation tail; and fits AutoGluon quantile regression with `NN_TORCH` on one CUDA GPU. It writes holdout quantiles, pinball/median-MAE metrics, a model and a CUDA evidence report under `outputs/coes_dispatch_proxy/`. It fails closed if CUDA is unavailable, the target contract fails, or the data split is insufficient.
 
 **Interpretation boundary:** this experiment forecasts a COES executed-dispatch proxy only. It is useful for exercising the forecasting workflow and obtaining provisional predictive diagnostics, but its metrics must not be presented as measured hydroelectric generation performance or used to claim the hydrological value-add scenario B. The official plant-generation study remains on HOLD pending primary evidence for point identity, measurement statistic, interval semantics, units, boundary, and reuse conditions.
