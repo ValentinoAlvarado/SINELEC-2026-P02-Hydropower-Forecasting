@@ -97,6 +97,7 @@ def acquire_source(source: dict[str, Any], raw_dir: str | Path, manifest_dir: st
                 "source_id": source["source_id"], "institution": source["institution"],
                 "source_url": url, "retrieved_at_utc": datetime.now(timezone.utc).isoformat(),
                 "source_version": source.get("source_version"), "license": source["license"],
+                "source_timezone": source.get("source_timezone"),
                 "units": source["units"], "filename": destination.name,
                 "bytes": destination.stat().st_size, "sha256": actual, "http_status": 200,
                 "content_type": content_type, "etag": etag, "last_modified": last_modified,
