@@ -53,7 +53,7 @@ def records_from(payload: bytes) -> list[dict]:
     if isinstance(value, dict):
         value = value.get("data", value.get("Data", []))
     if not isinstance(value, list):
-        raise RuntimeError(f"Expected JSON list, received {type(value).__name__}")
+        raise TypeError(f"Expected JSON list, received {type(value).__name__}")
     return [row for row in value if isinstance(row, dict) and "$ref" not in row]
 
 
