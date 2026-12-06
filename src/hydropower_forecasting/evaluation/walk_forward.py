@@ -79,7 +79,6 @@ def walk_forward_quantile_evaluate(
     step is fitted within its expanding training fold.
     """
     from hydropower_forecasting.models.forecast import build_quantile_model
-    from hydropower_forecasting.metrics import interval_metrics
     if not quantiles or any(not 0 < q < 1 for q in quantiles):
         raise EvaluationError("All quantiles must lie strictly between zero and one.")
     if tuple(sorted(set(quantiles))) != tuple(quantiles):
