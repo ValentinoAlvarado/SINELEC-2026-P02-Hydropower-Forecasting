@@ -23,8 +23,8 @@ OSINERGMIN_URL = (
 )
 CKAN_API = "https://www.datosabiertos.gob.pe/api/3/action/package_show"
 MINEM_PACKAGES = {
-    "minem_capacity": "minem-capacidad-instalada-de-generaci%C3%B3n-el%C3%A9ctrica",
-    "minem_company_directory": "minem-directorio-de-empresas-del-sector-en-energ%C3%ADas-y-minas",
+    "minem_capacity": "minem-capacidad-instalada-de-generación-eléctrica",
+    "minem_company_directory": "minem-directorio-de-empresas-del-sector-en-energías-y-minas",
 }
 
 
@@ -195,7 +195,7 @@ def ingest_minem(raw_dir: Path, manifest_dir: Path) -> list[dict[str, Any]]:
                 raise SourceIngestionError(f"MINEM resource is not HTTPS: {resource_url}")
             body, headers, status = _read_url(resource_url)
             extension = str(resource.get("format", "bin")).lower()
-            resource_name = resource.get("name") or resource.get("id") or f"resource_{index}"
+            resource_name = Path(str(resource.get("name") or resource.get("id") or f"resource_{index}")).stem
             filename = f"{source_id}_{index}_{_safe_name(str(resource_name))}.{extension}"
             records.append(_write_source(
                 raw_dir, manifest_dir, f"{source_id}_{index}", filename, body,
