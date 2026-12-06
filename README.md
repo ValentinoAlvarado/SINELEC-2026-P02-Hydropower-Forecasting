@@ -106,3 +106,26 @@ python scripts/profile_coes_dispatch_year.py
 The profiler verifies every chunk against the annual audit manifest before producing catalogue, candidate, coverage, interval-statistics, data-quality and source-manifest outputs under `data/interim/coes_dispatch_year/`. The raw and generated data directories are intentionally excluded from Git; commit code and metadata, not bulk source observations.
 
 The candidate list is only a name-prefix screen (`C.H.` / `P.C.H.`) and is explicitly marked `UNVERIFIED`. The quality report remains `HOLD`: dispatch is not automatically plant-metered generation, interval timing is not established, and MW is not MWh. Do not train AutoGluon from these files until primary source documentation validates plant identity, interval semantics, units, licensing and target construction.
+
+
+## Provisional COES executed-dispatch model experiment
+
+A separate development track is available to train on actual COES executed-dispatch observations without mislabelling them as plant-metered generation. It uses points 151/152/153 (Charcani III/IV/V) as provisional source-point candidates, and its target is the daily arithmetic mean of the 48 source-native H1-H48 MW-labelled slots. The target remains `dispatch_mean_mw`; it is not MWh and does not establish a plant measurement boundary.
+
+After downloading the annual source chunks (the existing downloader preserves raw responses and SHA-256 hashes), run:
+
+```powershell
+python scripts/download_coes_dispatch_year.py 2025 6
+python scripts/profile_coes_dispatch_year.py
+python scripts/build_coes_dispatch_proxy_dataset.py
+```
+
+Then, on the configured NVIDIA workstation with the project CUDA environment installed:
+
+```powershell
+python scripts/train_coes_dispatch_proxy.py --input data/interim/coes_dispatch_proxy/coes_dispatch_daily_proxy.csv --output outputs/coes_dispatch_proxy --test-days 60
+```
+
+The training script uses chronological inner validation, a final 60-day holdout, lagged-only features, AutoGluon `NN_TORCH`, and one CUDA GPU. It writes quantile predictions and an experiment report with GPU evidence. It fails closed if CUDA is unavailable or the data contract is violated.
+
+**Interpretation boundary:** this experiment forecasts a COES executed-dispatch proxy only. It is useful for exercising the forecasting workflow and obtaining provisional predictive diagnostics, but its metrics must not be presented as measured hydroelectric generation performance or used to claim the hydrological value-add scenario B. The official plant-generation study remains on HOLD pending primary evidence for point identity, measurement statistic, interval semantics, units, boundary, and reuse conditions.
