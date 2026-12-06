@@ -33,3 +33,10 @@ Cada vínculo debe tener: estación, central/sistema, cuenca, coordenadas, dista
 - PASS: evidencia primaria suficiente y validada.
 - FAIL: contradicción, unidad inválida, fecha imposible o vínculo no defendible.
 - HOLD: información ausente o insuficiente.
+
+## Zona horaria y origen de pronóstico
+
+- Los campos `observed_at` y `available_at` deben ser timestamps con offset explícito o normalizados a UTC mediante una zona IANA declarada y trazable.
+- No interpretar silenciosamente fechas locales sin zona como UTC. Para datos naive, usar `normalize_source_timestamps` con la zona horaria verificada de la fuente; la función convierte a UTC y no modifica el DataFrame original.
+- La configuración P02 declara timestamps diarios como inicio de intervalo. Para horizonte de un día, el origen de pronóstico es el instante inmediatamente anterior al inicio del intervalo objetivo. La disponibilidad de cada rezago/ventana debe comprobarse contra ese origen.
+- La regla anterior requiere que el timestamp represente realmente el inicio del intervalo diario; si la fuente entrega hora de cierre, fecha de reporte o convención distinta, debe transformarse con un parser específico documentado antes de usar las features.
