@@ -50,7 +50,11 @@ jobs:
 
   autogluon-quantile:
     if: github.event_name == 'pull_request' && github.base_ref == 'feature/p02-scientific-pipeline'
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
