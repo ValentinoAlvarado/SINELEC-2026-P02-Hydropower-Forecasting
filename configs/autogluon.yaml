@@ -21,6 +21,7 @@ num_stack_levels: 0
 inner_validation_fraction: 0.15
 seed: 20261205
 verbosity: 1
+feature_importance: false
 feature_columns: from_project
 forbidden_columns:
   - entity_id
