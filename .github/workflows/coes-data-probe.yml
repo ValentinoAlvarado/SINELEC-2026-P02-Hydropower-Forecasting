@@ -7,11 +7,18 @@ on:
         description: "Years to retrieve, comma-separated"
         required: true
         default: "2024,2025"
+      parameter_probe:
+        description: "Also compare fechaInicio dates within 2024"
+        required: true
+        type: boolean
+        default: true
   push:
     branches: [feature/p02-autogluon]
     paths:
       - "scripts/probe_coes_generation_meters.py"
+      - "scripts/probe_coes_generation_parameter_semantics.py"
       - "tests/test_coes_generation_probe.py"
+      - "tests/test_coes_generation_parameter_semantics.py"
       - ".github/workflows/coes-data-probe.yml"
 
 permissions:
@@ -26,16 +33,22 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13.2"
-      - name: Test COES response parser
+      - name: Test COES response parsers
         run: |
           python -m pip install pytest
-          python -m pytest -q tests/test_coes_generation_probe.py
+          python -m pytest -q tests/test_coes_generation_probe.py tests/test_coes_generation_parameter_semantics.py
       - name: Retrieve official COES annual generation-meter responses
         env:
           REQUESTED_YEARS: ${{ github.event.inputs.years || '2024,2025' }}
         run: |
           python scripts/probe_coes_generation_meters.py \
             --years "$REQUESTED_YEARS" \
+            --output-dir outputs/coes_generation_probe
+      - name: Compare fechaInicio semantics across dates
+        if: github.event_name == 'push' || github.event.inputs.parameter_probe == 'true'
+        run: |
+          python scripts/probe_coes_generation_parameter_semantics.py \
+            --dates 2024-01-01,2024-06-01,2024-12-01 \
             --output-dir outputs/coes_generation_probe
       - name: Upload raw responses and acquisition audits
         if: always()
