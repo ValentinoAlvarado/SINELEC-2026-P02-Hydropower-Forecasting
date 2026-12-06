@@ -463,8 +463,16 @@ def run_autogluon_experiment(
         return finish("BLOCKED", f"baseline_pipeline_not_ready:{baseline_result['reason']}")
     baseline_manifest_path = Path(baseline_result["manifest_path"])
     baseline_manifest = json.loads(baseline_manifest_path.read_text(encoding="utf-8"))
+    if baseline_manifest.get("config_sha256") != _sha256(experiment_path):
+        return finish("BLOCKED", "experiment_config_changed_after_baseline_run")
+    if baseline_manifest.get("plant_registry_sha256") != _sha256(plants_path):
+        return finish("BLOCKED", "plant_registry_changed_after_baseline_run")
     source_manifests = baseline_manifest.get("source_manifests", [])
     input_files = baseline_manifest.get("input_files", [])
+    for item in input_files:
+        source_file = (root / item["path"]).resolve()
+        if not source_file.is_file() or _sha256(source_file) != item["sha256"]:
+            return finish("BLOCKED", f"input_file_changed_after_baseline_run:{item['path']}")
     source_ids = set(baseline_manifest.get("source_ids", []))
     if not source_manifests or not source_ids:
         return finish("BLOCKED", "source_provenance_manifest_missing")
@@ -497,8 +505,11 @@ def run_autogluon_experiment(
     if not source_ids.issubset(manifest_source_ids):
         return finish("BLOCKED", "observation_source_ids_not_fully_provenanced")
     features_path = Path(baseline_result["output_dir"]) / "causal_features.csv"
-    if not features_path.is_file() or not baseline_manifest.get("processed_features"):
+    processed_metadata = baseline_manifest.get("processed_features")
+    if not features_path.is_file() or not processed_metadata:
         return finish("BLOCKED", "shared_causal_feature_artifact_missing")
+    if _sha256(features_path) != processed_metadata.get("sha256"):
+        return finish("BLOCKED", "shared_causal_feature_hash_mismatch")
     features = pd.read_csv(features_path)
     manifest["data_hashes"] = [
         {"path": item["path"], "sha256": item["sha256"], "bytes": item["bytes"]}
