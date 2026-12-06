@@ -77,7 +77,7 @@ python -m pytest -q
 python scripts/train_autogluon.py --config configs/autogluon.yaml
 ```
 
-Si falta AutoGluon, datos CSV reales, metadatos válidos, centrales con evidencia PASS o folds elegibles, la CLI devuelve `BLOCKED` y deja un manifiesto sin métricas científicas.
+Si falta AutoGluon, datos CSV reales, metadatos válidos, manifiesto por cada CSV con source_version/licencia/unidades/fecha/URL/sha256, correspondencia de source_id, centrales con evidencia PASS o folds elegibles, la CLI devuelve `BLOCKED` y deja un manifiesto sin métricas científicas.
 
 ## Limitaciones conocidas
 
