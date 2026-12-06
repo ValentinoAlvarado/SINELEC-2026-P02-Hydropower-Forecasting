@@ -387,8 +387,15 @@ def _git_commit(root: Path) -> str | None:
         return None
 
 
-def run_autogluon_experiment(config_path: str | Path) -> dict[str, Any]:
-    """Run AutoGluon on the same per-entity outer folds as the established pipeline."""
+def run_autogluon_experiment(
+    config_path: str | Path,
+    baseline_result: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Run AutoGluon on shared project features and outer folds.
+
+    A precomputed baseline_result may be supplied by the notebook to avoid
+    running the established ingestion/partition pipeline twice.
+    """
     from hydropower_forecasting.data.processing import (
         ProcessingError, build_causal_generation_features,
     )
@@ -450,7 +457,8 @@ def run_autogluon_experiment(config_path: str | Path) -> dict[str, Any]:
 
     # Reuse the established project runner as the sole ingestion, cohort,
     # validation, causal-feature and outer-partition implementation.
-    baseline_result = run_experiment(experiment_path, plants_path)
+    if baseline_result is None:
+        baseline_result = run_experiment(experiment_path, plants_path)
     if baseline_result["status"] != "COMPLETED_RAW_METRICS_ONLY":
         return finish("BLOCKED", f"baseline_pipeline_not_ready:{baseline_result['reason']}")
     baseline_manifest_path = Path(baseline_result["manifest_path"])
