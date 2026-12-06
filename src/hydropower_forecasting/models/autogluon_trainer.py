@@ -47,10 +47,22 @@ def load_autogluon_config_from_mapping(config: dict[str, Any]) -> dict[str, Any]
         raise AutoGluonIntegrationError("AutoGluon config must be a YAML mapping.")
     required = {"enabled", "problem_type", "eval_metric", "presets", "time_limit",
                 "num_bag_folds", "num_stack_levels", "quantile_levels", "inner_validation_fraction",
-                "models_dir", "feature_columns", "forbidden_columns"}
+                "models_dir", "feature_columns", "forbidden_columns", "target", "hyperparameters"}
     missing = required - set(config)
     if missing:
         raise AutoGluonIntegrationError(f"Missing AutoGluon config keys: {sorted(missing)}")
+    if config["target"] != TARGET:
+        raise AutoGluonIntegrationError(f"AutoGluon target must be {TARGET!r}.")
+    if not isinstance(config["enabled"], bool):
+        raise AutoGluonIntegrationError("enabled must be a boolean.")
+    if not isinstance(config["forbidden_columns"], list):
+        raise AutoGluonIntegrationError("forbidden_columns must be a list.")
+    if config["feature_columns"] != "from_project" and not isinstance(config["feature_columns"], list):
+        raise AutoGluonIntegrationError("feature_columns must be 'from_project' or an explicit list.")
+    if not isinstance(config["hyperparameters"], dict) or not config["hyperparameters"]:
+        raise AutoGluonIntegrationError("hyperparameters must be a non-empty model mapping.")
+    if set(config["hyperparameters"]) - {"RF", "XT"}:
+        raise AutoGluonIntegrationError("Only CPU quantile-capable RF and XT models are approved.")
     if config["problem_type"] != "quantile" or config["eval_metric"] != "pinball_loss":
         raise AutoGluonIntegrationError(
             "Hydropower probabilistic mode requires problem_type=quantile and eval_metric=pinball_loss."
