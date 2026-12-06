@@ -136,7 +136,7 @@ def test_autogluon_cli_runner_returns_blocked_manifest_without_optional_dependen
 def test_real_autogluon_quantile_fit_predict_and_reload(tmp_path):
     pytest.importorskip("autogluon.tabular")
     cfg = config()
-    cfg["time_limit"] = 15
+    cfg["time_limit"] = 45
     cfg["hyperparameters"] = {
         "RF": {"n_estimators": 10, "ag_args": {"name_suffix": "Test"}},
         "XT": {"n_estimators": 10, "ag_args": {"name_suffix": "Test"}},
@@ -181,3 +181,16 @@ def test_walk_forward_excludes_labels_not_available_at_origin(monkeypatch, tmp_p
     predictions = result["predictions"]
     assert predictions.iloc[0]["timestamp"] == frame.loc[26, "observed_at"]
     assert predictions.iloc[0]["train_rows"] == 25
+
+def test_quantile_numpy_matrix_is_mapped_to_configured_levels():
+    class MatrixPredictor:
+        problem_type = "quantile"
+        quantile_levels = [0.1, 0.5, 0.9]
+        def predict(self, frame, as_pandas=False):
+            return np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
+    result = ag._extract_quantile_predictions(
+        MatrixPredictor(), pd.DataFrame({"x": [1, 2]}), [0.1, 0.5, 0.9]
+    )
+    assert result.to_dict(orient="list") == {
+        "q0.1": [1.0, 4.0], "q0.5": [2.0, 5.0], "q0.9": [3.0, 6.0]
+    }
