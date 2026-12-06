@@ -146,3 +146,11 @@ def test_real_autogluon_quantile_fit_predict_and_reload(tmp_path):
     assert predictor.is_fit
     assert predictor_path.is_dir()
     assert list(predictor.quantile_levels) == cfg["quantile_levels"]
+
+def test_repository_autogluon_yaml_is_valid():
+    project_root = Path(__file__).resolve().parents[1]
+    parsed = ag.load_autogluon_config(project_root / "configs" / "autogluon.yaml")
+    assert parsed["target"] == ag.TARGET
+    assert parsed["num_bag_folds"] == 0
+    assert parsed["num_stack_levels"] == 0
+    assert parsed["problem_type"] == "quantile"
