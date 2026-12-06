@@ -10,6 +10,8 @@ autogluon:
   target_history_policy: AutoGluon consumes the target's own history; do not duplicate its lags as exogenous covariates.
   horizon_policy: one prediction_length per fitted predictor; every additional horizon requires a separate run/model.
   timezone: America/Lima
+  default_target_profile: primary_daily_energy_mwh
+  forecast_origin_policy: interval_start_minus_1ns
 
 targets:
   primary_daily_energy_mwh:
@@ -77,6 +79,7 @@ targets:
     timestamp_semantics: interval_end
     forecast_origin_semantics: immediately_before_interval_start
     prediction_length: 96
+    sensitivity_horizons_steps: [1, 4, 8, 24, 96]
     horizon: 24 hours
     interpretation: mean active power associated with a verified plant-meter interval; not energy
     admissible_source: COES MedidoresGeneracion rows with valid Medifecha, approved Ptomedicodi-to-plant crosswalk, verified measurement boundary and unit
@@ -137,6 +140,7 @@ targets:
     frequency: 1D
     timestamp_semantics: dispatch_day
     prediction_length: 1
+    sensitivity_horizons_steps: [1]
     interpretation: daily arithmetic mean of source-native CDispatch MW-labelled slots; not MWh and not confirmed plant-metered generation
     model_api: AutoGluon Tabular proxy workflow, not the official hydropower TimeSeries target
     past_covariates:
