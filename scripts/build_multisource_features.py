@@ -1,8 +1,9 @@
-"""Attach lower-frequency covariates without temporal leakage.
+"""Attach multirate covariates to a 15-minute target without temporal leakage.
 
-Each covariate CSV must contain entity_id, available_at and one or more numeric
-feature columns. Values are joined backward as-of to forecast_origin; future or
-stale observations are never forward-filled.
+Target rows use interval_start, interval_end and forecast_origin. Covariates
+must carry event_time (when the phenomenon was observed) and available_at
+(when the value became usable by the forecasting system). Selection is based
+on available_at <= forecast_origin; event_time is retained for audit.
 """
 from __future__ import annotations
 
@@ -23,21 +24,44 @@ def attach_covariates(target: pd.DataFrame, covariates: dict[str, pd.DataFrame],
         raise ValueError(f"Target missing columns: {sorted(required_target - set(target.columns))}")
     result = target.copy()
     result["observed_at"] = pd.to_datetime(result["observed_at"], utc=True, errors="raise")
-    result["forecast_origin"] = result["observed_at"] - pd.Timedelta(minutes=15)
+    # COES target timestamp is the interval end; prediction is issued at interval start.
+    if "interval_end" not in result:
+        result["interval_end"] = result["observed_at"]
+    else:
+        result["interval_end"] = pd.to_datetime(result["interval_end"], utc=True, errors="raise")
+    if "interval_start" not in result:
+        result["interval_start"] = result["interval_end"] - pd.Timedelta(minutes=15)
+    else:
+        result["interval_start"] = pd.to_datetime(result["interval_start"], utc=True, errors="raise")
+    if "forecast_origin" not in result:
+        result["forecast_origin"] = result["interval_start"]
+    else:
+        result["forecast_origin"] = pd.to_datetime(result["forecast_origin"], utc=True, errors="raise")
+    if (result["interval_start"] >= result["interval_end"]).any():
+        raise ValueError("Target interval_start must precede interval_end.")
+    if (result["forecast_origin"] > result["interval_start"]).any():
+        raise ValueError("forecast_origin cannot be later than target interval_start.")
     result = result.sort_values(["forecast_origin", "entity_id"]).reset_index(drop=True)
+
     for source_id, source in covariates.items():
         frame = source.copy()
-        required = {"entity_id", "available_at"}
+        required = {"entity_id", "event_time", "available_at"}
         if not required.issubset(frame.columns):
             raise ValueError(f"{source_id}: missing {sorted(required - set(frame.columns))}")
+        frame["event_time"] = pd.to_datetime(frame["event_time"], utc=True, errors="raise")
         frame["available_at"] = pd.to_datetime(frame["available_at"], utc=True, errors="raise")
-        features = [c for c in frame.columns if c not in required | {"source_id"}]
+        features = [c for c in frame.columns
+                    if c not in required | {"source_id"}]
         if not features:
             raise ValueError(f"{source_id}: no covariate columns found")
-        if frame.duplicated(["entity_id", "available_at"]).any():
-            raise ValueError(f"{source_id}: duplicate entity/available_at records")
         if any(not pd.api.types.is_numeric_dtype(frame[c]) for c in features):
             raise ValueError(f"{source_id}: covariate values must be numeric")
+        if frame.duplicated(["entity_id", "available_at"]).any():
+            raise ValueError(f"{source_id}: duplicate entity/available_at records")
+        frame = frame.rename(columns={
+            "event_time": f"{source_id}__event_time",
+            "available_at": f"{source_id}__available_at",
+        })
         left_parts = []
         for entity_id, left in result.groupby("entity_id", sort=False):
             right = frame.loc[frame["entity_id"].astype(str).eq(str(entity_id))].copy()
@@ -45,18 +69,25 @@ def attach_covariates(target: pd.DataFrame, covariates: dict[str, pd.DataFrame],
                 left_parts.append(left)
                 continue
             left = left.sort_values("forecast_origin")
-            right = right.sort_values("available_at")
+            right = right.sort_values(f"{source_id}__available_at")
             joined = pd.merge_asof(
                 left, right.drop(columns=["entity_id"]),
-                left_on="forecast_origin", right_on="available_at",
+                left_on="forecast_origin", right_on=f"{source_id}__available_at",
                 direction="backward", tolerance=pd.Timedelta(max_age[source_id]),
             )
-            joined = joined.drop(columns=["available_at"])
             left_parts.append(joined)
         result = pd.concat(left_parts, ignore_index=True).sort_values(
             ["forecast_origin", "entity_id"]
         ).reset_index(drop=True)
         result = result.rename(columns={c: f"{source_id}__{c}" for c in features})
+        result[f"{source_id}__availability_age_minutes"] = (
+            result["forecast_origin"] - result[f"{source_id}__available_at"]
+        ).dt.total_seconds() / 60.0
+        result[f"{source_id}__observation_age_minutes"] = (
+            result["forecast_origin"] - result[f"{source_id}__event_time"]
+        ).dt.total_seconds() / 60.0
+        # A late-arriving observation can have event_time before origin but
+        # available_at after origin; merge_asof correctly excludes it.
     return result
 
 
@@ -88,8 +119,13 @@ def main() -> int:
         "target": config["target"],
         "covariate_sources_attached": list(sources),
         "null_fraction_by_feature": output.isna().mean().to_dict(),
+        "temporal_contract": {
+            "target_interval": "[interval_start, interval_end]",
+            "forecast_origin": "at_or_before_interval_start",
+            "covariate_selection": "event_time retained; available_at <= forecast_origin",
+            "join": "backward_asof with source-specific maximum availability age",
+        },
         "future_covariate_leakage": False,
-        "alignment": "backward_asof on available_at <= forecast_origin",
         "output": str(destination.relative_to(ROOT)),
     }
     (destination.parent / "multisource_feature_manifest.json").write_text(
