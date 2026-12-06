@@ -99,10 +99,10 @@ def build_causal_generation_features(
             for timestamp in group["observed_at"]:
                 origin = (
                     timestamp
-                    - pd.Timedelta(days=forecast_horizon_days - 1)
-                    - pd.Timedelta(nanoseconds=1)
+                    - pd.Timedelta(forecast_horizon_days - 1, unit="D")
+                    - pd.Timedelta(1, unit="ns")
                 )
-                source_time = timestamp - pd.Timedelta(days=lag)
+                source_time = timestamp - pd.Timedelta(lag, unit="D")
                 if (
                     source_time in lookup.index
                     and lookup.loc[source_time, "available_at"] <= origin
@@ -116,11 +116,11 @@ def build_causal_generation_features(
             for timestamp in group["observed_at"]:
                 origin = (
                     timestamp
-                    - pd.Timedelta(days=forecast_horizon_days - 1)
-                    - pd.Timedelta(nanoseconds=1)
+                    - pd.Timedelta(forecast_horizon_days - 1, unit="D")
+                    - pd.Timedelta(1, unit="ns")
                 )
                 expected = pd.date_range(
-                    end=timestamp - pd.Timedelta(days=1), periods=window, freq="D", tz="UTC"
+                    end=timestamp - pd.Timedelta(1, unit="D"), periods=window, freq="D", tz="UTC"
                 )
                 if all(
                     day in lookup.index and lookup.loc[day, "available_at"] <= origin
