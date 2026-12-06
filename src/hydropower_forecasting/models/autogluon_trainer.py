@@ -466,25 +466,85 @@ def run_autogluon_experiment(config_path: str | Path) -> dict[str, Any]:
     ag_predictions.to_csv(out / "autogluon_predictions.csv", index=False)
     baseline_rows = []
     for entity_id, ag_group in ag_predictions.groupby("entity_id"):
-        if not point_baselines.empty:
-            base = point_baselines.loc[point_baselines["entity_id"].astype(str) == str(entity_id)]
-            for model_name, model_frame in base.groupby("model"):
-                aligned = ag_group.merge(model_frame, on=["timestamp", "origin_time", "actual"], suffixes=("_ag", "_base"))
+        keys = ["timestamp", "origin_time", "actual"]
+        ag_group = ag_group.copy()
+        point_entity = (point_baselines.loc[point_baselines["entity_id"].astype(str) == str(entity_id)]
+                        if not point_baselines.empty else pd.DataFrame())
+        quantile_entity = (quantile_baseline.loc[quantile_baseline["entity_id"].astype(str) == str(entity_id)]
+                           if not quantile_baseline.empty else pd.DataFrame())
+        common = set(map(tuple, ag_group[keys].itertuples(index=False, name=None)))
+        for candidate in (point_entity, quantile_entity):
+            if not candidate.empty:
+                common &= set(map(tuple, candidate[keys].itertuples(index=False, name=None)))
+        if common:
+            common_frame = pd.DataFrame(list(common), columns=keys)
+            ag_common = ag_group.merge(common_frame, on=keys, how="inner").sort_values("timestamp")
+            ag_y = ag_common["actual"].to_numpy(dtype=float)
+            ag_row = {"entity_id": str(entity_id), "model": "autogluon_tabular_quantile",
+                      "n_common": len(ag_common)}
+            if "q0.5" in ag_common:
+                ag_row.update({"mae": mae(ag_y, ag_common["q0.5"].to_numpy()),
+                               "rmse": rmse(ag_y, ag_common["q0.5"].to_numpy())})
+            qloss = {}
+            for q in config["quantile_levels"]:
+                key = f"q{float(q):g}"
+                qloss[key] = pinball_loss(ag_y, ag_common[key].to_numpy(), float(q))
+                ag_row[f"pinball_{key}"] = qloss[key]
+            denom = float(np.sum(np.abs(ag_y)))
+            ag_row["wql"] = 2 * sum(qloss.values()) / denom if denom > 0 else float("nan")
+            matrix = ag_common[[f"q{float(q):g}" for q in config["quantile_levels"]]].to_numpy()
+            ag_row["quantile_crossing_rate"] = float(
+                np.mean(np.any(np.diff(matrix, axis=1) < 0, axis=1))
+            ) if matrix.shape[1] > 1 else 0.0
+            for lower, upper in ((0.05, 0.95), (0.10, 0.90), (0.25, 0.75)):
+                if lower in config["quantile_levels"] and upper in config["quantile_levels"]:
+                    lo, hi = ag_common[f"q{lower:g}"].to_numpy(), ag_common[f"q{upper:g}"].to_numpy()
+                    valid = lo <= hi
+                    level = int((upper - lower) * 100)
+                    ag_row[f"coverage_{level}"] = float(
+                        np.mean((ag_y[valid] >= lo[valid]) & (ag_y[valid] <= hi[valid]))
+                    ) if valid.any() else float("nan")
+                    ag_row[f"width_{level}"] = float(np.mean(hi[valid] - lo[valid])) if valid.any() else float("nan")
+            baseline_rows.append(ag_row)
+        if not point_entity.empty:
+            for model_name, model_frame in point_entity.groupby("model"):
+                aligned = ag_group.merge(model_frame, on=keys, suffixes=("_ag", "_base"))
                 if not aligned.empty:
                     baseline_rows.append({"entity_id": str(entity_id), "model": model_name,
-                        "n_common": len(aligned), "mae": mae(aligned["actual"].to_numpy(), aligned["prediction"].to_numpy()),
+                        "n_common": len(aligned),
+                        "mae": mae(aligned["actual"].to_numpy(), aligned["prediction"].to_numpy()),
                         "rmse": rmse(aligned["actual"].to_numpy(), aligned["prediction"].to_numpy())})
-        if not quantile_baseline.empty:
-            baseq = quantile_baseline.loc[quantile_baseline["entity_id"].astype(str) == str(entity_id)]
-            alignedq = ag_group.merge(baseq, on=["timestamp", "origin_time", "actual"], suffixes=("_ag", "_base"))
+        if not quantile_entity.empty:
+            alignedq = ag_group.merge(quantile_entity, on=keys, suffixes=("_ag", "_base"))
             if not alignedq.empty:
+                yq = alignedq["actual"].to_numpy(dtype=float)
+                rowq = {"entity_id": str(entity_id), "model": "hist_gradient_boosting_quantile",
+                        "n_common": len(alignedq)}
+                qloss_base = {}
                 for q in config["quantile_levels"]:
                     key = f"q{float(q):g}"
-                    if key in alignedq:
-                        baseline_rows.append({"entity_id": str(entity_id),
-                            "model": f"hist_gradient_boosting_{key}", "n_common": len(alignedq),
-                            "pinball_loss": pinball_loss(alignedq["actual"].to_numpy(),
-                                                         alignedq[f"{key}_base"].to_numpy(), float(q))})
+                    if f"{key}_base" not in alignedq:
+                        continue
+                    qloss_base[key] = pinball_loss(yq, alignedq[f"{key}_base"].to_numpy(), float(q))
+                    rowq[f"pinball_{key}"] = qloss_base[key]
+                denomq = float(np.sum(np.abs(yq)))
+                rowq["wql"] = 2 * sum(qloss_base.values()) / denomq if denomq > 0 else float("nan")
+                if len(qloss_base) == len(config["quantile_levels"]):
+                    base_matrix = alignedq[[f"q{float(q):g}_base" for q in config["quantile_levels"]]].to_numpy()
+                    rowq["quantile_crossing_rate"] = float(
+                        np.mean(np.any(np.diff(base_matrix, axis=1) < 0, axis=1))
+                    ) if base_matrix.shape[1] > 1 else 0.0
+                    for lower, upper in ((0.05, 0.95), (0.10, 0.90), (0.25, 0.75)):
+                        if lower in config["quantile_levels"] and upper in config["quantile_levels"]:
+                            lo = alignedq[f"q{lower:g}_base"].to_numpy()
+                            hi = alignedq[f"q{upper:g}_base"].to_numpy()
+                            valid = lo <= hi
+                            level = int((upper - lower) * 100)
+                            rowq[f"coverage_{level}"] = float(
+                                np.mean((yq[valid] >= lo[valid]) & (yq[valid] <= hi[valid]))
+                            ) if valid.any() else float("nan")
+                            rowq[f"width_{level}"] = float(np.mean(hi[valid] - lo[valid])) if valid.any() else float("nan")
+                baseline_rows.append(rowq)
     if baseline_rows:
         pd.DataFrame(baseline_rows).to_csv(out / "baseline_comparison.csv", index=False)
     manifest["models"] = ["AutoGluon Tabular quantile predictor"]
