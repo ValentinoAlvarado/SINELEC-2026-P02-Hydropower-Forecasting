@@ -108,3 +108,34 @@ def build_causal_generation_features(frame: pd.DataFrame, target: str,
     result["month"] = result["observed_at"].dt.month
     result["day_of_year"] = result["observed_at"].dt.dayofyear
     return result
+
+def normalize_source_timestamps(frame: pd.DataFrame, source_timezone: str,
+                                columns: tuple[str, ...] = ("observed_at", "available_at")) -> pd.DataFrame:
+    """Normalize naive source timestamps only with an explicitly declared IANA timezone.
+
+    Mixed naive/aware timestamp columns are rejected. Aware timestamps are
+    converted to UTC; naive timestamps are localized to source_timezone first.
+    The input frame is never mutated.
+    """
+    if not source_timezone:
+        raise ProcessingError("An explicit source_timezone is required.")
+    data = frame.copy()
+    for column in columns:
+        if column not in data:
+            raise ProcessingError(f"Missing timestamp column: {column}")
+        parsed = pd.to_datetime(data[column], errors="coerce")
+        if parsed.isna().any():
+            raise ProcessingError(f"Invalid timestamps in {column}.")
+        awareness = [pd.Timestamp(value).tzinfo is not None for value in data[column].dropna()]
+        if awareness and any(awareness) and not all(awareness):
+            raise ProcessingError(f"Mixed timezone-aware and naive values in {column}.")
+        try:
+            if awareness and all(awareness):
+                data[column] = pd.to_datetime(data[column], utc=True)
+            else:
+                data[column] = parsed.dt.tz_localize(
+                    source_timezone, ambiguous="raise", nonexistent="raise"
+                ).dt.tz_convert("UTC")
+        except (TypeError, ValueError) as exc:
+            raise ProcessingError(f"Could not localize {column} using {source_timezone}: {exc}") from exc
+    return data
