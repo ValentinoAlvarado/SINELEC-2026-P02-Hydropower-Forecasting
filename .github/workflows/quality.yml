@@ -31,6 +31,15 @@ jobs:
           python -m pytest -vv --tb=long --junitxml=outputs/test-results/junit.xml
       - name: Validate data pipeline state
         run: python scripts/validate_data.py
+      - name: Exercise experiment runner HOLD contract
+        run: |
+          if python scripts/run_experiment.py --config configs/experiment.yaml --plants configs/plants.yaml; then
+            echo "Experiment runner completed."
+          else
+            status=$?
+            test "$status" -eq 2
+            echo "Expected HOLD because no real hydropower dataset/cohort is committed."
+          fi
       - name: Upload test report
         if: always()
         uses: actions/upload-artifact@v4
