@@ -131,3 +131,15 @@ python scripts/train_coes_dispatch_proxy.py --config configs/coes_dispatch_proxy
 The trainer builds causal per-point lags (1, 2, 3, 7, 14, 28 days), shifted rolling means, and calendar features; holds out the last 60 dates; uses a chronological inner validation tail; and fits AutoGluon quantile regression with `NN_TORCH` on one CUDA GPU. It writes holdout quantiles, pinball/median-MAE metrics, a model and a CUDA evidence report under `outputs/coes_dispatch_proxy/`. It fails closed if CUDA is unavailable, the target contract fails, or the data split is insufficient.
 
 **Interpretation boundary:** this experiment forecasts a COES executed-dispatch proxy only. It is useful for exercising the forecasting workflow and obtaining provisional predictive diagnostics, but its metrics must not be presented as measured hydroelectric generation performance or used to claim the hydrological value-add scenario B. The official plant-generation study remains on HOLD pending primary evidence for point identity, measurement statistic, interval semantics, units, boundary, and reuse conditions.
+
+
+## AutoGluon-TimeSeries — target and covariate contract
+
+See `docs/AUTOGLUON_TARGET_AND_COVARIATE_CONTRACT.md` and `configs/autogluon_target_registry.yaml` for the separated MWh, MW/15-minute and dispatch-proxy targets, the exact past/known covariate roles, and the timestamp-availability rules. The multivariate 15-minute path uses Chronos-2; training remains HOLD until its target labels, point crosswalk, units and covariate vintages are approved.
+
+Install the TimeSeries extra after refreshing the lockfile:
+
+```powershell
+uv lock
+uv sync --python .\\.venv\\Scripts\\python.exe --extra dev --extra autogluon-timeseries
+```
