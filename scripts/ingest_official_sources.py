@@ -11,6 +11,7 @@ import hashlib
 import html.parser
 import json
 import re
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import UTC, datetime
@@ -47,7 +48,7 @@ def _read_url(url: str, timeout: int = 90) -> tuple[bytes, dict[str, str], int]:
             if response.status != 200:
                 raise SourceIngestionError(f"HTTP {response.status}: {url}")
             return body, dict(response.headers.items()), response.status
-    except Exception as exc:
+    except (SourceIngestionError, OSError, TimeoutError, urllib.error.URLError) as exc:
         if isinstance(exc, SourceIngestionError):
             raise
         raise SourceIngestionError(f"Download failed for {url}: {exc}") from exc
@@ -338,7 +339,7 @@ def main(argv: list[str] | None = None) -> int:
                 "records": records,
             })
             print(f"PASS {source_id}: {len(records)} resource(s) acquired.")
-        except Exception as exc:
+        except (SourceIngestionError, OSError, ValueError, TypeError, KeyError, urllib.error.URLError) as exc:
             results.append({
                 "source": source_id,
                 "status": "HOLD",
