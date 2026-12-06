@@ -112,7 +112,7 @@ def _predictor_class() -> Any:
     """Import the optional AutoGluon dependency only when requested."""
     try:
         from autogluon.tabular import TabularPredictor
-    except ImportError as exc:
+    except (ImportError, OSError) as exc:
         raise AutoGluonIntegrationError(
             "AutoGluon Tabular is not installed. Install the optional tabular extra."
         ) from exc
@@ -359,6 +359,7 @@ def run_autogluon_experiment(config_path: str | Path) -> dict[str, Any]:
         "run_id": run_id, "created_at_utc": datetime.now(timezone.utc).isoformat(),
         "status": "BLOCKED", "reason": None, "git_commit": _git_commit(root),
         "python": platform.python_version(), "platform": platform.platform(),
+        "software_version": "0.1.0",
         "hardware": {"processor": platform.processor(), "machine": platform.machine(),
                      "cpu_only": True},
         "autogluon_version": None, "config": config, "config_sha256": _sha256(config_path),
@@ -486,12 +487,16 @@ def run_autogluon_experiment(config_path: str | Path) -> dict[str, Any]:
     }
     all_predictions = []
     for entity_id, entity_frame in features.groupby("entity_id", sort=True):
-        result = walk_forward_autogluon_evaluate(
-            entity_frame, feature_columns, config, out, str(entity_id),
-            min_train_days=project_config["backtest"]["min_train_days"],
-            step_days=project_config["backtest"]["step_days"],
-            horizon_days=horizon, seed=int(config.get("seed", project_config["project"]["random_seed"])),
-        )
+        try:
+            result = walk_forward_autogluon_evaluate(
+                entity_frame, feature_columns, config, out, str(entity_id),
+                min_train_days=project_config["backtest"]["min_train_days"],
+                step_days=project_config["backtest"]["step_days"],
+                horizon_days=horizon, seed=int(config.get("seed", project_config["project"]["random_seed"])),
+            )
+        except AutoGluonIntegrationError as exc:
+            manifest["warnings"].append(f"AutoGluon fold failed for {entity_id}: {exc}")
+            return finish("FAILED", f"autogluon_training_failed:{entity_id}")
         if not result["predictions"].empty:
             all_predictions.append(result["predictions"])
             manifest["metrics"][str(entity_id)] = result["metrics"]
