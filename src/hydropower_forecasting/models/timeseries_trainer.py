@@ -787,6 +787,16 @@ def run_experiment(
     gates = config.get("scientific_gates", {})
     failed_gates = [name for name in REQUIRED_GATES if gates.get(name) is not True]
     project_root = config_path.parent.parent
+    training_table = config.get("data", {}).get("training_table")
+    if not training_table and failed_gates:
+        return {
+            "status": "HOLD",
+            "reason": "scientific_authorization_unresolved",
+            "unmet_gates": failed_gates,
+            "target": config.get("target", {}).get("variable"),
+            "quality_control": {"status": "NOT_RUN_NO_TRAINING_TABLE"},
+            "metrics": None,
+        }
     target_config = config["target"]
     target = str(target_config["variable"])
     unit = str(target_config["unit"])
