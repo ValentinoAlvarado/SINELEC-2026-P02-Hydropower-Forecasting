@@ -433,6 +433,7 @@ def walk_forward_autogluon_evaluate(
             "origin_index": origin_index,
             "seed": int(seed + origin_index),
             "model": "autogluon_tabular_quantile",
+            "cuda_audit_json": json.dumps(predictor._p02_cuda_audit, sort_keys=True),
         }
         for column in quantile_frame:
             row[column] = float(quantile_frame.iloc[0][column])
@@ -927,6 +928,11 @@ def run_autogluon_experiment(
             "time_limit_seconds_per_fold": config["time_limit"],
         }
     ]
+    manifest["cuda_training_audits"] = (
+        [json.loads(value) for value in sorted(set(ag_predictions["cuda_audit_json"]))]
+        if not ag_predictions.empty
+        else []
+    )
     model_dir_name = Path(config.get("models_dir", "models")).name or "models"
     manifest["seed_application"] = "base_seed + outer_origin_index, applied to PyTorch CPU/CUDA RNG before NN_TORCH fitting"
     manifest["folds"] = [
