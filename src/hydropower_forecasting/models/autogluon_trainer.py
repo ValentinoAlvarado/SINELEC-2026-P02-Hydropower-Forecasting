@@ -483,6 +483,9 @@ def run_autogluon_experiment(config_path: str | Path) -> dict[str, Any]:
         if not file_record or file_record["sha256"] != source_manifest["sha256"]:
             return finish("BLOCKED", f"source_file_hash_mismatch:{source_manifest['source_id']}")
         manifest_source_ids.add(str(source_manifest["source_id"]))
+    manifest_filenames = {str(item["filename"]) for item in source_manifests}
+    if set(input_by_name) != manifest_filenames:
+        return finish("BLOCKED", "not_all_input_files_have_source_manifests")
     if not source_ids.issubset(manifest_source_ids):
         return finish("BLOCKED", "observation_source_ids_not_fully_provenanced")
     features_path = Path(baseline_result["output_dir"]) / "causal_features.csv"
