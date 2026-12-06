@@ -125,3 +125,24 @@ def test_autogluon_cli_runner_returns_blocked_manifest_without_optional_dependen
     manifest = yaml.safe_load(Path(result["manifest_path"]).read_text(encoding="utf-8"))
     assert manifest["status"] == "BLOCKED"
     assert manifest["metrics"] == {}
+
+def test_real_autogluon_quantile_fit_predict_and_reload(tmp_path):
+    pytest.importorskip("autogluon.tabular")
+    cfg = config()
+    cfg["time_limit"] = 15
+    cfg["hyperparameters"] = {
+        "RF": {"n_estimators": 10, "ag_args": {"name_suffix": "Test"}},
+        "XT": {"n_estimators": 10, "ag_args": {"name_suffix": "Test"}},
+    }
+    frame = make_frame(80)
+    predictor_path = tmp_path / "real-autogluon"
+    predictor = ag.train_quantile_predictor(
+        frame, ["lag_1", "day_of_week"], predictor_path, cfg, seed=19
+    )
+    result = ag._extract_quantile_predictions(
+        predictor, frame[["lag_1", "day_of_week"]].tail(2), cfg["quantile_levels"]
+    )
+    assert result.shape == (2, 3)
+    assert predictor.is_fit
+    assert predictor_path.is_dir()
+    assert list(predictor.quantile_levels) == cfg["quantile_levels"]
