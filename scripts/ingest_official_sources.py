@@ -183,12 +183,12 @@ class _AnchorParser(html.parser.HTMLParser):
 
 def _resource_format(url: str, label: str = "") -> str | None:
     path = urllib.parse.urlparse(url).path.lower()
-    match = re.search(r"\\.(csv|xlsx|xls)(?:$|/)", path)
+    match = re.search(r"\.(csv|xlsx|xls)(?:$|/)", path)
     if match:
         return match.group(1)
     text = f"{url} {label}".lower()
     for extension in ("xlsx", "csv", "xls"):
-        if re.search(rf"\\.{extension}(?:\\b|$)", text):
+        if re.search(rf"\.{extension}(?:\b|$)", text):
             return extension
     return None
 
@@ -302,3 +302,70 @@ def ingest_minem(raw_dir: Path, manifest_dir: Path) -> list[dict[str, Any]]:
             ))
     return records
 
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entry point; records PASS/HOLD for every requested source."""
+    parser = argparse.ArgumentParser(
+        description="Acquire official contextual datasets for SINELEC P02."
+    )
+    parser.add_argument(
+        "--source",
+        choices=("all", "osinergmin", "minem"),
+        default="all",
+        help="Official source group to acquire (default: all).",
+    )
+    args = parser.parse_args(argv)
+
+    raw_dir = ROOT / "data" / "raw" / "external"
+    manifest_dir = ROOT / "data" / "manifests" / "external"
+    summary_path = manifest_dir / "multisource_ingestion_summary.json"
+
+    jobs = {
+        "osinergmin": lambda: [ingest_osinergmin(raw_dir, manifest_dir)],
+        "minem": lambda: ingest_minem(raw_dir, manifest_dir),
+    }
+    selected = list(jobs) if args.source == "all" else [args.source]
+    results: list[dict[str, Any]] = []
+
+    for source_id in selected:
+        try:
+            records = jobs[source_id]()
+            results.append({
+                "source": source_id,
+                "status": "PASS",
+                "record_count": len(records),
+                "records": records,
+            })
+            print(f"PASS {source_id}: {len(records)} resource(s) acquired.")
+        except Exception as exc:
+            results.append({
+                "source": source_id,
+                "status": "HOLD",
+                "record_count": 0,
+                "error": f"{type(exc).__name__}: {exc}",
+            })
+            print(f"HOLD {source_id}: {type(exc).__name__}: {exc}")
+
+    summary = {
+        "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "requested_source": args.source,
+        "training_authorized": False,
+        "forecasting_authorized": False,
+        "results": results,
+        "overall_status": (
+            "PASS" if all(item["status"] == "PASS" for item in results) else "HOLD"
+        ),
+    }
+    manifest_dir.mkdir(parents=True, exist_ok=True)
+    summary_path.write_text(
+        json.dumps(summary, ensure_ascii=False, indent=2) + "\\n",
+        encoding="utf-8",
+    )
+    print(f"SUMMARY: {summary_path}")
+    print(f"OVERALL: {summary['overall_status']}")
+    return 0 if summary["overall_status"] == "PASS" else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
