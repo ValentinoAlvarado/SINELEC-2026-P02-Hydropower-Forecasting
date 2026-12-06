@@ -27,7 +27,7 @@ def load_rows(path: Path) -> list[dict]:
     if isinstance(value, dict):
         value = value.get("data", value.get("Data", []))
     if not isinstance(value, list):
-        raise ValueError(f"{path}: expected a JSON array")
+        raise TypeError(f"{path}: expected a JSON array")
     return [row for row in value if isinstance(row, dict) and "$ref" not in row]
 
 
