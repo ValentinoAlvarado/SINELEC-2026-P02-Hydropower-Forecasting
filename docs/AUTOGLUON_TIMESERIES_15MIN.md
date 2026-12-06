@@ -8,6 +8,10 @@ La tabla CSV debe contener entity_id, interval_end, active_power_mw_15min y al m
 ## Bloqueos científicos
 Deben estar explícitamente aprobadas las cuatro puertas: target_unit_confirmed, point_crosswalk_approved, source_availability_audited y training_authorized. Permanecen false en la configuración versionada mientras COES no valide unidad, fecha efectiva, punto y disponibilidad. El runner se bloquea de forma intencional.
 
+## Instalación opcional
+
+En el entorno CUDA del proyecto, instala AutoGluon-TimeSeries 1.6.3 con pip. Verifica PyTorch, CUDA y la GPU antes de entrenar. Esta dependencia se mantiene fuera del lockfile de la ruta Tabular existente hasta regenerar y validar uv.lock.
+
 ## Ejecución
 PowerShell:
 python scripts/train_autogluon_timeseries.py --config configs/experiment_15min_multisource.yaml
