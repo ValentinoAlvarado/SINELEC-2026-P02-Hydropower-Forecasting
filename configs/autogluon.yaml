@@ -40,3 +40,16 @@ forbidden_columns:
   - fold_id
   - split
   - partition
+  - station_id
+  - station_code
+  - plant_name
+  - plant_code
+  - asset_id
+  - tenant_id
+  - site_id
+  - measurement_point_id
+  - source_manifest_id
+  - source_version
+  - license
+  - actual
+  - target
