@@ -204,3 +204,33 @@ def test_quantile_numpy_matrix_is_mapped_to_configured_levels():
     assert result.to_dict(orient="list") == {
         "q0.1": [1.0, 4.0], "q0.5": [2.0, 5.0], "q0.9": [3.0, 6.0]
     }
+
+def test_config_requires_median_and_interval_quantiles():
+    cfg = config()
+    cfg["quantile_levels"] = [0.1, 0.9]
+    with pytest.raises(ag.AutoGluonIntegrationError, match="q0.5"):
+        ag.load_autogluon_config_from_mapping(cfg)
+
+
+def test_predictor_features_must_be_numeric_and_finite():
+    frame = make_frame()
+    frame.loc[5, "lag_1"] = np.inf
+    with pytest.raises(ag.AutoGluonIntegrationError, match="numeric and finite"):
+        ag.validate_training_frame(frame, ag.TARGET, ["lag_1"])
+    frame = make_frame()
+    frame["lag_1"] = frame["lag_1"].astype(object)
+    frame.loc[5, "lag_1"] = "identifier-like"
+    with pytest.raises(ag.AutoGluonIntegrationError, match="numeric and finite"):
+        ag.validate_training_frame(frame, ag.TARGET, ["lag_1"])
+
+
+def test_non_finite_quantile_matrix_is_rejected():
+    class InvalidMatrixPredictor:
+        problem_type = "quantile"
+        quantile_levels = [0.1, 0.5, 0.9]
+        def predict(self, frame, as_pandas=False):
+            return np.array([[1.0, np.nan, 3.0]])
+    with pytest.raises(ag.AutoGluonIntegrationError, match="non-finite"):
+        ag._extract_quantile_predictions(
+            InvalidMatrixPredictor(), pd.DataFrame({"x": [1]}), [0.1, 0.5, 0.9]
+        )
