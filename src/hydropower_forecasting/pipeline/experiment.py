@@ -117,12 +117,19 @@ def run_experiment(config_path: str | Path = "configs/experiment.yaml",
         frames.append(frame)
     observations = pd.concat(frames, ignore_index=True)
     observations["value"] = pd.to_numeric(observations["value"], errors="raise")
-    approved = {str(item["entity_id"]): item for item in registry.get("plants", [])
-                if item.get("evidence_status") == "PASS" and item.get("entity_id")}
-    if not approved:
-        return finish("HOLD", "no_evidence_approved_plants")
     project = config["project"]
     target, target_unit = project["target_variable"], project.get("target_unit")
+    approved = {}
+    for item in registry.get("plants", []):
+        required_fields = ("entity_id", "plant_name", "primary_source", "target_unit", "source_refs")
+        complete = all(item.get(field) for field in required_fields)
+        if item.get("evidence_status") == "PASS" and complete and item["target_unit"] == target_unit:
+            approved[str(item["entity_id"])] = item
+        elif item.get("evidence_status") == "PASS":
+            manifest["warnings"].append(
+                f"Plant registry entry is incomplete or unit-incompatible: {item.get('entity_id')}")
+    if not approved:
+        return finish("HOLD", "no_complete_evidence_approved_plants")
     target_long = observations.loc[
         (observations["variable"] == target)
         & observations["entity_id"].astype(str).isin(approved)
