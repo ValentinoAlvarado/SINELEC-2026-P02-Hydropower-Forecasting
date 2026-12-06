@@ -24,5 +24,5 @@
 ## Estado de verificación
 
 PASS (inspección de repositorio): cambios publicados en rama y diff comparado contra main.
-HOLD: instalación local en Python 3.13.2, ejecución real de pytest, CLI y notebook; no se ha obtenido un resultado de GitHub Actions.
+HOLD: instalación local en Python 3.13.2, ejecución real de pytest, CLI y notebook. Una ejecución de GitHub Actions falló; los logs y artefactos no estuvieron disponibles para diagnosticar el paso. El workflow se amplió con diagnósticos y reporte JUnit, pero todavía no hay una nueva ejecución visible.
 HOLD: adquisición de datos reales y validación científica de cohortes, asociaciones estación-central y régimen de regulación.
