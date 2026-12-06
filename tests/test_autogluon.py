@@ -38,8 +38,31 @@ def mock_cuda(monkeypatch):
         def manual_seed_all(seed):
             return None
 
+        @staticmethod
+        def synchronize():
+            return None
+
+        @staticmethod
+        def memory_allocated():
+            return 0
+
+        @staticmethod
+        def reset_peak_memory_stats():
+            return None
+
+        @staticmethod
+        def max_memory_allocated():
+            return 1024
+
+        @staticmethod
+        def get_device_name(index):
+            return "Test CUDA GPU"
+
     class Torch:
         cuda = Cuda()
+        __version__ = "test"
+        class version:
+            cuda = "12.8"
 
         @staticmethod
         def manual_seed(seed):
@@ -53,7 +76,7 @@ def make_frame(n=30):
     return pd.DataFrame(
         {
             "observed_at": dates,
-            "available_at": dates + pd.Timedelta(hours=1),
+            "available_at": dates + pd.Timedelta(1, unit="h"),
             ag.TARGET: np.arange(n, dtype=float) + 5,
             "lag_1": np.arange(n, dtype=float) + 4,
             "day_of_week": dates.dayofweek,
@@ -106,7 +129,10 @@ class FakePredictor:
         return pd.DataFrame({"0.1": [1.0], "0.5": [2.0], "0.9": [3.0]})
 
     def leaderboard(self, silent=True):
-        return pd.DataFrame({"model": ["FakeQuantile"], "score_val": [-0.1]})
+        return pd.DataFrame({"model": ["NeuralNetTorch"], "score_val": [-0.1]})
+
+    def model_names(self):
+        return ["NeuralNetTorch"]
 
 
 def test_quantile_training_uses_chronological_inner_validation(monkeypatch, tmp_path):
@@ -127,6 +153,9 @@ def test_quantile_training_uses_chronological_inner_validation(monkeypatch, tmp_
     assert predictor.fit_args["num_gpus"] == 1
     assert "NN_TORCH" in predictor.fit_args["hyperparameters"]
     assert "random_seed" not in predictor.fit_args
+    assert predictor._p02_cuda_audit["verified"] is True
+    assert predictor._p02_cuda_audit["peak_allocated_bytes"] > 0
+    assert predictor._p02_cuda_audit["fitted_models"] == ["NeuralNetTorch"]
 
 
 def test_walk_forward_autogluon_preserves_outer_origins_and_quantiles(monkeypatch, tmp_path):
@@ -212,6 +241,10 @@ def test_real_autogluon_quantile_fit_predict_and_reload(tmp_path):
     )
     assert result.shape == (2, 3)
     assert predictor.is_fit
+    assert predictor._p02_cuda_audit["verified"] is True
+    assert predictor._p02_cuda_audit["device"] == "cuda:0"
+    assert predictor._p02_cuda_audit["peak_allocated_bytes"] > predictor._p02_cuda_audit["allocated_before_bytes"]
+    assert any("NeuralNetTorch" in name for name in predictor._p02_cuda_audit["fitted_models"])
     assert predictor_path.is_dir()
     assert list(predictor.quantile_levels) == cfg["quantile_levels"]
     from autogluon.tabular import TabularPredictor
@@ -238,7 +271,7 @@ def test_walk_forward_excludes_labels_not_available_at_origin(monkeypatch, tmp_p
     FakePredictor.instances.clear()
     monkeypatch.setattr(ag, "_predictor_class", lambda: FakePredictor)
     frame = make_frame(30)
-    frame.loc[24, "available_at"] = frame.loc[28, "observed_at"] + pd.Timedelta(hours=1)
+    frame.loc[24, "available_at"] = frame.loc[28, "observed_at"] + pd.Timedelta(1, unit="h")
     result = ag.walk_forward_autogluon_evaluate(
         frame,
         ["lag_1", "day_of_week"],
