@@ -24,14 +24,29 @@ No instalar torchvision sin dependencia concreta. La inferencia CPU debe seguir 
 ## Ejecución
 ```bash
 python scripts/run_pipeline.py --config configs/experiment.yaml
+python scripts/run_experiment.py --config configs/experiment.yaml --plants configs/plants.yaml
 ```
-El pipeline actual audita datos y genera manifiesto de ejecución. Si faltan datos o la etapa experimental no está habilitada, devuelve HOLD/FAIL y no entrena modelos.
+El runner audita datos y genera manifiestos. Los módulos científicos incluyen adquisición segura, transformación causal, baselines, regresión y evaluación walk-forward; el entrenamiento integrado permanece bloqueado hasta verificar la cohorte, target, disponibilidad temporal y datos reales.
+
+## Adquisición
+
+El descargador solo procesa entradas en `download_sources` de `configs/data.yaml` con URL HTTPS explícita, host aprobado, licencia, unidades y metadatos. No infiere endpoints. En el estado actual no hay definiciones directas verificadas, por lo que el comando debe devolver HOLD:
+
+```bash
+python scripts/download_data.py --config configs/data.yaml
+```
+
+Para fuentes autenticadas, define la variable de entorno indicada por `auth_env`; nunca incluyas tokens en YAML ni en Git.
+
+## Procesamiento y evaluación
+
+Los módulos `data.processing`, `models.forecast`, `metrics` y `evaluation.walk_forward` son importables desde el paquete. La evaluación walk-forward disponible es de un paso y una entidad por llamada; no sustituye todavía un protocolo multi-central con features hidrológicas causalmente alineadas. Las métricas normalizadas quedan nulas si no se proporciona un denominador verificado y compatible con la unidad del target.
 
 ## Arquitectura
 - `src/`: lógica reusable.
 - `scripts/`: puntos de entrada.
 - `configs/`: configuración YAML.
-- `notebooks/01_experiment.ipynb`: único notebook, solo orquestación.
+- `notebooks/01_experimentation.ipynb`: único notebook, solo orquestación.
 - `tests/`: pruebas.
 - `data/raw/`: fuentes originales inmutables y excluidas de Git.
 - `data/manifests/`: trazabilidad.

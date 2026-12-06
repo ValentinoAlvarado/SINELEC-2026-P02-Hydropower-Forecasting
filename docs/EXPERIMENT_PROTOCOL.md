@@ -28,3 +28,9 @@ Central, estación/temporada y régimen solo si la muestra por grupo permite est
 
 ## Inferencia
 La mejora de B sobre A se interpreta como asociación predictiva incremental bajo el protocolo, no causalidad física. Reportar intervalos de incertidumbre de las diferencias cuando sea viable.
+
+## WQL implementado
+
+Para el conjunto de cuantiles configurado, se reporta:
+`WQL = 2 × Σ_q Σ_i ρ_q(y_i − qhat_{i,q}) / Σ_i |y_i|`,
+donde `ρ_q` es la pérdida pinball. Como la función implementada devuelve la media por timestamp, la forma computacional equivalente es `WQL = 2 × Σ_q mean_i[ρ_q(y_i − qhat_{i,q})] / mean_i(|y_i|)`. El denominador se calcula sobre los mismos timestamps de test y se mantiene idéntico entre modelos comparados. Si `Σ_i |y_i| = 0`, WQL queda indefinido (NaN) y debe reportarse como tal.
