@@ -32,6 +32,22 @@ def config():
     }
 
 
+def mock_cuda(monkeypatch):
+    class Cuda:
+        @staticmethod
+        def manual_seed_all(seed):
+            return None
+
+    class Torch:
+        cuda = Cuda()
+
+        @staticmethod
+        def manual_seed(seed):
+            return None
+
+    monkeypatch.setattr(ag, "_require_cuda", lambda: Torch())
+
+
 def make_frame(n=30):
     dates = pd.date_range("2025-01-01", periods=n, freq="D", tz="UTC")
     return pd.DataFrame(
@@ -94,6 +110,7 @@ class FakePredictor:
 
 
 def test_quantile_training_uses_chronological_inner_validation(monkeypatch, tmp_path):
+    mock_cuda(monkeypatch)
     FakePredictor.instances.clear()
     monkeypatch.setattr(ag, "_predictor_class", lambda: FakePredictor)
     frame = make_frame(25)
@@ -113,6 +130,7 @@ def test_quantile_training_uses_chronological_inner_validation(monkeypatch, tmp_
 
 
 def test_walk_forward_autogluon_preserves_outer_origins_and_quantiles(monkeypatch, tmp_path):
+    mock_cuda(monkeypatch)
     FakePredictor.instances.clear()
     monkeypatch.setattr(ag, "_predictor_class", lambda: FakePredictor)
     result = ag.walk_forward_autogluon_evaluate(
@@ -218,6 +236,7 @@ def test_repository_autogluon_yaml_is_valid():
 
 
 def test_walk_forward_excludes_labels_not_available_at_origin(monkeypatch, tmp_path):
+    mock_cuda(monkeypatch)
     FakePredictor.instances.clear()
     monkeypatch.setattr(ag, "_predictor_class", lambda: FakePredictor)
     frame = make_frame(30)
@@ -290,6 +309,7 @@ def test_non_finite_quantile_matrix_is_rejected():
 
 
 def test_autogluon_walk_forward_stops_before_starting_fold_after_deadline(monkeypatch, tmp_path):
+    mock_cuda(monkeypatch)
     FakePredictor.instances.clear()
     monkeypatch.setattr(ag, "_predictor_class", lambda: FakePredictor)
     result = ag.walk_forward_autogluon_evaluate(
