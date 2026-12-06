@@ -10,6 +10,7 @@ import hashlib
 import json
 from collections import Counter
 from datetime import UTC, datetime
+from itertools import pairwise
 from pathlib import Path
 
 IDENTITY_FIELDS = (
@@ -71,7 +72,7 @@ def compare_snapshots(snapshots: list[dict]) -> dict:
     if len(snapshots) < 2:
         raise ValueError("At least two snapshots are required")
     comparisons = []
-    for previous, current in zip(snapshots, snapshots[1:]):
+    for previous, current in pairwise(snapshots):
         old = previous["rows_by_identity"]
         new = current["rows_by_identity"]
         old_keys, new_keys = set(old), set(new)
