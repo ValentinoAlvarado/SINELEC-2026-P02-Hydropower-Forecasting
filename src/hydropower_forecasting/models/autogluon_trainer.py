@@ -257,7 +257,8 @@ def walk_forward_autogluon_evaluate(
         if (train["available_at"] > origin_time).any():
             raise AutoGluonIntegrationError("Training labels/features violate available_at gate.")
         fold_id = f"{entity_id}_{test.iloc[0]['observed_at'].strftime('%Y%m%d')}"
-        fold_path = base / "models" / str(entity_id) / fold_id
+        model_dir_name = Path(config.get("models_dir", "models")).name or "models"
+        fold_path = base / model_dir_name / str(entity_id) / fold_id
         predictor = train_quantile_predictor(
             train, feature_columns, fold_path, config, seed + origin_index
         )
@@ -495,8 +496,11 @@ def run_autogluon_experiment(config_path: str | Path) -> dict[str, Any]:
                 step_days=project_config["backtest"]["step_days"],
                 horizon_days=horizon, seed=int(config.get("seed", project_config["project"]["random_seed"])),
             )
-        except AutoGluonIntegrationError as exc:
-            manifest["warnings"].append(f"AutoGluon fold failed for {entity_id}: {exc}")
+        except Exception as exc:
+            LOGGER.exception("AutoGluon fold failed for entity %s", entity_id)
+            manifest["warnings"].append(
+                f"AutoGluon fold failed for {entity_id}: {type(exc).__name__}: {exc}"
+            )
             return finish("FAILED", f"autogluon_training_failed:{entity_id}")
         if not result["predictions"].empty:
             all_predictions.append(result["predictions"])
