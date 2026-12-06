@@ -45,6 +45,7 @@ def build_dataset(raw_dir: Path = RAW_DIR) -> tuple[pd.DataFrame, dict[str, Any]
     if audit.get("lectcodi") != 6:
         raise ValueError("Only COES executed dispatch (lectcodi=6) is admitted.")
     grouped: dict[tuple[str, str], list[float]] = defaultdict(list)
+    record_counts: dict[tuple[str, str], int] = defaultdict(int)
     source_hashes = []
     raw_record_count = 0
     for chunk in audit.get("chunks", []):
@@ -82,6 +83,11 @@ def build_dataset(raw_dir: Path = RAW_DIR) -> tuple[pd.DataFrame, dict[str, Any]
             if len(values) < 39:
                 continue
             grouped[(point, day)].extend(values)
+            record_counts[(point, day)] += 1
+    duplicate_daily_records = {key: count for key, count in record_counts.items() if count != 1}
+    if duplicate_daily_records:
+        preview = list(duplicate_daily_records.items())[:10]
+        raise ValueError(f"Multiple MW records for the same point/day; refusing implicit aggregation: {preview}")
     records = []
     for (point, day), values in sorted(grouped.items(), key=lambda x: (x[0][0], x[0][1])):
         records.append({
