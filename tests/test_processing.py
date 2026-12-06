@@ -11,5 +11,5 @@ def test_generation_lags_are_strictly_historical():
     assert out.loc[2,"generation_rolling_mean_2"] == 1.5
 
 def test_wide_conversion_rejects_duplicate_cells():
-    frame = pd.DataFrame([{"entity_id":"A","variable":"flow","value":1,"unit":"m3/s","observed_at":"2026-01-01Z","available_at":"2026-01-01Z","source_id":"S1"},{"entity_id":"A","variable":"flow","value":2,"unit":"m3/s","observed_at":"2026-01-01Z","available_at":"2026-01-01Z","source_id":"S2"}])
+    frame = pd.DataFrame([{"entity_id":"A","variable":"flow","value":1,"unit":"m3/s","observed_at":"2026-01-01T00:00:00Z","available_at":"2026-01-01T00:00:00Z","source_id":"S1"},{"entity_id":"A","variable":"flow","value":2,"unit":"m3/s","observed_at":"2026-01-01T00:00:00Z","available_at":"2026-01-01T00:00:00Z","source_id":"S2"}])
     with pytest.raises(ProcessingError): observations_to_wide(frame)
