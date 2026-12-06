@@ -66,7 +66,7 @@ def test_csv_ragged_rows_are_preserved_and_reported(tmp_path):
 
     path = tmp_path / "ragged.csv"
     path.write_text(
-        "A;B;C\\n1;2;3\\n4;5;6;EXTRA\\n7;8\\n",
+        "A;B;C\n1;2;3\n4;5;6;EXTRA\n7;8\n",
         encoding="utf-8",
     )
     frame, parser = read_csv(path)
