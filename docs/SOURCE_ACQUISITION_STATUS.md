@@ -1,6 +1,6 @@
 # Estado de adquisición de fuentes — P02
 
-Fecha de revisión: 2026-12-05. Este registro separa una interfaz pública visible de un endpoint de descarga automatizable.
+Fecha de revisión: 2026-12-06. Este registro separa una interfaz pública visible de un endpoint de descarga automatizable.
 
 ## COES — generación
 
@@ -32,3 +32,24 @@ Fecha de revisión: 2026-12-05. Este registro separa una interfaz pública visib
 4. No inferir unidades a partir del nombre de una variable o del formato numérico.
 5. Preservar el archivo original y registrar URL, instante de recuperación, versión, licencia, unidades, tamaño y SHA-256.
 6. Para datos manualmente exportados, registrar usuario/fecha de extracción, filtros usados y archivo original sin modificar.
+
+
+## Ejecución local multisource — 2026-12-06
+
+La ejecución local de `scripts/ingest_official_sources.py --source all` quedó registrada por el usuario con resultado `OVERALL: PASS` y código de salida 0. Se generaron cinco archivos raw, cinco manifiestos individuales y un resumen global:
+
+| Institución/dataset | Recursos descargados | Resultado |
+|---|---:|---|
+| OSINERGMIN GIS, inventario hidroeléctrico | 1 GeoJSON | 125 features; 112 con `TIPO_SISTEMA=I` |
+| MINEM, capacidad instalada | 2 (CSV/XLSX) | Descarga HTTP 200 |
+| MINEM, directorio de empresas | 2 (CSV/XLSX) | Descarga HTTP 200 |
+
+Los cinco manifiestos individuales registran URL, fecha UTC, tamaño y SHA-256. El resumen registra `training_authorized=false` y `forecasting_authorized=false`.
+
+### Interpretación
+
+- Los dos pares MINEM CSV/XLSX son representaciones alternativas de dos datasets, no cuatro fuentes independientes.
+- El GIS OSINERGMIN tiene cosecha declarada 2014; los 112 registros clasificados como interconectados no se consideran un inventario operativo vigente.
+- La descarga exitosa no resuelve unidades, semántica temporal, licencia GIS ni crosswalk COES.
+- La auditoría estructural local está implementada en `scripts/audit_multisource_inventory.py`; su informe de contenido debe revisarse antes de promover cualquier registro.
+- SENAMHI y ANA continúan en HOLD hasta disponer de exportaciones oficiales por estación/variable con metadatos y condiciones de uso.
