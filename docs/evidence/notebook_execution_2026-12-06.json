@@ -1,0 +1,82 @@
+{
+  "record_type": "local_notebook_execution_summary",
+  "recorded_on": "2026-12-06",
+  "provenance": {
+    "source": "User-uploaded executed notebooks/01_experimentation.ipynb",
+    "verification": "The uploaded notebook was parsed and all seven code-cell execution records and outputs were inspected.",
+    "raw_notebook_committed": false,
+    "note": "This JSON is a structured summary of the uploaded notebook outputs, not a byte-for-byte copy of the notebook or generated run manifests."
+  },
+  "execution": {
+    "notebook": "notebooks/01_experimentation.ipynb",
+    "nbformat": "4.5",
+    "total_cells": 17,
+    "code_cells": 7,
+    "executed_code_cells": 7,
+    "execution_counts": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "completed_without_cell_errors": true,
+    "repository_root_reported": "C:\\Users\\plieg\\PycharmProjects\\SINELEC-2026-P02-Hydropower-Forecasting",
+    "git_commit": "a425a4e66b19baf40af2136c4894368050680654",
+    "python": "3.13.2",
+    "platform": "Windows-11-10.0.26300-SP0"
+  },
+  "environment": {
+    "torch": "2.9.0+cu128",
+    "cuda_build": "12.8",
+    "cuda_available": true,
+    "device_count": 1,
+    "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU"
+  },
+  "data_inventory": {
+    "csv_files": 0,
+    "manifest_files": 0,
+    "validated_dataframe_rows": 0,
+    "validated_dataframe_columns": [],
+    "outcome": "HOLD",
+    "reason": "no_real_data_files"
+  },
+  "pipeline": {
+    "audit": {
+      "status": "HOLD",
+      "reason": "no_real_data_files",
+      "run_id": "20261206T092822765470Z_19ea75c8",
+      "created_at_utc": "2026-12-06T09:28:22.765470+00:00",
+      "metrics": null
+    },
+    "baseline_experiment": {
+      "status": "HOLD",
+      "reason": "no_real_data_files",
+      "run_id": "20261206T092822875615Z_3ccc9810",
+      "metrics": {}
+    },
+    "autogluon": {
+      "status": "BLOCKED",
+      "reason": "baseline_pipeline_not_ready:no_real_data_files",
+      "run_id": "20261206T092822974632Z_3168d097",
+      "metrics": {}
+    }
+  },
+  "interpretation": {
+    "confirmed": [
+      "The notebook executed all seven code cells without a cell error.",
+      "The local environment detected the NVIDIA RTX 4060 Laptop GPU and CUDA 12.8.",
+      "The data inventory contained no CSV observations and no data manifests.",
+      "The audit and baseline experiment correctly remained on HOLD.",
+      "AutoGluon correctly remained BLOCKED because the baseline pipeline was not ready.",
+      "No empirical SEIN metrics were generated or reported."
+    ],
+    "not_established": [
+      "Hydropower forecasting performance on SEIN observations.",
+      "Scientific approval of any plant cohort, source mapping, target, or hydrological covariates.",
+      "GitHub Actions CI status or remote workflow success."
+    ]
+  }
+}
