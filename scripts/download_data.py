@@ -1,12 +1,17 @@
 """Acquire only sources with complete, explicitly verified download metadata."""
+
 from __future__ import annotations
+
 import argparse
-from pathlib import Path
 import sys
+from pathlib import Path
+
 import yaml
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from hydropower_forecasting.data import AcquisitionError, acquire_source  # noqa: E402
+from hydropower_forecasting.data import AcquisitionError, acquire_source
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -27,6 +32,7 @@ def main() -> int:
             failed = True
             print(f"HOLD/FAIL {source.get('source_id', '<unknown>')}: {exc}")
     return 1 if failed else 0
+
 
 if __name__ == "__main__":
     raise SystemExit(main())

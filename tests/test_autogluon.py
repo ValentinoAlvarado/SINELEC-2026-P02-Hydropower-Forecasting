@@ -1,6 +1,7 @@
 """Tests for optional AutoGluon integration; no empirical data are used."""
-from pathlib import Path
+
 import time
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -12,25 +13,34 @@ from hydropower_forecasting.models import autogluon_trainer as ag
 
 def config():
     return {
-        "enabled": True, "target": "generation_energy_mwh",
-        "problem_type": "quantile", "eval_metric": "pinball_loss",
-        "presets": "medium_quality", "time_limit": 1, "num_bag_folds": 0,
-        "num_stack_levels": 0, "quantile_levels": [0.1, 0.5, 0.9],
-        "inner_validation_fraction": 0.15, "models_dir": "outputs/autogluon/models",
-        "feature_columns": "from_project", "forbidden_columns": [],
+        "enabled": True,
+        "target": "generation_energy_mwh",
+        "problem_type": "quantile",
+        "eval_metric": "pinball_loss",
+        "presets": "medium_quality",
+        "time_limit": 1,
+        "num_bag_folds": 0,
+        "num_stack_levels": 0,
+        "quantile_levels": [0.1, 0.5, 0.9],
+        "inner_validation_fraction": 0.15,
+        "models_dir": "outputs/autogluon/models",
+        "feature_columns": "from_project",
+        "forbidden_columns": [],
         "hyperparameters": {"GBM": {}},
     }
 
 
 def make_frame(n=30):
     dates = pd.date_range("2025-01-01", periods=n, freq="D", tz="UTC")
-    return pd.DataFrame({
-        "observed_at": dates,
-        "available_at": dates + pd.Timedelta(hours=1),
-        ag.TARGET: np.arange(n, dtype=float) + 5,
-        "lag_1": np.arange(n, dtype=float) + 4,
-        "day_of_week": dates.dayofweek,
-    })
+    return pd.DataFrame(
+        {
+            "observed_at": dates,
+            "available_at": dates + pd.Timedelta(hours=1),
+            ag.TARGET: np.arange(n, dtype=float) + 5,
+            "lag_1": np.arange(n, dtype=float) + 4,
+            "day_of_week": dates.dayofweek,
+        }
+    )
 
 
 def test_config_validation_rejects_random_bagging():
@@ -105,8 +115,15 @@ def test_walk_forward_autogluon_preserves_outer_origins_and_quantiles(monkeypatc
     FakePredictor.instances.clear()
     monkeypatch.setattr(ag, "_predictor_class", lambda: FakePredictor)
     result = ag.walk_forward_autogluon_evaluate(
-        make_frame(30), ["lag_1", "day_of_week"], config(), tmp_path,
-        entity_id="PLANT-A", min_train_days=25, step_days=1, horizon_days=1, seed=12,
+        make_frame(30),
+        ["lag_1", "day_of_week"],
+        config(),
+        tmp_path,
+        entity_id="PLANT-A",
+        min_train_days=25,
+        step_days=1,
+        horizon_days=1,
+        seed=12,
     )
     predictions = result["predictions"]
     assert len(predictions) == 5
@@ -114,14 +131,15 @@ def test_walk_forward_autogluon_preserves_outer_origins_and_quantiles(monkeypatc
     assert {"q0.1", "q0.5", "q0.9"}.issubset(predictions.columns)
     assert result["metrics"]["pinball_q0.5"] >= 0
     expected_pinballs = [
-        ag.pinball_loss(predictions["actual"].to_numpy(),
-                        predictions[f"q{q:g}"].to_numpy(), q)
+        ag.pinball_loss(predictions["actual"].to_numpy(), predictions[f"q{q:g}"].to_numpy(), q)
         for q in config()["quantile_levels"]
     ]
     expected_wql = 2 * sum(expected_pinballs) / np.mean(np.abs(predictions["actual"]))
     assert np.isclose(result["metrics"]["wql"], expected_wql)
     assert (predictions["origin_time"] < predictions["timestamp"]).all()
-    assert all(instance.kwargs["problem_type"] == "quantile" for instance in FakePredictor.instances)
+    assert all(
+        instance.kwargs["problem_type"] == "quantile" for instance in FakePredictor.instances
+    )
     assert (tmp_path / "predictions_PLANT-A.csv").is_file()
     assert (tmp_path / "leaderboard_PLANT-A.csv").is_file()
     assert (tmp_path / "error_analysis_PLANT-A.csv").is_file()
@@ -131,23 +149,31 @@ def test_point_prediction_is_not_accepted_as_quantile_output():
     class PointOnly:
         problem_type = "quantile"
         quantile_levels = [0.1, 0.5, 0.9]
+
         def predict(self, frame, as_pandas=True):
             return pd.Series([2.0])
+
     with pytest.raises(ag.AutoGluonIntegrationError, match="point Series"):
         ag._extract_quantile_predictions(PointOnly(), pd.DataFrame({"x": [1]}), [0.1, 0.5, 0.9])
 
 
-def test_autogluon_cli_runner_returns_blocked_manifest_without_optional_dependency(tmp_path, monkeypatch):
+def test_autogluon_cli_runner_returns_blocked_manifest_without_optional_dependency(
+    tmp_path, monkeypatch
+):
     cfg_path = tmp_path / "configs" / "autogluon.yaml"
     cfg_path.parent.mkdir()
     cfg_path.write_text(yaml.safe_dump(config()), encoding="utf-8")
-    monkeypatch.setattr(ag.importlib.metadata, "version",
-                        lambda name: (_ for _ in ()).throw(ag.importlib.metadata.PackageNotFoundError(name)))
+    monkeypatch.setattr(
+        ag.importlib.metadata,
+        "version",
+        lambda name: (_ for _ in ()).throw(ag.importlib.metadata.PackageNotFoundError(name)),
+    )
     result = ag.run_autogluon_experiment(cfg_path)
     assert result["status"] == "BLOCKED"
     manifest = yaml.safe_load(Path(result["manifest_path"]).read_text(encoding="utf-8"))
     assert manifest["status"] == "BLOCKED"
     assert manifest["metrics"] == {}
+
 
 def test_real_autogluon_quantile_fit_predict_and_reload(tmp_path):
     pytest.importorskip("autogluon.tabular")
@@ -169,12 +195,14 @@ def test_real_autogluon_quantile_fit_predict_and_reload(tmp_path):
     assert predictor_path.is_dir()
     assert list(predictor.quantile_levels) == cfg["quantile_levels"]
     from autogluon.tabular import TabularPredictor
+
     restored = TabularPredictor.load(str(predictor_path))
     assert restored.is_fit
     restored_predictions = ag._extract_quantile_predictions(
         restored, frame[["lag_1", "day_of_week"]].tail(2), cfg["quantile_levels"]
     )
     assert restored_predictions.shape == (2, 3)
+
 
 def test_repository_autogluon_yaml_is_valid():
     project_root = Path(__file__).resolve().parents[1]
@@ -184,31 +212,45 @@ def test_repository_autogluon_yaml_is_valid():
     assert parsed["num_stack_levels"] == 0
     assert parsed["problem_type"] == "quantile"
 
+
 def test_walk_forward_excludes_labels_not_available_at_origin(monkeypatch, tmp_path):
     FakePredictor.instances.clear()
     monkeypatch.setattr(ag, "_predictor_class", lambda: FakePredictor)
     frame = make_frame(30)
     frame.loc[24, "available_at"] = frame.loc[28, "observed_at"] + pd.Timedelta(hours=1)
     result = ag.walk_forward_autogluon_evaluate(
-        frame, ["lag_1", "day_of_week"], config(), tmp_path,
-        entity_id="PLANT-LATE", min_train_days=25, step_days=1, horizon_days=1, seed=13,
+        frame,
+        ["lag_1", "day_of_week"],
+        config(),
+        tmp_path,
+        entity_id="PLANT-LATE",
+        min_train_days=25,
+        step_days=1,
+        horizon_days=1,
+        seed=13,
     )
     predictions = result["predictions"]
     assert predictions.iloc[0]["timestamp"] == frame.loc[26, "observed_at"]
     assert predictions.iloc[0]["train_rows"] == 25
 
+
 def test_quantile_numpy_matrix_is_mapped_to_configured_levels():
     class MatrixPredictor:
         problem_type = "quantile"
         quantile_levels = [0.1, 0.5, 0.9]
+
         def predict(self, frame, as_pandas=False):
             return np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
+
     result = ag._extract_quantile_predictions(
         MatrixPredictor(), pd.DataFrame({"x": [1, 2]}), [0.1, 0.5, 0.9]
     )
     assert result.to_dict(orient="list") == {
-        "q0.1": [1.0, 4.0], "q0.5": [2.0, 5.0], "q0.9": [3.0, 6.0]
+        "q0.1": [1.0, 4.0],
+        "q0.5": [2.0, 5.0],
+        "q0.9": [3.0, 6.0],
     }
+
 
 def test_config_requires_median_and_interval_quantiles():
     cfg = config()
@@ -233,8 +275,10 @@ def test_non_finite_quantile_matrix_is_rejected():
     class InvalidMatrixPredictor:
         problem_type = "quantile"
         quantile_levels = [0.1, 0.5, 0.9]
+
         def predict(self, frame, as_pandas=False):
             return np.array([[1.0, np.nan, 3.0]])
+
     with pytest.raises(ag.AutoGluonIntegrationError, match="non-finite"):
         ag._extract_quantile_predictions(
             InvalidMatrixPredictor(), pd.DataFrame({"x": [1]}), [0.1, 0.5, 0.9]
@@ -245,9 +289,16 @@ def test_autogluon_walk_forward_stops_before_starting_fold_after_deadline(monkey
     FakePredictor.instances.clear()
     monkeypatch.setattr(ag, "_predictor_class", lambda: FakePredictor)
     result = ag.walk_forward_autogluon_evaluate(
-        make_frame(30), ["lag_1", "day_of_week"], config(), tmp_path,
-        entity_id="PLANT-BUDGET", min_train_days=25, step_days=1,
-        horizon_days=1, seed=21, deadline_monotonic=time.monotonic() - 1,
+        make_frame(30),
+        ["lag_1", "day_of_week"],
+        config(),
+        tmp_path,
+        entity_id="PLANT-BUDGET",
+        min_train_days=25,
+        step_days=1,
+        horizon_days=1,
+        seed=21,
+        deadline_monotonic=time.monotonic() - 1,
     )
     assert result["predictions"].empty
     assert result["folds_completed"] == 0

@@ -1,6 +1,8 @@
 import numpy as np
 import pandas as pd
+
 from hydropower_forecasting.evaluation import walk_forward_evaluate
+
 
 def test_unavailable_training_label_is_excluded_until_publication():
     n = 30
@@ -8,14 +10,19 @@ def test_unavailable_training_label_is_excluded_until_publication():
     available = dates + pd.Timedelta(hours=1)
     available = available.to_series(index=range(n))
     available.iloc[19] = dates[20] + pd.Timedelta(hours=1)
-    frame = pd.DataFrame({
-        "observed_at": dates,
-        "available_at": available.to_numpy(),
-        "target": np.arange(n, dtype=float),
-        "feature": np.arange(n, dtype=float),
-    })
+    frame = pd.DataFrame(
+        {
+            "observed_at": dates,
+            "available_at": available.to_numpy(),
+            "target": np.arange(n, dtype=float),
+            "feature": np.arange(n, dtype=float),
+        }
+    )
     result = walk_forward_evaluate(
-        frame, "target", ["feature"], min_train_days=20,
+        frame,
+        "target",
+        ["feature"],
+        min_train_days=20,
         model_names=("persistence",),
     )
     assert result["predictions"].iloc[0]["timestamp"] == dates[21]

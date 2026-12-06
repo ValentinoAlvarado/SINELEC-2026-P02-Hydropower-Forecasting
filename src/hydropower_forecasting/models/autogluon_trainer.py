@@ -1,4 +1,5 @@
 """Leakage-aware AutoGluon Tabular quantile training for scientific walk-forward folds."""
+
 from __future__ import annotations
 
 import copy
@@ -11,29 +12,54 @@ import re
 import subprocess
 import time
 import uuid
-from datetime import datetime, timezone
+from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
 
 import numpy as np
 import pandas as pd
 import yaml
 
 from hydropower_forecasting.evaluation.walk_forward import (
-    _origin_time, _prepare_daily_frame,
+    _origin_time,
+    _prepare_daily_frame,
 )
-from hydropower_forecasting.metrics import mae, rmse, pinball_loss
+from hydropower_forecasting.metrics import mae, pinball_loss, rmse
 
 LOGGER = logging.getLogger(__name__)
 TARGET = "generation_energy_mwh"
 FORBIDDEN_PREDICTORS = {
-    TARGET, "entity_id", "plant_id", "acquisition_id", "source_id",
-    "observed_at", "available_at", "origin_time", "timestamp",
-    "source_file", "file_name", "record_id", "measurement_id",
-    "run_id", "fold_id", "split", "partition", "station_id", "station_code",
-    "plant_name", "plant_code", "asset_id", "tenant_id", "site_id",
-    "measurement_point_id", "source_manifest_id", "source_version", "license",
-    "actual", "target",
+    TARGET,
+    "entity_id",
+    "plant_id",
+    "acquisition_id",
+    "source_id",
+    "observed_at",
+    "available_at",
+    "origin_time",
+    "timestamp",
+    "source_file",
+    "file_name",
+    "record_id",
+    "measurement_id",
+    "run_id",
+    "fold_id",
+    "split",
+    "partition",
+    "station_id",
+    "station_code",
+    "plant_name",
+    "plant_code",
+    "asset_id",
+    "tenant_id",
+    "site_id",
+    "measurement_point_id",
+    "source_manifest_id",
+    "source_version",
+    "license",
+    "actual",
+    "target",
 }
 
 
@@ -51,9 +77,22 @@ def load_autogluon_config_from_mapping(config: dict[str, Any]) -> dict[str, Any]
     """Validate a parsed AutoGluon configuration mapping."""
     if not isinstance(config, dict):
         raise AutoGluonIntegrationError("AutoGluon config must be a YAML mapping.")
-    required = {"enabled", "problem_type", "eval_metric", "presets", "time_limit",
-                "num_bag_folds", "num_stack_levels", "quantile_levels", "inner_validation_fraction",
-                "models_dir", "feature_columns", "forbidden_columns", "target", "hyperparameters"}
+    required = {
+        "enabled",
+        "problem_type",
+        "eval_metric",
+        "presets",
+        "time_limit",
+        "num_bag_folds",
+        "num_stack_levels",
+        "quantile_levels",
+        "inner_validation_fraction",
+        "models_dir",
+        "feature_columns",
+        "forbidden_columns",
+        "target",
+        "hyperparameters",
+    }
     missing = required - set(config)
     if missing:
         raise AutoGluonIntegrationError(f"Missing AutoGluon config keys: {sorted(missing)}")
@@ -63,8 +102,12 @@ def load_autogluon_config_from_mapping(config: dict[str, Any]) -> dict[str, Any]
         raise AutoGluonIntegrationError("enabled must be a boolean.")
     if not isinstance(config["forbidden_columns"], list):
         raise AutoGluonIntegrationError("forbidden_columns must be a list.")
-    if config["feature_columns"] != "from_project" and not isinstance(config["feature_columns"], list):
-        raise AutoGluonIntegrationError("feature_columns must be 'from_project' or an explicit list.")
+    if config["feature_columns"] != "from_project" and not isinstance(
+        config["feature_columns"], list
+    ):
+        raise AutoGluonIntegrationError(
+            "feature_columns must be 'from_project' or an explicit list."
+        )
     if not isinstance(config["hyperparameters"], dict) or not config["hyperparameters"]:
         raise AutoGluonIntegrationError("hyperparameters must be a non-empty model mapping.")
     if set(config["hyperparameters"]) - {"GBM"}:
@@ -76,9 +119,7 @@ def load_autogluon_config_from_mapping(config: dict[str, Any]) -> dict[str, Any]
     levels = tuple(float(q) for q in config["quantile_levels"])
     if not levels or tuple(sorted(set(levels))) != levels or any(not 0 < q < 1 for q in levels):
         raise AutoGluonIntegrationError("quantile_levels must be unique, sorted values in (0, 1).")
-    if 0.5 not in levels or not (
-        {0.05, 0.95}.issubset(levels) or {0.10, 0.90}.issubset(levels)
-    ):
+    if 0.5 not in levels or not ({0.05, 0.95}.issubset(levels) or {0.10, 0.90}.issubset(levels)):
         raise AutoGluonIntegrationError(
             "Quantile levels must include q0.5 and at least one symmetric interval pair."
         )
@@ -111,7 +152,7 @@ def validate_training_frame(
     unsafe = set(feature_columns) & forbidden
     if unsafe:
         raise AutoGluonIntegrationError(f"Forbidden predictors: {sorted(unsafe)}")
-    missing = ({target, *feature_columns} - set(frame.columns))
+    missing = {target, *feature_columns} - set(frame.columns)
     if missing:
         raise AutoGluonIntegrationError(f"Missing target/features: {sorted(missing)}")
     if frame[target].isna().any() or not np.isfinite(pd.to_numeric(frame[target]).to_numpy()).all():
@@ -120,8 +161,12 @@ def validate_training_frame(
         raise AutoGluonIntegrationError("At least one predictor is entirely missing.")
     for column in feature_columns:
         numeric = pd.to_numeric(frame[column], errors="coerce")
-        if (frame[column].notna() & numeric.isna()).any() or np.isinf(numeric.dropna().to_numpy()).any():
-            raise AutoGluonIntegrationError(f"Predictor {column!r} must be numeric and finite where present.")
+        if (frame[column].notna() & numeric.isna()).any() or np.isinf(
+            numeric.dropna().to_numpy()
+        ).any():
+            raise AutoGluonIntegrationError(
+                f"Predictor {column!r} must be numeric and finite where present."
+            )
 
 
 def _safe_component(value: str) -> str:
@@ -161,7 +206,9 @@ def train_quantile_predictor(
     ordered = train_frame.sort_values("observed_at").reset_index(drop=True)
     validation_size = max(1, int(np.ceil(len(ordered) * config["inner_validation_fraction"])))
     if len(ordered) - validation_size < 20:
-        raise AutoGluonIntegrationError("Insufficient rows for chronological inner train/validation.")
+        raise AutoGluonIntegrationError(
+            "Insufficient rows for chronological inner train/validation."
+        )
     inner_train = ordered.iloc[:-validation_size]
     tuning = ordered.iloc[-validation_size:]
     if inner_train["observed_at"].max() >= tuning["observed_at"].min():
@@ -171,7 +218,9 @@ def train_quantile_predictor(
     tuning_data = tuning[columns].copy()
     predictor_path = Path(model_path).resolve()
     if predictor_path.exists() and any(predictor_path.iterdir()):
-        raise AutoGluonIntegrationError(f"Model path already exists and is non-empty: {predictor_path}")
+        raise AutoGluonIntegrationError(
+            f"Model path already exists and is non-empty: {predictor_path}"
+        )
     predictor_path.parent.mkdir(parents=True, exist_ok=True)
     predictor = _predictor_class()(
         label=TARGET,
@@ -215,9 +264,7 @@ def train_quantile_predictor(
         )
     if config.get("feature_importance", False):
         importance = predictor.feature_importance(data=tuning_data)
-        importance.to_csv(
-            predictor_path.with_name(predictor_path.name + "_feature_importance.csv")
-        )
+        importance.to_csv(predictor_path.with_name(predictor_path.name + "_feature_importance.csv"))
     return predictor
 
 
@@ -229,11 +276,14 @@ def _validate_quantile_output(frame: pd.DataFrame) -> pd.DataFrame:
     return frame
 
 
-def _extract_quantile_predictions(predictor: Any, x_test: pd.DataFrame,
-                                  quantiles: Sequence[float]) -> pd.DataFrame:
+def _extract_quantile_predictions(
+    predictor: Any, x_test: pd.DataFrame, quantiles: Sequence[float]
+) -> pd.DataFrame:
     """Require actual quantile outputs; never reinterpret a point forecast."""
     if getattr(predictor, "problem_type", None) != "quantile":
-        raise AutoGluonIntegrationError("Prediction source is not configured as quantile regression.")
+        raise AutoGluonIntegrationError(
+            "Prediction source is not configured as quantile regression."
+        )
     if tuple(float(q) for q in predictor.quantile_levels) != tuple(float(q) for q in quantiles):
         raise AutoGluonIntegrationError("Predictor quantile levels do not match requested levels.")
     # For quantile regression, request the raw matrix; as_pandas=True may expose only a Series.
@@ -247,15 +297,20 @@ def _extract_quantile_predictions(predictor: Any, x_test: pd.DataFrame,
         expected = [str(float(q)) for q in quantiles]
         normalized = {str(column): column for column in frame.columns}
         if all(key in normalized for key in expected):
-            return _validate_quantile_output(pd.DataFrame({
-                f"q{q:g}": frame[normalized[str(float(q))]].to_numpy()
-                for q in quantiles
-            }))
+            return _validate_quantile_output(
+                pd.DataFrame(
+                    {f"q{q:g}": frame[normalized[str(float(q))]].to_numpy() for q in quantiles}
+                )
+            )
         if frame.shape == (len(x_test), len(quantiles)):
-            return _validate_quantile_output(pd.DataFrame({
-                f"q{q:g}": frame.iloc[:, index].to_numpy()
-                for index, q in enumerate(quantiles)
-            }))
+            return _validate_quantile_output(
+                pd.DataFrame(
+                    {
+                        f"q{q:g}": frame.iloc[:, index].to_numpy()
+                        for index, q in enumerate(quantiles)
+                    }
+                )
+            )
         raise AutoGluonIntegrationError(
             f"Quantile DataFrame shape/columns {frame.shape}/{list(frame.columns)!r} "
             f"do not match {len(quantiles)} requested quantiles."
@@ -265,9 +320,9 @@ def _extract_quantile_predictions(predictor: Any, x_test: pd.DataFrame,
         raise AutoGluonIntegrationError(
             f"AutoGluon did not return a quantile matrix; got shape {array.shape}."
         )
-    return _validate_quantile_output(pd.DataFrame({
-        f"q{q:g}": array[:, index] for index, q in enumerate(quantiles)
-    }))
+    return _validate_quantile_output(
+        pd.DataFrame({f"q{q:g}": array[:, index] for index, q in enumerate(quantiles)})
+    )
 
 
 def walk_forward_autogluon_evaluate(
@@ -296,7 +351,7 @@ def walk_forward_autogluon_evaluate(
         if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
             budget_exhausted = True
             break
-        test = data.iloc[origin_index:origin_index + 1]
+        test = data.iloc[origin_index : origin_index + 1]
         if test.empty or test[[TARGET, *feature_columns]].isna().any().any():
             continue
         origin_time = _origin_time(test.iloc[0]["observed_at"], horizon_days)
@@ -326,10 +381,13 @@ def walk_forward_autogluon_evaluate(
         x_test = test[feature_columns].copy()
         quantile_frame = _extract_quantile_predictions(predictor, x_test, quantiles)
         row: dict[str, Any] = {
-            "entity_id": str(entity_id), "horizon_days": int(horizon_days),
+            "entity_id": str(entity_id),
+            "horizon_days": int(horizon_days),
             "timestamp": test.iloc[0]["observed_at"],
-            "origin_time": origin_time, "actual": float(test.iloc[0][TARGET]),
-            "train_rows": len(train), "origin_index": origin_index,
+            "origin_time": origin_time,
+            "actual": float(test.iloc[0][TARGET]),
+            "train_rows": len(train),
+            "origin_index": origin_index,
             "seed": int(seed + origin_index),
             "model": "autogluon_tabular_quantile",
         }
@@ -354,40 +412,62 @@ def walk_forward_autogluon_evaluate(
         }
         metrics.update(pinballs)
         denominator = float(np.mean(np.abs(y)))
-        metrics["wql"] = (2.0 * sum(pinballs.values()) / denominator
-                          if denominator > 0 else float("nan"))
+        metrics["wql"] = (
+            2.0 * sum(pinballs.values()) / denominator if denominator > 0 else float("nan")
+        )
         matrix = predictions[[f"q{q:g}" for q in quantiles]].to_numpy()
-        metrics["quantile_crossing_rate"] = float(
-            np.mean(np.any(np.diff(matrix, axis=1) < 0, axis=1))
-        ) if len(quantiles) > 1 else 0.0
+        metrics["quantile_crossing_rate"] = (
+            float(np.mean(np.any(np.diff(matrix, axis=1) < 0, axis=1)))
+            if len(quantiles) > 1
+            else 0.0
+        )
         for lower, upper in ((0.05, 0.95), (0.10, 0.90), (0.25, 0.75)):
             if lower in quantiles and upper in quantiles:
-                lo, hi = predictions[f"q{lower:g}"].to_numpy(), predictions[f"q{upper:g}"].to_numpy()
+                lo, hi = (
+                    predictions[f"q{lower:g}"].to_numpy(),
+                    predictions[f"q{upper:g}"].to_numpy(),
+                )
                 valid = lo <= hi
                 level = int((upper - lower) * 100)
-                metrics[f"coverage_{level}"] = float(
-                    np.mean((y[valid] >= lo[valid]) & (y[valid] <= hi[valid]))
-                ) if valid.any() else float("nan")
-                metrics[f"width_{level}"] = float(np.mean(hi[valid] - lo[valid])) if valid.any() else float("nan")
+                metrics[f"coverage_{level}"] = (
+                    float(np.mean((y[valid] >= lo[valid]) & (y[valid] <= hi[valid])))
+                    if valid.any()
+                    else float("nan")
+                )
+                metrics[f"width_{level}"] = (
+                    float(np.mean(hi[valid] - lo[valid])) if valid.any() else float("nan")
+                )
                 metrics[f"valid_interval_fraction_{level}"] = float(np.mean(valid))
     if not predictions.empty and "q0.5" in predictions:
         predictions["error"] = predictions["actual"] - predictions["q0.5"]
         predictions["absolute_error"] = predictions["error"].abs()
         predictions["squared_error"] = predictions["error"] ** 2
         predictions.to_csv(base / f"predictions_{_safe_component(str(entity_id))}.csv", index=False)
-        predictions[["entity_id", "timestamp", "origin_time", "actual", "q0.5",
-                     "error", "absolute_error", "squared_error"]].to_csv(
-            base / f"error_analysis_{_safe_component(str(entity_id))}.csv", index=False
-        )
+        predictions[
+            [
+                "entity_id",
+                "timestamp",
+                "origin_time",
+                "actual",
+                "q0.5",
+                "error",
+                "absolute_error",
+                "squared_error",
+            ]
+        ].to_csv(base / f"error_analysis_{_safe_component(str(entity_id))}.csv", index=False)
     else:
         predictions.to_csv(base / f"predictions_{_safe_component(str(entity_id))}.csv", index=False)
     if leaderboard_rows:
         pd.concat(leaderboard_rows, ignore_index=True).to_csv(
             base / f"leaderboard_{_safe_component(str(entity_id))}.csv", index=False
         )
-    return {"predictions": predictions, "metrics": metrics,
-            "leaderboard_rows": len(leaderboard_rows),
-            "folds_completed": len(records), "budget_exhausted": budget_exhausted}
+    return {
+        "predictions": predictions,
+        "metrics": metrics,
+        "leaderboard_rows": len(leaderboard_rows),
+        "folds_completed": len(records),
+        "budget_exhausted": budget_exhausted,
+    }
 
 
 def _dependency_versions() -> dict[str, str]:
@@ -411,8 +491,14 @@ def _sha256(path: Path) -> str:
 
 def _git_commit(root: Path) -> str | None:
     try:
-        return subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, check=True,
-                              capture_output=True, text=True, timeout=5).stdout.strip()
+        return subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=root,
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        ).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return None
 
@@ -426,11 +512,7 @@ def run_autogluon_experiment(
     A precomputed baseline_result may be supplied by the notebook to avoid
     running the established ingestion/partition pipeline twice.
     """
-    from hydropower_forecasting.data.processing import (
-        ProcessingError, build_causal_generation_features,
-    )
     from hydropower_forecasting.pipeline.experiment import run_experiment
-    from hydropower_forecasting.validation.temporal import validate_observations
 
     config_path = Path(config_path).resolve()
     config = load_autogluon_config(config_path)
@@ -442,27 +524,43 @@ def run_autogluon_experiment(
     root = config_path.parent.parent
     experiment_path = (root / config.get("experiment_config", "configs/experiment.yaml")).resolve()
     plants_path = (root / config.get("plants_config", "configs/plants.yaml")).resolve()
-    run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + "_" + uuid.uuid4().hex[:8]
+    run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ") + "_" + uuid.uuid4().hex[:8]
     out = (root / config.get("runs_dir", "outputs/autogluon") / run_id).resolve()
     out.mkdir(parents=True, exist_ok=False)
     manifest: dict[str, Any] = {
-        "run_id": run_id, "created_at_utc": datetime.now(timezone.utc).isoformat(),
-        "status": "BLOCKED", "reason": None, "git_commit": _git_commit(root),
-        "python": platform.python_version(), "platform": platform.platform(),
+        "run_id": run_id,
+        "created_at_utc": datetime.now(UTC).isoformat(),
+        "status": "BLOCKED",
+        "reason": None,
+        "git_commit": _git_commit(root),
+        "python": platform.python_version(),
+        "platform": platform.platform(),
         "software_version": "0.1.0",
-        "hardware": {"processor": platform.processor(), "machine": platform.machine(),
-                     "cpu_only": True},
-        "autogluon_version": None, "dependency_versions": _dependency_versions(),
-        "config": config, "config_sha256": _sha256(config_path),
+        "hardware": {
+            "processor": platform.processor(),
+            "machine": platform.machine(),
+            "cpu_only": True,
+        },
+        "autogluon_version": None,
+        "dependency_versions": _dependency_versions(),
+        "config": config,
+        "config_sha256": _sha256(config_path),
         "experiment_config_sha256": _sha256(experiment_path) if experiment_path.is_file() else None,
         "plants_config_sha256": _sha256(plants_path) if plants_path.is_file() else None,
-        "target": TARGET, "problem_type": config["problem_type"],
-        "eval_metric": config["eval_metric"], "seed": config.get("seed", 20261205),
-        "data_hashes": [], "source_manifests": [], "models": [],
+        "target": TARGET,
+        "problem_type": config["problem_type"],
+        "eval_metric": config["eval_metric"],
+        "seed": config.get("seed", 20261205),
+        "data_hashes": [],
+        "source_manifests": [],
+        "models": [],
         "model_parameters": config.get("hyperparameters", {}),
-        "metrics": {}, "fold_protocol": {},
-        "runtime_budget": {"max_runtime_seconds": max_runtime_seconds,
-                           "deadline_monotonic_enforced_between_folds": True},
+        "metrics": {},
+        "fold_protocol": {},
+        "runtime_budget": {
+            "max_runtime_seconds": max_runtime_seconds,
+            "deadline_monotonic_enforced_between_folds": True,
+        },
         "limitations": [
             "AutoGluon is trained independently at every outer forecast origin; runtime scales with folds.",
             "Only the CPU LightGBM (GBM) quantile estimator is enabled by default.",
@@ -471,14 +569,22 @@ def run_autogluon_experiment(
         ],
         "warnings": [],
     }
+
     def finish(status: str, reason: str) -> dict[str, Any]:
         manifest["status"], manifest["reason"] = status, reason
         manifest_path = out / "training_manifest.json"
-        manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False, default=str),
-                                 encoding="utf-8")
-        return {"status": status, "reason": reason, "run_id": run_id,
-                "output_dir": str(out), "manifest_path": str(manifest_path),
-                "metrics": manifest["metrics"]}
+        manifest_path.write_text(
+            json.dumps(manifest, indent=2, ensure_ascii=False, default=str), encoding="utf-8"
+        )
+        return {
+            "status": status,
+            "reason": reason,
+            "run_id": run_id,
+            "output_dir": str(out),
+            "manifest_path": str(manifest_path),
+            "metrics": manifest["metrics"],
+        }
+
     if not config.get("enabled", True):
         return finish("BLOCKED", "disabled_by_configuration")
     try:
@@ -519,15 +625,32 @@ def run_autogluon_experiment(
     input_by_name = {Path(item["path"]).name: item for item in input_files}
     manifest_source_ids = set()
     required_provenance = (
-        "source_id", "institution", "source_url", "retrieved_at_utc",
-        "source_version", "license", "units", "filename", "bytes", "sha256",
+        "source_id",
+        "institution",
+        "source_url",
+        "retrieved_at_utc",
+        "source_version",
+        "license",
+        "units",
+        "filename",
+        "bytes",
+        "sha256",
     )
     for source_manifest in source_manifests:
         missing = [key for key in required_provenance if not source_manifest.get(key)]
         if missing:
-            return finish("BLOCKED", f"incomplete_source_provenance:{source_manifest.get('source_id')}:{missing}")
-        if (str(source_manifest["license"]).strip().lower()
-                in {"unknown", "not found", "not_found", "unspecified", "none", "hold"}):
+            return finish(
+                "BLOCKED",
+                f"incomplete_source_provenance:{source_manifest.get('source_id')}:{missing}",
+            )
+        if str(source_manifest["license"]).strip().lower() in {
+            "unknown",
+            "not found",
+            "not_found",
+            "unspecified",
+            "none",
+            "hold",
+        }:
             return finish("BLOCKED", f"unresolved_source_license:{source_manifest['source_id']}")
         if not isinstance(source_manifest["units"], dict) or not source_manifest["units"]:
             return finish("BLOCKED", f"source_units_missing:{source_manifest['source_id']}")
@@ -560,7 +683,10 @@ def run_autogluon_experiment(
 
     feature_columns = (
         [f"{TARGET}_lag_{lag}" for lag in project_config["features"]["generation_lags_days"]]
-        + [f"{TARGET}_rolling_mean_{window}" for window in project_config["features"]["rolling_windows_days"]]
+        + [
+            f"{TARGET}_rolling_mean_{window}"
+            for window in project_config["features"]["rolling_windows_days"]
+        ]
         + ["day_of_week", "month", "day_of_year"]
     )
     if config.get("feature_columns") not in (None, [], "from_project"):
@@ -580,16 +706,22 @@ def run_autogluon_experiment(
         "label_and_feature_availability": "available_at <= origin_time",
         "test_used_for_selection": False,
         "autogluon_internal_validation": "chronological tail of outer training fold only",
-        "num_bag_folds": 0, "num_stack_levels": 0,
+        "num_bag_folds": 0,
+        "num_stack_levels": 0,
     }
     all_predictions = []
     for entity_id, entity_frame in features.groupby("entity_id", sort=True):
         try:
             result = walk_forward_autogluon_evaluate(
-                entity_frame, feature_columns, config, out, str(entity_id),
+                entity_frame,
+                feature_columns,
+                config,
+                out,
+                str(entity_id),
                 min_train_days=project_config["backtest"]["min_train_days"],
                 step_days=project_config["backtest"]["step_days"],
-                horizon_days=horizon, seed=int(config.get("seed", project_config["project"]["random_seed"])),
+                horizon_days=horizon,
+                seed=int(config.get("seed", project_config["project"]["random_seed"])),
                 deadline_monotonic=deadline_monotonic,
             )
         except Exception as exc:
@@ -612,10 +744,16 @@ def run_autogluon_experiment(
     for entity_id, ag_group in ag_predictions.groupby("entity_id"):
         keys = ["timestamp", "origin_time", "actual"]
         ag_group = ag_group.copy()
-        point_entity = (point_baselines.loc[point_baselines["entity_id"].astype(str) == str(entity_id)]
-                        if not point_baselines.empty else pd.DataFrame())
-        quantile_entity = (quantile_baseline.loc[quantile_baseline["entity_id"].astype(str) == str(entity_id)]
-                           if not quantile_baseline.empty else pd.DataFrame())
+        point_entity = (
+            point_baselines.loc[point_baselines["entity_id"].astype(str) == str(entity_id)]
+            if not point_baselines.empty
+            else pd.DataFrame()
+        )
+        quantile_entity = (
+            quantile_baseline.loc[quantile_baseline["entity_id"].astype(str) == str(entity_id)]
+            if not quantile_baseline.empty
+            else pd.DataFrame()
+        )
         common = set(map(tuple, ag_group[keys].itertuples(index=False, name=None)))
         for candidate in (point_entity, quantile_entity):
             if not candidate.empty:
@@ -624,11 +762,19 @@ def run_autogluon_experiment(
             common_frame = pd.DataFrame(list(common), columns=keys)
             ag_common = ag_group.merge(common_frame, on=keys, how="inner").sort_values("timestamp")
             ag_y = ag_common["actual"].to_numpy(dtype=float)
-            ag_row = {"entity_id": str(entity_id), "horizon_days": horizon,
-                      "model": "autogluon_tabular_quantile", "n_common": len(ag_common)}
+            ag_row = {
+                "entity_id": str(entity_id),
+                "horizon_days": horizon,
+                "model": "autogluon_tabular_quantile",
+                "n_common": len(ag_common),
+            }
             if "q0.5" in ag_common:
-                ag_row.update({"mae": mae(ag_y, ag_common["q0.5"].to_numpy()),
-                               "rmse": rmse(ag_y, ag_common["q0.5"].to_numpy())})
+                ag_row.update(
+                    {
+                        "mae": mae(ag_y, ag_common["q0.5"].to_numpy()),
+                        "rmse": rmse(ag_y, ag_common["q0.5"].to_numpy()),
+                    }
+                )
             qloss = {}
             for q in config["quantile_levels"]:
                 key = f"q{float(q):g}"
@@ -637,35 +783,56 @@ def run_autogluon_experiment(
             denom = float(np.mean(np.abs(ag_y)))
             ag_row["wql"] = 2 * sum(qloss.values()) / denom if denom > 0 else float("nan")
             matrix = ag_common[[f"q{float(q):g}" for q in config["quantile_levels"]]].to_numpy()
-            ag_row["quantile_crossing_rate"] = float(
-                np.mean(np.any(np.diff(matrix, axis=1) < 0, axis=1))
-            ) if matrix.shape[1] > 1 else 0.0
+            ag_row["quantile_crossing_rate"] = (
+                float(np.mean(np.any(np.diff(matrix, axis=1) < 0, axis=1)))
+                if matrix.shape[1] > 1
+                else 0.0
+            )
             for lower, upper in ((0.05, 0.95), (0.10, 0.90), (0.25, 0.75)):
                 if lower in config["quantile_levels"] and upper in config["quantile_levels"]:
-                    lo, hi = ag_common[f"q{lower:g}"].to_numpy(), ag_common[f"q{upper:g}"].to_numpy()
+                    lo, hi = (
+                        ag_common[f"q{lower:g}"].to_numpy(),
+                        ag_common[f"q{upper:g}"].to_numpy(),
+                    )
                     valid = lo <= hi
                     level = int((upper - lower) * 100)
-                    ag_row[f"coverage_{level}"] = float(
-                        np.mean((ag_y[valid] >= lo[valid]) & (ag_y[valid] <= hi[valid]))
-                    ) if valid.any() else float("nan")
-                    ag_row[f"width_{level}"] = float(np.mean(hi[valid] - lo[valid])) if valid.any() else float("nan")
+                    ag_row[f"coverage_{level}"] = (
+                        float(np.mean((ag_y[valid] >= lo[valid]) & (ag_y[valid] <= hi[valid])))
+                        if valid.any()
+                        else float("nan")
+                    )
+                    ag_row[f"width_{level}"] = (
+                        float(np.mean(hi[valid] - lo[valid])) if valid.any() else float("nan")
+                    )
             baseline_rows.append(ag_row)
         if not point_entity.empty:
             for model_name, model_frame in point_entity.groupby("model"):
                 aligned = ag_group.merge(model_frame, on=keys, suffixes=("_ag", "_base"))
                 if not aligned.empty:
-                    baseline_rows.append({"entity_id": str(entity_id), "horizon_days": horizon,
-                        "model": model_name,
-                        "n_common": len(aligned),
-                        "mae": mae(aligned["actual"].to_numpy(), aligned["prediction"].to_numpy()),
-                        "rmse": rmse(aligned["actual"].to_numpy(), aligned["prediction"].to_numpy())})
+                    baseline_rows.append(
+                        {
+                            "entity_id": str(entity_id),
+                            "horizon_days": horizon,
+                            "model": model_name,
+                            "n_common": len(aligned),
+                            "mae": mae(
+                                aligned["actual"].to_numpy(), aligned["prediction"].to_numpy()
+                            ),
+                            "rmse": rmse(
+                                aligned["actual"].to_numpy(), aligned["prediction"].to_numpy()
+                            ),
+                        }
+                    )
         if not quantile_entity.empty:
             alignedq = ag_group.merge(quantile_entity, on=keys, suffixes=("_ag", "_base"))
             if not alignedq.empty:
                 yq = alignedq["actual"].to_numpy(dtype=float)
-                rowq = {"entity_id": str(entity_id), "horizon_days": horizon,
-                        "model": "hist_gradient_boosting_quantile",
-                        "n_common": len(alignedq)}
+                rowq = {
+                    "entity_id": str(entity_id),
+                    "horizon_days": horizon,
+                    "model": "hist_gradient_boosting_quantile",
+                    "n_common": len(alignedq),
+                }
                 qloss_base = {}
                 for q in config["quantile_levels"]:
                     key = f"q{float(q):g}"
@@ -676,42 +843,63 @@ def run_autogluon_experiment(
                 denomq = float(np.mean(np.abs(yq)))
                 rowq["wql"] = 2 * sum(qloss_base.values()) / denomq if denomq > 0 else float("nan")
                 if len(qloss_base) == len(config["quantile_levels"]):
-                    base_matrix = alignedq[[f"q{float(q):g}_base" for q in config["quantile_levels"]]].to_numpy()
-                    rowq["quantile_crossing_rate"] = float(
-                        np.mean(np.any(np.diff(base_matrix, axis=1) < 0, axis=1))
-                    ) if base_matrix.shape[1] > 1 else 0.0
+                    base_matrix = alignedq[
+                        [f"q{float(q):g}_base" for q in config["quantile_levels"]]
+                    ].to_numpy()
+                    rowq["quantile_crossing_rate"] = (
+                        float(np.mean(np.any(np.diff(base_matrix, axis=1) < 0, axis=1)))
+                        if base_matrix.shape[1] > 1
+                        else 0.0
+                    )
                     for lower, upper in ((0.05, 0.95), (0.10, 0.90), (0.25, 0.75)):
-                        if lower in config["quantile_levels"] and upper in config["quantile_levels"]:
+                        if (
+                            lower in config["quantile_levels"]
+                            and upper in config["quantile_levels"]
+                        ):
                             lo = alignedq[f"q{lower:g}_base"].to_numpy()
                             hi = alignedq[f"q{upper:g}_base"].to_numpy()
                             valid = lo <= hi
                             level = int((upper - lower) * 100)
-                            rowq[f"coverage_{level}"] = float(
-                                np.mean((yq[valid] >= lo[valid]) & (yq[valid] <= hi[valid]))
-                            ) if valid.any() else float("nan")
-                            rowq[f"width_{level}"] = float(np.mean(hi[valid] - lo[valid])) if valid.any() else float("nan")
+                            rowq[f"coverage_{level}"] = (
+                                float(np.mean((yq[valid] >= lo[valid]) & (yq[valid] <= hi[valid])))
+                                if valid.any()
+                                else float("nan")
+                            )
+                            rowq[f"width_{level}"] = (
+                                float(np.mean(hi[valid] - lo[valid]))
+                                if valid.any()
+                                else float("nan")
+                            )
                 baseline_rows.append(rowq)
     if baseline_rows:
         pd.DataFrame(baseline_rows).to_csv(out / "baseline_comparison.csv", index=False)
-    manifest["models"] = [{
-        "engine": "AutoGluon Tabular",
-        "model_types": sorted(config["hyperparameters"]),
-        "problem_type": config["problem_type"],
-        "eval_metric": config["eval_metric"],
-        "quantile_levels": config["quantile_levels"],
-        "presets": config["presets"],
-        "time_limit_seconds_per_fold": config["time_limit"],
-    }]
+    manifest["models"] = [
+        {
+            "engine": "AutoGluon Tabular",
+            "model_types": sorted(config["hyperparameters"]),
+            "problem_type": config["problem_type"],
+            "eval_metric": config["eval_metric"],
+            "quantile_levels": config["quantile_levels"],
+            "presets": config["presets"],
+            "time_limit_seconds_per_fold": config["time_limit"],
+        }
+    ]
     model_dir_name = Path(config.get("models_dir", "models")).name or "models"
     manifest["seed_application"] = "base_seed + outer_origin_index, applied as LightGBM seed on GBM"
     manifest["folds"] = [
-        {"entity_id": str(entity_id), "fold_count": int(len(group)),
-         "seeds": sorted(group["seed"].astype(int).unique().tolist()),
-         "model_directories": [
-             str(Path(model_dir_name) / _safe_component(str(entity_id)) /
-                 f"{_safe_component(str(entity_id))}_h{horizon}_{timestamp.strftime('%Y%m%d')}")
-             for timestamp in group["timestamp"]
-         ]}
+        {
+            "entity_id": str(entity_id),
+            "fold_count": len(group),
+            "seeds": sorted(group["seed"].astype(int).unique().tolist()),
+            "model_directories": [
+                str(
+                    Path(model_dir_name)
+                    / _safe_component(str(entity_id))
+                    / f"{_safe_component(str(entity_id))}_h{horizon}_{timestamp.strftime('%Y%m%d')}"
+                )
+                for timestamp in group["timestamp"]
+            ],
+        }
         for entity_id, group in ag_predictions.groupby("entity_id", sort=True)
     ]
     manifest["prediction_rows"] = len(ag_predictions)
@@ -719,6 +907,8 @@ def run_autogluon_experiment(
     elapsed_seconds = time.monotonic() - run_started
     manifest["elapsed_seconds"] = elapsed_seconds
     if manifest.get("budget_exhausted") or elapsed_seconds >= max_runtime_seconds:
-        manifest["limitations"].append("Runtime budget reached; reported folds are partial and must not be interpreted as a complete backtest.")
+        manifest["limitations"].append(
+            "Runtime budget reached; reported folds are partial and must not be interpreted as a complete backtest."
+        )
         return finish("PARTIAL", "global_runtime_budget_reached_before_all_outer_folds")
     return finish("COMPLETED", "walk_forward_quantile_evaluation_completed")
