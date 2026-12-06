@@ -24,6 +24,7 @@ No instalar torchvision sin dependencia concreta. La inferencia CPU debe seguir 
 ## Ejecución
 ```bash
 python scripts/run_pipeline.py --config configs/experiment.yaml
+python scripts/run_experiment.py --config configs/experiment.yaml --plants configs/plants.yaml
 ```
 El runner audita datos y genera manifiestos. Los módulos científicos incluyen adquisición segura, transformación causal, baselines, regresión y evaluación walk-forward; el entrenamiento integrado permanece bloqueado hasta verificar la cohorte, target, disponibilidad temporal y datos reales.
 
