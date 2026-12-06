@@ -42,3 +42,59 @@ def build_generation_features(frame: pd.DataFrame, target: str,
     data["month"] = data["observed_at"].dt.month
     data["day_of_year"] = data["observed_at"].dt.dayofyear
     return data
+
+def build_causal_generation_features(frame: pd.DataFrame, target: str,
+                                     lags: list[int], windows: list[int],
+                                     forecast_horizon_days: int = 1) -> pd.DataFrame:
+    """Build daily target features using only records available at each forecast origin.
+
+    Each row's forecast origin is target timestamp minus the configured horizon.
+    Lag features require the exact historical day and availability no later than
+    that origin. Rolling means require a complete daily window with every value
+    available at the origin; incomplete windows remain NaN.
+    """
+    required = {"entity_id", "observed_at", "available_at", target}
+    if not required.issubset(frame.columns):
+        raise ProcessingError(f"Causal features require columns: {sorted(required)}")
+    if forecast_horizon_days < 1 or any(x < 1 for x in lags + windows):
+        raise ProcessingError("Horizon, lags and windows must be positive integers.")
+    data = frame.copy()
+    data["observed_at"] = pd.to_datetime(data["observed_at"], utc=True)
+    data["available_at"] = pd.to_datetime(data["available_at"], utc=True)
+    if data[["observed_at", "available_at"]].isna().any().any():
+        raise ProcessingError("Invalid observed_at or available_at timestamp.")
+    if data.duplicated(["entity_id", "observed_at"]).any():
+        raise ProcessingError("Target series must have one record per entity and day.")
+    outputs = []
+    for entity, group in data.groupby("entity_id", sort=False):
+        group = group.sort_values("observed_at").copy()
+        lookup = group.set_index("observed_at")
+        for lag in sorted(set(lags)):
+            values = []
+            for timestamp in group["observed_at"]:
+                origin = timestamp - pd.Timedelta(days=forecast_horizon_days)
+                source_time = timestamp - pd.Timedelta(days=lag)
+                if source_time in lookup.index and lookup.loc[source_time, "available_at"] <= origin:
+                    values.append(float(lookup.loc[source_time, target]))
+                else:
+                    values.append(float("nan"))
+            group[f"{target}_lag_{lag}"] = values
+        for window in sorted(set(windows)):
+            values = []
+            for timestamp in group["observed_at"]:
+                origin = timestamp - pd.Timedelta(days=forecast_horizon_days)
+                expected = pd.date_range(end=timestamp - pd.Timedelta(days=1),
+                                         periods=window, freq="D", tz="UTC")
+                if all(day in lookup.index and lookup.loc[day, "available_at"] <= origin
+                       for day in expected):
+                    values.append(float(lookup.loc[expected, target].mean()))
+                else:
+                    values.append(float("nan"))
+            group[f"{target}_rolling_mean_{window}"] = values
+        outputs.append(group)
+    result = pd.concat(outputs, ignore_index=True).sort_values(
+        ["entity_id", "observed_at"]).reset_index(drop=True)
+    result["day_of_week"] = result["observed_at"].dt.dayofweek
+    result["month"] = result["observed_at"].dt.month
+    result["day_of_year"] = result["observed_at"].dt.dayofyear
+    return result
