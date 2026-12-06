@@ -1,10 +1,12 @@
 # Protocolo experimental preespecificado
 
 ## Objetivo
-Cuantificar la contribución predictiva incremental de covariables hidrológicas y metadatos de regulación para pronósticos day-ahead de generación por central.
+Cuantificar la contribución predictiva incremental de covariables hidrológicas y variables de regulación para pronósticos probabilísticos diarios de energía generada por central, en horizontes D+1, D+3, D+7 y D+14.
 
 ## Unidad de predicción
-Configurable: energía diaria (MWh/día) o potencia media diaria (MW). No mezclar ambas. La variable objetivo y agregación se fijan antes del backtest.
+Objetivo principal: energía generada por día (`generation_energy_mwh`, MWh/día), con frecuencia `1D` y calendario local `America/Lima`. La potencia MW/15 min y el proxy CDispatch son experimentos separados y no sustituyen este objetivo.
+
+Horizontes primarios: D+1, D+3, D+7 y D+14 si existe cobertura suficiente. Todos deben compartir el mismo origen de pronóstico y el mismo corte de entrenamiento; para cada horizonte se reporta la métrica sobre los primeros H días de la ventana común de 14 días.
 
 ## Escenarios
 - A: rezagos de generación y variables calendario.
@@ -12,7 +14,11 @@ Configurable: energía diaria (MWh/día) o potencia media diaria (MW). No mezcla
 La comparación usa exactamente los mismos timestamps, folds y target. Reportar también la pérdida de muestra por disponibilidad de covariables.
 
 ## Backtesting
-Rolling-origin / walk-forward. Cada origen predice el día siguiente. Ventana expansiva como default. Los transformadores e imputadores se ajustan exclusivamente en el train de cada fold. Separar tuning temporal interno del test externo.
+La evaluación definitiva debe ser rolling-origin / walk-forward con ventana expansiva y múltiples orígenes. En cada origen se evalúan D+1, D+3, D+7 y D+14 desde ese mismo instante, usando exactamente el mismo corte de entrenamiento. La reserva fija de 14 días implementada en el runner sirve para verificar alineación multi-horizonte, pero no sustituye el backtest multi-origen que se requiere para resultados publicables. Cualquier transformador o estrategia de imputación futura debe ajustarse exclusivamente dentro del train de cada fold.
+
+## Control de calidad previo e innegociable
+
+Antes de cualquier entrenamiento se ejecuta QC sobre el panel diario canónico. Debe existir una fila por central y fecha de calendario durante todo su período operativo validado. Se reportan duplicados, fechas faltantes, intervalos, timezone, valores no finitos, rangos físicos, faltantes, cobertura, unidades, frontera del medidor y disponibilidad temporal de target/covariables. El panel no elimina filas ni imputa automáticamente: los faltantes de medición se conservan como `NaN`; una fecha inexistente en el calendario constituye un error de construcción. Cualquier faltante en target o covariables seleccionadas mantiene el ajuste en HOLD hasta aprobar una política explícita. QC y autorización científica son compuertas independientes.
 
 ## Modelos
 Persistencia y seasonal-naive como líneas base; regresión regularizada y árboles como modelos puntuales; Gradient Boosting cuantílico como primer estimador probabilístico si hay suficientes observaciones. Redes neuronales no son requisito inicial.
