@@ -107,11 +107,16 @@ def build_target(raw_paths: list[Path], crosswalk_path: Path, unit_status: str) 
                         raise ValueError(f"{path} row {row_index} {slot}: non-numeric value") from exc
                     if not math.isfinite(value):
                         value = math.nan
+                interval_end = _slot_timestamp(timestamp, index)
+                interval_start = interval_end - pd.Timedelta(minutes=15)
                 records.append({
                     "entity_id": mapping["entity_id"],
                     "plant_name": mapping["plant_name"],
                     "ptomedicodi": point,
-                    "observed_at": _slot_timestamp(timestamp, index),
+                    "interval_start": interval_start,
+                    "interval_end": interval_end,
+                    "forecast_origin": interval_start,
+                    "observed_at": interval_end,
                     "active_power_mw_15min": value,
                     "measurement_type": label,
                     "source_file": path.name,
@@ -129,6 +134,13 @@ def build_target(raw_paths: list[Path], crosswalk_path: Path, unit_status: str) 
         "unit_status": "VERIFIED_BY_CONFIG_AND_APPROVED_CROSSWALK",
         "interval_minutes": 15,
         "timestamp_semantics": "interval_end",
+        "forecast_origin_semantics": "interval_start_before_target_interval",
+        "temporal_columns": {
+            "interval_start": "inclusive start of 15-minute target interval",
+            "interval_end": "exclusive end of 15-minute target interval",
+            "forecast_origin": "information cutoff; covariates must be available_at <= this timestamp",
+            "observed_at": "backward-compatible alias of interval_end",
+        },
         "row_count": len(frame),
         "entity_count": int(frame["entity_id"].nunique()),
         "date_min": str(frame["observed_at"].min()),
