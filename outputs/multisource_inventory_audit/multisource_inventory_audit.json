@@ -1,0 +1,450 @@
+{
+  "audit_version": "0.1.0",
+  "ingestion_overall_status": "PASS",
+  "assets_declared": 5,
+  "assets_audited": 4,
+  "asset_errors": [
+    {
+      "source_id": "minem_company_directory_1",
+      "filename": "minem_company_directory_1_10_Directorio_de_Empresas_del_Sector_en_Energ_as_y_minas.csv",
+      "error": "InventoryAuditError: CSV parse failed: utf-8-sig: 'utf-8' codec can't decode byte 0xb0 in position 345: invalid start byte | cp1252: Expected 7 fields in line 1852, saw 9 | latin-1: Expected 7 fields in line 1852, saw 9"
+    }
+  ],
+  "integrity_status": "HOLD",
+  "scientific_use_status": "HOLD",
+  "training_authorized": false,
+  "canonical_plant_crosswalk_created": false,
+  "assets": [
+    {
+      "integrity": {
+        "bytes_expected": 80699,
+        "bytes_actual": 80699,
+        "sha256_expected": "259c7ee0855bbcd0a024a4ce88c9751e8e3d16f93b6d47c664d551bd17cbba05",
+        "sha256_actual": "259c7ee0855bbcd0a024a4ce88c9751e8e3d16f93b6d47c664d551bd17cbba05",
+        "integrity_pass": true
+      },
+      "inspection": {
+        "source_id": "osinergmin_hydro_plants_2014",
+        "filename": "osinergmin_hydro_plants_2014.geojson",
+        "format": "geojson",
+        "feature_count": 125,
+        "properties": [
+          "ALTITUD",
+          "CAUDAL_M3",
+          "DEPARTAMENTO",
+          "DISTRITO",
+          "EMPRESA",
+          "ESTADO",
+          "FICHA",
+          "FUENTE_ENER",
+          "FUENTE_I",
+          "LATITUD",
+          "LONGITUD",
+          "NOMBRE",
+          "OBJECTID",
+          "POT_EFEC",
+          "POT_INST",
+          "PROVINCIA",
+          "PUEST_OPER",
+          "SALTO",
+          "SISTEMA",
+          "TIPO_CENTRAL",
+          "TIPO_SISTEMA",
+          "TIPO_TURBINA"
+        ],
+        "system_type_counts_raw": {
+          "I": 112,
+          "A": 13
+        },
+        "duplicate_normalized_plant_names": {},
+        "null_fraction_by_property": {
+          "ALTITUD": 0.04,
+          "CAUDAL_M3": 0.088,
+          "DEPARTAMENTO": 0.0,
+          "DISTRITO": 0.0,
+          "EMPRESA": 0.0,
+          "ESTADO": 0.0,
+          "FICHA": 0.648,
+          "FUENTE_ENER": 0.096,
+          "FUENTE_I": 0.072,
+          "LATITUD": 0.0,
+          "LONGITUD": 0.0,
+          "NOMBRE": 0.0,
+          "OBJECTID": 0.0,
+          "POT_EFEC": 0.024,
+          "POT_INST": 0.008,
+          "PROVINCIA": 0.0,
+          "PUEST_OPER": 0.056,
+          "SALTO": 0.096,
+          "SISTEMA": 0.128,
+          "TIPO_CENTRAL": 0.0,
+          "TIPO_SISTEMA": 0.0,
+          "TIPO_TURBINA": 0.096
+        },
+        "geometry_types": [
+          "Point"
+        ],
+        "candidate_fields_only": {
+          "plant": [
+            "NOMBRE",
+            "TIPO_CENTRAL"
+          ],
+          "company": [
+            "EMPRESA"
+          ],
+          "capacity": [],
+          "generation": [],
+          "time": [],
+          "hydrology": [
+            "CAUDAL_M3"
+          ]
+        },
+        "source_vintage": "2014 (explicitly stated in layer description)",
+        "rights_status": "HOLD_FOR_REUSE_REVIEW",
+        "semantic_validation": "HOLD: 2014 inventory; no COES point crosswalk; field units require source metadata"
+      }
+    },
+    {
+      "integrity": {
+        "bytes_expected": 46337,
+        "bytes_actual": 46337,
+        "sha256_expected": "769b44e96f99bfd0abaa13d7aa666420dd78e2a5addb4e46fadb08719dcb01ff",
+        "sha256_actual": "769b44e96f99bfd0abaa13d7aa666420dd78e2a5addb4e46fadb08719dcb01ff",
+        "integrity_pass": true
+      },
+      "inspection": {
+        "source_id": "minem_capacity_1",
+        "filename": "minem_capacity_1_9_Capacidad_Instalada_de_Generaci_n_El_ctrica.csv",
+        "format": "csv",
+        "parser": {
+          "encoding": "cp1252",
+          "delimiter_detection": "sniffed"
+        },
+        "sheets": [
+          {
+            "sheet": null,
+            "row_count": 482,
+            "column_count": 6,
+            "columns": [
+              "TIPO_DE_MERCADO",
+              "NOMBRE_DE_EMPRESA",
+              "ORIGEN",
+              "TIPO_DE_SISTEMA",
+              "NOMBRE_DE_CENTRAL",
+              "POTENCIA_INSTALADA"
+            ],
+            "duplicate_rows": 0,
+            "empty_column_names": [],
+            "empty_fraction_by_column": {
+              "TIPO_DE_MERCADO": 0.0,
+              "NOMBRE_DE_EMPRESA": 0.0,
+              "ORIGEN": 0.0,
+              "TIPO_DE_SISTEMA": 0.0,
+              "NOMBRE_DE_CENTRAL": 0.0,
+              "POTENCIA_INSTALADA": 0.0
+            },
+            "preview": [
+              {
+                "TIPO_DE_MERCADO": "Mercado Eléctrico",
+                "NOMBRE_DE_EMPRESA": "Agro Industrial Paramonga S.A.A.",
+                "ORIGEN": "Térmico",
+                "TIPO_DE_SISTEMA": "Interconectado",
+                "NOMBRE_DE_CENTRAL": "C.T. PARAMONGA",
+                "POTENCIA_INSTALADA": "23.0000"
+              },
+              {
+                "TIPO_DE_MERCADO": "Mercado Eléctrico",
+                "NOMBRE_DE_EMPRESA": "Agroaurora S.A.C.",
+                "ORIGEN": "Térmico",
+                "TIPO_DE_SISTEMA": "Interconectado",
+                "NOMBRE_DE_CENTRAL": "C.T. AGROAURORA",
+                "POTENCIA_INSTALADA": "37.5000"
+              },
+              {
+                "TIPO_DE_MERCADO": "Mercado Eléctrico",
+                "NOMBRE_DE_EMPRESA": "Agroindustrias San Jacinto S.A.A.",
+                "ORIGEN": "Térmico",
+                "TIPO_DE_SISTEMA": "Interconectado",
+                "NOMBRE_DE_CENTRAL": "C.T. SAN JACINTO",
+                "POTENCIA_INSTALADA": "21.7100"
+              },
+              {
+                "TIPO_DE_MERCADO": "Mercado Eléctrico",
+                "NOMBRE_DE_EMPRESA": "Andean Power S.A.",
+                "ORIGEN": "Hidraúlico",
+                "TIPO_DE_SISTEMA": "Interconectado",
+                "NOMBRE_DE_CENTRAL": "C.H. CARHUAC",
+                "POTENCIA_INSTALADA": "20.0000"
+              },
+              {
+                "TIPO_DE_MERCADO": "Mercado Eléctrico",
+                "NOMBRE_DE_EMPRESA": "Asociación Santa Lucia de Chacas",
+                "ORIGEN": "Hidraúlico",
+                "TIPO_DE_SISTEMA": "Interconectado",
+                "NOMBRE_DE_CENTRAL": "C.H. HUALLÍN I",
+                "POTENCIA_INSTALADA": "3.0000"
+              }
+            ]
+          }
+        ],
+        "candidate_fields_only": {
+          "plant": [
+            "NOMBRE_DE_EMPRESA",
+            "NOMBRE_DE_CENTRAL"
+          ],
+          "company": [
+            "NOMBRE_DE_EMPRESA"
+          ],
+          "capacity": [
+            "POTENCIA_INSTALADA"
+          ],
+          "generation": [],
+          "time": [],
+          "hydrology": []
+        },
+        "semantic_validation": "HOLD: confirm units, time basis, reporting period and entity meaning from source documentation"
+      }
+    },
+    {
+      "integrity": {
+        "bytes_expected": 29448,
+        "bytes_actual": 29448,
+        "sha256_expected": "312133070be63e535cc6c84f4c29aff79ec9f3a835e6b1f5ed0b89fba9573e17",
+        "sha256_actual": "312133070be63e535cc6c84f4c29aff79ec9f3a835e6b1f5ed0b89fba9573e17",
+        "integrity_pass": true
+      },
+      "inspection": {
+        "source_id": "minem_capacity_2",
+        "filename": "minem_capacity_2_9_Capacidad_Instalada_de_Generaci_n_El_ctrica.xlsx",
+        "format": "xlsx",
+        "parser": {
+          "engine": "openpyxl"
+        },
+        "sheets": [
+          {
+            "sheet": "Hoja1",
+            "row_count_including_header_candidates": 483,
+            "column_count": 6,
+            "first_nonempty_row_index_zero_based": 0,
+            "candidate_header": [
+              "TIPO_DE_MERCADO",
+              "NOMBRE_DE_EMPRESA",
+              "ORIGEN",
+              "TIPO_DE_SISTEMA",
+              "NOMBRE_DE_CENTRAL",
+              "POTENCIA_INSTALADA"
+            ],
+            "preview_first_8_rows": [
+              [
+                "TIPO_DE_MERCADO",
+                "NOMBRE_DE_EMPRESA",
+                "ORIGEN",
+                "TIPO_DE_SISTEMA",
+                "NOMBRE_DE_CENTRAL",
+                "POTENCIA_INSTALADA"
+              ],
+              [
+                "Mercado Eléctrico",
+                "Agro Industrial Paramonga S.A.A.",
+                "Térmico",
+                "Interconectado",
+                "C.T. PARAMONGA",
+                "23.0000"
+              ],
+              [
+                "Mercado Eléctrico",
+                "Agroaurora S.A.C.",
+                "Térmico",
+                "Interconectado",
+                "C.T. AGROAURORA",
+                "37.5000"
+              ],
+              [
+                "Mercado Eléctrico",
+                "Agroindustrias San Jacinto S.A.A.",
+                "Térmico",
+                "Interconectado",
+                "C.T. SAN JACINTO",
+                "21.7100"
+              ],
+              [
+                "Mercado Eléctrico",
+                "Andean Power S.A.",
+                "Hidraúlico",
+                "Interconectado",
+                "C.H. CARHUAC",
+                "20.0000"
+              ],
+              [
+                "Mercado Eléctrico",
+                "Asociación Santa Lucia de Chacas",
+                "Hidraúlico",
+                "Interconectado",
+                "C.H. HUALLÍN I",
+                "3.0000"
+              ],
+              [
+                "Mercado Eléctrico",
+                "Atria Energía S.A.C.",
+                "Hidraúlico",
+                "Interconectado",
+                "C.H. PURMACANA",
+                "1.8000"
+              ],
+              [
+                "Mercado Eléctrico",
+                "Bioenergía del Chira S.A.",
+                "Térmico",
+                "Interconectado",
+                "C.T. CAÑA BRAVA",
+                "14.0000"
+              ]
+            ]
+          }
+        ],
+        "candidate_fields_only": {
+          "plant": [
+            "NOMBRE_DE_EMPRESA",
+            "NOMBRE_DE_CENTRAL"
+          ],
+          "company": [
+            "NOMBRE_DE_EMPRESA"
+          ],
+          "capacity": [
+            "POTENCIA_INSTALADA"
+          ],
+          "generation": [],
+          "time": [],
+          "hydrology": []
+        },
+        "semantic_validation": "HOLD: confirm units, time basis, reporting period and entity meaning from source documentation"
+      }
+    },
+    {
+      "integrity": {
+        "bytes_expected": 536847,
+        "bytes_actual": 536847,
+        "sha256_expected": "d026730d3a22327fd47d79d7db9a97d941fcabd80ed5ec84e2b4238d84e9fa97",
+        "sha256_actual": "d026730d3a22327fd47d79d7db9a97d941fcabd80ed5ec84e2b4238d84e9fa97",
+        "integrity_pass": true
+      },
+      "inspection": {
+        "source_id": "minem_company_directory_2",
+        "filename": "minem_company_directory_2_10_Directorio_de_Empresas_del_Sector_en_Energ_as_y_minas.xlsx",
+        "format": "xlsx",
+        "parser": {
+          "engine": "openpyxl"
+        },
+        "sheets": [
+          {
+            "sheet": "Hoja1",
+            "row_count_including_header_candidates": 8841,
+            "column_count": 7,
+            "first_nonempty_row_index_zero_based": 0,
+            "candidate_header": [
+              "NO_DOCUMENTO",
+              "EMPRESA",
+              "EMAIL",
+              "DOMICILIO",
+              "REPRESENTANTE",
+              "TELEFONO",
+              "FUENTE"
+            ],
+            "preview_first_8_rows": [
+              [
+                "NO_DOCUMENTO",
+                "EMPRESA",
+                "EMAIL",
+                "DOMICILIO",
+                "REPRESENTANTE",
+                "TELEFONO",
+                "FUENTE"
+              ],
+              [
+                "20607143669",
+                "S.M.R.L. LAS ANIMAS",
+                "",
+                "  -",
+                "",
+                "",
+                "MINERAS"
+              ],
+              [
+                "20607129097",
+                "S.M.R.L. SERPIENTE DE ORO 2016",
+                "",
+                " PSJE. SIMON BOLIVAR MZ. E LT 16 -",
+                "",
+                "",
+                "MINERAS"
+              ],
+              [
+                "20607062863",
+                "SOCIEDAD MINERA DE RESPONSABILIDAD LIMITADA SALKANTAY I 18",
+                "",
+                "  -",
+                "",
+                "",
+                "MINERAS"
+              ],
+              [
+                "20606993049",
+                "S.M.R.L. MINA CARLITOS",
+                "",
+                "JR. JR. TUMBES N° 451 -",
+                "",
+                "",
+                "MINERAS"
+              ],
+              [
+                "20606731397",
+                "S.M.R.L. NIÑO REY I",
+                "",
+                " ASOCIACION HIJOS DE APURIMAC MZ P LT 25 -",
+                "",
+                "",
+                "MINERAS"
+              ],
+              [
+                "20606588578",
+                "SOCIEDAD MINERA DE RESPONSABILIDAD LIMITADA TAURUS 2017",
+                "",
+                "  -",
+                "",
+                "",
+                "MINERAS"
+              ],
+              [
+                "20606578980",
+                "SOCIEDAD MINERA DE RESPONSABILIDAD LIMITADA JEANNE LINDA XXXIII",
+                "",
+                "  -",
+                "",
+                "",
+                "MINERAS"
+              ]
+            ]
+          }
+        ],
+        "candidate_fields_only": {
+          "plant": [],
+          "company": [
+            "EMPRESA"
+          ],
+          "capacity": [],
+          "generation": [],
+          "time": [],
+          "hydrology": []
+        },
+        "semantic_validation": "HOLD: confirm units, time basis, reporting period and entity meaning from source documentation"
+      }
+    }
+  ],
+  "limitations": [
+    "OSINERGMIN GIS is a 2014 inventory and has unresolved reuse-rights status.",
+    "MINEM CSV/XLSX pairs are alternate formats of two datasets, not independent sources.",
+    "Capacity and company directory are metadata, not generation time series.",
+    "Candidate header matching is exploratory and does not establish physical units.",
+    "No COES Ptomedicodi, basin, reservoir or hydrological station relationship is inferred."
+  ]
+}

@@ -1,4 +1,3 @@
-import json
 
 from scripts.probe_coes_generation_snapshot_diff import compare_snapshots
 

@@ -1,5 +1,7 @@
 import json
+
 from scripts.probe_coes_generation_meters import INTERVAL_FIELDS, parse_rows, profile_rows
+
 
 def test_parse_rows_discards_json_reference_entries():
     payload = json.dumps([{"Ptomedicodi": "point-1", "h1": 12.5}, {"$ref": "1"}]).encode()

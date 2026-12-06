@@ -1,0 +1,20 @@
+{
+  "retrieved_at_utc": "2026-12-06T18:04:25.296258+00:00",
+  "source_url": "https://appserver.coes.org.pe/waMediciones/api/Mediciones",
+  "http_status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "catalog_records": 177,
+  "catalog_unique_point_ids": 177,
+  "meter_files": [
+    "outputs\\coes_generation_probe\\coes_medidores_generacion_post_2024.json",
+    "outputs\\coes_generation_probe\\coes_medidores_generacion_post_2025.json"
+  ],
+  "meter_unique_point_ids": 432,
+  "exact_catalog_matches": 0,
+  "unmatched_meter_point_ids": 432,
+  "crosswalk_rows": 432,
+  "plant_identity_verified": false,
+  "units_verified": false,
+  "training_authorized": false,
+  "interpretation": "Exact Ptomedicodi matches resolve only the point-to-equipment catalogue relationship. They do not establish generating plant identity, company, measurement boundary, engineering units, temporal semantics or research-use terms."
+}

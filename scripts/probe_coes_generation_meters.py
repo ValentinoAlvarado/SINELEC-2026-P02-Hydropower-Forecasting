@@ -4,7 +4,11 @@ The COES response uses case-sensitive JSON keys (e.g. Ptomedicodi, h1-h96).
 Profiling is case-insensitive but raw responses are never transformed here.
 """
 from __future__ import annotations
-import argparse, hashlib, json, time
+
+import argparse
+import hashlib
+import json
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.error import HTTPError, URLError

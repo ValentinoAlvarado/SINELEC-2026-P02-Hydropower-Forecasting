@@ -23,3 +23,12 @@ outputs/runs/*
 outputs/autogluon/*
 !outputs/autogluon/README.md
 !outputs/runs/README.md
+
+# Local IDE configuration
+.idea/
+
+# Python generated package metadata
+*.egg-info/
+
+# AutoGluon generated artifacts
+outputs/autogluon/
