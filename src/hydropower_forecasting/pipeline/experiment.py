@@ -81,7 +81,7 @@ def run_experiment(
     config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
     registry = yaml.safe_load(plants_path.read_text(encoding="utf-8")) or {}
     if not isinstance(config, dict) or not isinstance(config.get("data"), dict):
-        raise ValueError("Experiment config must contain a data mapping.")
+        raise TypeError("Experiment config must contain a data mapping.")
     root = config_path.parent.parent
     run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ") + "_" + uuid.uuid4().hex[:8]
     output_dir = (
