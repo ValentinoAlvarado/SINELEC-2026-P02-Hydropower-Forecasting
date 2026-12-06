@@ -7,6 +7,8 @@ project:
   target_variable: generation_energy_mwh
   target_unit: MWh
   target_interval: 1D
+  target_timestamp_semantics: interval_start
+  forecast_origin_rule: immediately_before_target_interval_start
   random_seed: 20261205
 execution:
   device: auto
