@@ -425,6 +425,44 @@ def _persist_quality_control(
     )
     return report["artifacts"]
 
+
+def _select_common_origin_holdout(
+    data: pd.DataFrame,
+    horizon: int,
+    anchor_horizon: int,
+    timestamp_column: str,
+) -> pd.DataFrame:
+    """Select the first H days of one shared maximum-horizon evaluation window."""
+    if horizon < 1 or anchor_horizon < horizon:
+        raise TimeSeriesExperimentError(
+            "Evaluation horizon must be positive and no longer than the common-origin anchor."
+        )
+    short_entities = [
+        str(entity) for entity, group in data.groupby(ID_COLUMN, sort=False)
+        if len(group) < anchor_horizon
+    ]
+    if short_entities:
+        raise TimeSeriesExperimentError(
+            f"Entities do not cover the common {anchor_horizon}-step evaluation window: "
+            f"{short_entities}."
+        )
+    anchor_block = data.groupby(ID_COLUMN, sort=False).tail(anchor_horizon)
+    test = (
+        anchor_block.groupby(ID_COLUMN, sort=False)
+        .head(horizon)
+        .sort_values([ID_COLUMN, timestamp_column])
+        .reset_index(drop=True)
+    )
+    first_times = test.groupby(ID_COLUMN, sort=False)[timestamp_column].first()
+    full_windows = test.groupby(ID_COLUMN, sort=False)[timestamp_column].apply(
+        lambda values: tuple(values)
+    )
+    if first_times.nunique() != 1 or full_windows.nunique() != 1:
+        raise TimeSeriesExperimentError(
+            "All entities must share the same aligned holdout timestamps and common origin."
+        )
+    return test
+
 def validate_experiment_frame(
     frame: pd.DataFrame,
     config: dict[str, Any],
@@ -803,27 +841,14 @@ def run_experiment(
         raise TimeSeriesExperimentError(
             f"prediction_length_steps={horizon} exceeds common_origin_horizon_steps={anchor_horizon}."
         )
-    short_entities = [
-        str(entity) for entity, group in data.groupby(ID_COLUMN, sort=False)
-        if len(group) < anchor_horizon
-    ]
-    if short_entities:
-        raise TimeSeriesExperimentError(
-            f"Entities do not cover the common {anchor_horizon}-step evaluation window: "
-            f"{short_entities}."
-        )
-    anchor_block = data.groupby(ID_COLUMN, sort=False).tail(anchor_horizon)
-    test = (
-        anchor_block.groupby(ID_COLUMN, sort=False)
-        .head(horizon)
-        .sort_values([ID_COLUMN, timestamp_column])
-        .reset_index(drop=True)
+    test = _select_common_origin_holdout(
+        data, horizon, anchor_horizon, timestamp_column
     )
     first_timestamps = test.groupby(ID_COLUMN, sort=False)[timestamp_column].first()
     first_origins = test.groupby(ID_COLUMN, sort=False)[forecast_origin_column].first()
-    if first_timestamps.nunique() != 1 or first_origins.nunique() != 1:
+    if first_origins.nunique() != 1:
         raise TimeSeriesExperimentError(
-            "All entities must share one common forecast origin and one aligned holdout start."
+            "All entities must share one common forecast origin."
         )
     common_origin = first_origins.iloc[0]
     first_target_timestamp = first_timestamps.iloc[0]
