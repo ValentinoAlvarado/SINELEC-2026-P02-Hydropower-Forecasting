@@ -116,6 +116,7 @@ def run_experiment(config_path: str | Path = "configs/experiment.yaml",
             return finish("FAIL", f"invalid_observations:{path.name}:{errors}")
         frames.append(frame)
     observations = pd.concat(frames, ignore_index=True)
+    observations["value"] = pd.to_numeric(observations["value"], errors="raise")
     approved = {str(item["entity_id"]): item for item in registry.get("plants", [])
                 if item.get("evidence_status") == "PASS" and item.get("entity_id")}
     if not approved:
