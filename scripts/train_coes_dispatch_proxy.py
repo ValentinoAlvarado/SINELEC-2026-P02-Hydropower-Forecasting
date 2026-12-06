@@ -92,7 +92,16 @@ def run_training(config_path: Path) -> dict:
     if len(train) < int(config["minimum_training_rows"]) or test.empty:
         raise ValueError(f"Insufficient chronological split: train={len(train)}, test={len(test)}.")
     columns = [*feature_columns, TARGET]
-    train_data, test_data = train[columns].copy(), test[columns].copy()
+    train_ordered = train.sort_values(config["timestamp_column"]).reset_index(drop=True)
+    validation_rows = max(1, int(np.ceil(len(train_ordered) * 0.15)))
+    if len(train_ordered) - validation_rows < int(config["minimum_training_rows"]):
+        raise ValueError("Insufficient rows for chronological inner train/validation split.")
+    train_core = train_ordered.iloc[:-validation_rows].copy()
+    tuning_data = train_ordered.iloc[-validation_rows:][columns].copy()
+    if train_core[config["timestamp_column"]].max() >= train_ordered.iloc[-validation_rows][config["timestamp_column"]]:
+        raise ValueError("Inner validation must be strictly later than inner training.")
+    train_data = train_core[columns].copy()
+    test_data = test[columns].copy()
     torch.manual_seed(int(config["seed"]))
     torch.cuda.manual_seed_all(int(config["seed"]))
     torch.cuda.synchronize()
@@ -105,7 +114,7 @@ def run_training(config_path: Path) -> dict:
         quantile_levels=QUANTILES, path=str(output / "predictor"), verbosity=2,
     )
     predictor.fit(
-        train_data=train_data, presets="medium_quality",
+        train_data=train_data, tuning_data=tuning_data, presets="medium_quality",
         hyperparameters=config["hyperparameters"], time_limit=int(config["time_limit_seconds"]),
         num_bag_folds=0, num_stack_levels=0, auto_stack=False,
         num_gpus=1, fit_weighted_ensemble=False,
@@ -142,6 +151,7 @@ def run_training(config_path: Path) -> dict:
         "dataset_sha256": hashlib.sha256(dataset_path.read_bytes()).hexdigest().upper(),
         "rows_total_after_lags": len(data),
         "train_rows": len(train_data),
+        "inner_validation_rows": len(tuning_data),
         "holdout_rows": len(test_data),
         "train_end": str(train[config["timestamp_column"]].max()),
         "holdout_start": str(test[config["timestamp_column"]].min()),
