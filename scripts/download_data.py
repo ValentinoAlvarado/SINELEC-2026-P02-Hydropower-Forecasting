@@ -2,14 +2,17 @@
 from __future__ import annotations
 import argparse
 from pathlib import Path
+import sys
 import yaml
-from hydropower_forecasting.data import AcquisitionError, acquire_source
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+from hydropower_forecasting.data import AcquisitionError, acquire_source  # noqa: E402
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", default="configs/data.yaml")
-    parser.add_argument("--raw-dir", default="data/raw")
-    parser.add_argument("--manifest-dir", default="data/manifests")
+    parser.add_argument("--config", default=str(ROOT / "configs/data.yaml"))
+    parser.add_argument("--raw-dir", default=str(ROOT / "data/raw"))
+    parser.add_argument("--manifest-dir", default=str(ROOT / "data/manifests"))
     args = parser.parse_args()
     config = yaml.safe_load(Path(args.config).read_text(encoding="utf-8")) or {}
     sources = config.get("download_sources", [])
