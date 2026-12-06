@@ -1,9 +1,9 @@
 name: quality
 on:
   push:
-    branches: [main]
+    branches: [main, feature/p02-coes-charcani-audit]
   pull_request:
-    branches: [main]
+    branches: [main, feature/p02-scientific-pipeline]
 jobs:
   tests:
     runs-on: ubuntu-latest

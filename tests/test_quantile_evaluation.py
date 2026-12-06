@@ -7,7 +7,7 @@ def test_quantile_walk_forward_produces_oos_predictions_and_pinball_scores():
     dates = pd.date_range("2026-01-01", periods=n, freq="D", tz="UTC")
     frame = pd.DataFrame({
         "observed_at": dates,
-        "available_at": dates + pd.Timedelta(hours=1),
+        "available_at": dates + pd.Timedelta(1, unit="h"),
         "target": np.linspace(10., 20., n),
         "lag": np.r_[np.nan, np.linspace(9., 19.75, n - 1)],
     })

@@ -9,13 +9,15 @@ description = "Probabilistic day-ahead hydropower generation forecasting for sel
 requires-python = ">=3.13,<3.14"
 dependencies = [
   "numpy>=2.1",
-  "pandas>=2.2",
+  "pandas>=2.2,<2.4",
+  "python-dateutil>=2.8,<3",
   "PyYAML>=6.0",
   "scikit-learn>=1.6",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.3", "ruff>=0.9", "nbformat>=5.10", "ipykernel>=6.29"]
+autogluon = ["autogluon.tabular==1.6.3"]
 # Install only when a concrete GPU model requires PyTorch.
 torch = ["torch==2.9.0"]
 

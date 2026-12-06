@@ -5,9 +5,9 @@ from hydropower_forecasting.evaluation import walk_forward_evaluate
 def test_unavailable_training_label_is_excluded_until_publication():
     n = 30
     dates = pd.date_range("2026-01-01", periods=n, freq="D", tz="UTC")
-    available = dates + pd.Timedelta(hours=1)
+    available = dates + pd.Timedelta(1, unit="h")
     available = available.to_series(index=range(n))
-    available.iloc[19] = dates[20] + pd.Timedelta(hours=1)
+    available.iloc[19] = dates[20] + pd.Timedelta(1, unit="h")
     frame = pd.DataFrame({
         "observed_at": dates,
         "available_at": available.to_numpy(),
