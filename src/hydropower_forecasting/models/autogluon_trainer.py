@@ -169,15 +169,27 @@ def _extract_quantile_predictions(predictor: Any, x_test: pd.DataFrame,
         raise AutoGluonIntegrationError(
             "TabularPredictor returned a point Series, not quantile forecasts."
         )
-    frame = pd.DataFrame(result)
-    expected = [str(float(q)) for q in quantiles]
-    normalized = {str(column): column for column in frame.columns}
-    if not all(key in normalized for key in expected):
+    if isinstance(result, pd.DataFrame):
+        frame = result.copy()
+        expected = [str(float(q)) for q in quantiles]
+        normalized = {str(column): column for column in frame.columns}
+        if all(key in normalized for key in expected):
+            return pd.DataFrame({f"q{q:g}": frame[normalized[str(float(q))]].to_numpy()
+                                 for q in quantiles})
+        if frame.shape == (len(x_test), len(quantiles)):
+            return pd.DataFrame({f"q{q:g}": frame.iloc[:, index].to_numpy()
+                                 for index, q in enumerate(quantiles)})
         raise AutoGluonIntegrationError(
-            f"Quantile output columns {list(frame.columns)!r} do not match {expected!r}."
+            f"Quantile DataFrame shape/columns {frame.shape}/{list(frame.columns)!r} "
+            f"do not match {len(quantiles)} requested quantiles."
         )
-    return pd.DataFrame({f"q{q:g}": frame[normalized[str(float(q))]].to_numpy()
-                         for q in quantiles})
+    array = np.asarray(result)
+    if array.ndim != 2 or array.shape != (len(x_test), len(quantiles)):
+        raise AutoGluonIntegrationError(
+            f"AutoGluon did not return a quantile matrix; got shape {array.shape}."
+        )
+    return pd.DataFrame({f"q{q:g}": array[:, index]
+                         for index, q in enumerate(quantiles)})
 
 
 def walk_forward_autogluon_evaluate(
@@ -286,14 +298,18 @@ def _git_commit(root: Path) -> str | None:
 
 
 def run_autogluon_experiment(config_path: str | Path) -> dict[str, Any]:
-    """Run the project's real-data gate and create BLOCKED manifest when unavailable.
+    """Run AutoGluon on the same per-entity outer folds as the established pipeline."""
+    from hydropower_forecasting.data.processing import (
+        ProcessingError, build_causal_generation_features,
+    )
+    from hydropower_forecasting.pipeline.experiment import run_experiment
+    from hydropower_forecasting.validation.temporal import validate_observations
 
-    This entry point intentionally does not manufacture a dataset. It accepts
-    only canonical processed folds supplied by a validated project pipeline.
-    """
     config_path = Path(config_path).resolve()
     config = load_autogluon_config(config_path)
     root = config_path.parent.parent
+    experiment_path = (root / config.get("experiment_config", "configs/experiment.yaml")).resolve()
+    plants_path = (root / config.get("plants_config", "configs/plants.yaml")).resolve()
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + "_" + uuid.uuid4().hex[:8]
     out = (root / config.get("runs_dir", "outputs/autogluon") / run_id).resolve()
     out.mkdir(parents=True, exist_ok=False)
@@ -302,20 +318,148 @@ def run_autogluon_experiment(config_path: str | Path) -> dict[str, Any]:
         "status": "BLOCKED", "reason": None, "git_commit": _git_commit(root),
         "python": platform.python_version(), "platform": platform.platform(),
         "autogluon_version": None, "config": config, "config_sha256": _sha256(config_path),
+        "experiment_config_sha256": _sha256(experiment_path) if experiment_path.is_file() else None,
+        "plants_config_sha256": _sha256(plants_path) if plants_path.is_file() else None,
         "target": TARGET, "problem_type": config["problem_type"],
         "eval_metric": config["eval_metric"], "seed": config.get("seed", 20261205),
-        "data_hashes": [], "models": [], "metrics": {},
-        "warnings": ["Outer scientific partitions must be supplied by the existing walk-forward pipeline."],
+        "data_hashes": [], "models": [], "metrics": {}, "fold_protocol": {},
+        "warnings": [],
     }
+    def finish(status: str, reason: str) -> dict[str, Any]:
+        manifest["status"], manifest["reason"] = status, reason
+        manifest_path = out / "training_manifest.json"
+        manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False, default=str),
+                                 encoding="utf-8")
+        return {"status": status, "reason": reason, "run_id": run_id,
+                "output_dir": str(out), "manifest_path": str(manifest_path),
+                "metrics": manifest["metrics"]}
     try:
         manifest["autogluon_version"] = importlib.metadata.version("autogluon.tabular")
     except importlib.metadata.PackageNotFoundError:
-        manifest["reason"] = "optional_dependency_not_installed"
-    else:
-        manifest["reason"] = "validated_scientific_partitions_not_available_to_cli"
-    (out / "training_manifest.json").write_text(
-        json.dumps(manifest, indent=2, ensure_ascii=False, default=str), encoding="utf-8"
+        return finish("BLOCKED", "optional_dependency_not_installed")
+    if not experiment_path.is_file() or not plants_path.is_file():
+        return finish("BLOCKED", "project_or_plant_config_missing")
+    project_config = yaml.safe_load(experiment_path.read_text(encoding="utf-8"))
+    registry = yaml.safe_load(plants_path.read_text(encoding="utf-8")) or {}
+    raw_dir = (root / project_config["data"]["raw_dir"]).resolve()
+    files = sorted(raw_dir.rglob("*.csv")) if raw_dir.exists() else []
+    if not files:
+        return finish("BLOCKED", "no_real_hydropower_csv_files")
+    frames = []
+    for path in files:
+        try:
+            frame = pd.read_csv(path)
+        except Exception as exc:
+            return finish("BLOCKED", f"csv_read_error:{path.name}:{exc}")
+        errors = validate_observations(frame)
+        if errors:
+            return finish("BLOCKED", f"invalid_observations:{path.name}:{errors}")
+        manifest["data_hashes"].append({
+            "path": str(path.relative_to(root)), "sha256": _sha256(path),
+            "bytes": path.stat().st_size,
+        })
+        frames.append(frame)
+    observations = pd.concat(frames, ignore_index=True)
+    observations["value"] = pd.to_numeric(observations["value"], errors="raise")
+    project = project_config["project"]
+    if project.get("target_variable") != TARGET:
+        return finish("BLOCKED", "project_target_mismatch")
+    target_unit = project.get("target_unit")
+    approved = {}
+    for item in registry.get("plants", []):
+        required = ("entity_id", "plant_name", "primary_source", "target_unit", "source_refs")
+        if (item.get("evidence_status") == "PASS"
+                and all(item.get(key) for key in required)
+                and item.get("target_unit") == target_unit):
+            approved[str(item["entity_id"])] = item
+    if not approved:
+        return finish("BLOCKED", "no_evidence_approved_plant_cohort")
+    target_long = observations.loc[
+        (observations["variable"] == TARGET)
+        & observations["entity_id"].astype(str).isin(approved)
+    ].copy()
+    if target_long.empty or target_long["unit"].nunique() != 1 or target_long["unit"].iloc[0] != target_unit:
+        return finish("BLOCKED", "target_missing_or_unit_incompatible")
+    target_long = target_long.rename(columns={"value": TARGET})
+    horizon = int(project["forecast_horizon_days"][0])
+    try:
+        features = build_causal_generation_features(
+            target_long[["entity_id", "observed_at", "available_at", TARGET]], TARGET,
+            project_config["features"]["generation_lags_days"],
+            project_config["features"]["rolling_windows_days"],
+            forecast_horizon_days=horizon,
+        )
+    except ProcessingError as exc:
+        return finish("BLOCKED", f"causal_feature_construction_failed:{exc}")
+    feature_columns = (
+        [f"{TARGET}_lag_{lag}" for lag in project_config["features"]["generation_lags_days"]]
+        + [f"{TARGET}_rolling_mean_{window}" for window in project_config["features"]["rolling_windows_days"]]
+        + ["day_of_week", "month", "day_of_year"]
     )
-    return {"status": manifest["status"], "reason": manifest["reason"],
-            "run_id": run_id, "output_dir": str(out),
-            "manifest_path": str(out / "training_manifest.json")}
+    if config.get("feature_columns") not in (None, [], "from_project"):
+        requested = list(config["feature_columns"])
+        if requested != feature_columns:
+            return finish("BLOCKED", "configured_features_do_not_match_project_feature_builder")
+    # Run the established baselines first. They use the same input cohort, feature
+    # builder, origin rule and outer folds; AutoGluon predictions are aligned to them below.
+    baseline_result = run_experiment(experiment_path, plants_path)
+    if baseline_result["status"] != "COMPLETED_RAW_METRICS_ONLY":
+        return finish("BLOCKED", f"baseline_pipeline_not_ready:{baseline_result['reason']}")
+    point_path = Path(baseline_result["output_dir"]) / "point_predictions.csv"
+    quantile_path = Path(baseline_result["output_dir"]) / "quantile_predictions.csv"
+    point_baselines = pd.read_csv(point_path) if point_path.is_file() else pd.DataFrame()
+    quantile_baseline = pd.read_csv(quantile_path) if quantile_path.is_file() else pd.DataFrame()
+    manifest["baseline_run_id"] = baseline_result["run_id"]
+    manifest["baseline_manifest_path"] = baseline_result["manifest_path"]
+    manifest["fold_protocol"] = {
+        "strategy": project_config["backtest"]["strategy"],
+        "min_train_days": project_config["backtest"]["min_train_days"],
+        "step_days": project_config["backtest"]["step_days"],
+        "horizon_days": horizon,
+        "label_and_feature_availability": "available_at <= origin_time",
+        "test_used_for_selection": False,
+        "autogluon_internal_validation": "chronological tail of outer training fold only",
+        "num_bag_folds": 0, "num_stack_levels": 0,
+    }
+    all_predictions = []
+    for entity_id, entity_frame in features.groupby("entity_id", sort=True):
+        result = walk_forward_autogluon_evaluate(
+            entity_frame, feature_columns, config, out, str(entity_id),
+            min_train_days=project_config["backtest"]["min_train_days"],
+            step_days=project_config["backtest"]["step_days"],
+            horizon_days=horizon, seed=int(config.get("seed", project_config["project"]["random_seed"])),
+        )
+        if not result["predictions"].empty:
+            all_predictions.append(result["predictions"])
+            manifest["metrics"][str(entity_id)] = result["metrics"]
+    if not all_predictions:
+        return finish("BLOCKED", "no_eligible_autogluon_walk_forward_folds")
+    ag_predictions = pd.concat(all_predictions, ignore_index=True)
+    ag_predictions.to_csv(out / "autogluon_predictions.csv", index=False)
+    baseline_rows = []
+    for entity_id, ag_group in ag_predictions.groupby("entity_id"):
+        if not point_baselines.empty:
+            base = point_baselines.loc[point_baselines["entity_id"].astype(str) == str(entity_id)]
+            for model_name, model_frame in base.groupby("model"):
+                aligned = ag_group.merge(model_frame, on=["timestamp", "origin_time", "actual"], suffixes=("_ag", "_base"))
+                if not aligned.empty:
+                    baseline_rows.append({"entity_id": str(entity_id), "model": model_name,
+                        "n_common": len(aligned), "mae": mae(aligned["actual"].to_numpy(), aligned["prediction"].to_numpy()),
+                        "rmse": rmse(aligned["actual"].to_numpy(), aligned["prediction"].to_numpy())})
+        if not quantile_baseline.empty:
+            baseq = quantile_baseline.loc[quantile_baseline["entity_id"].astype(str) == str(entity_id)]
+            alignedq = ag_group.merge(baseq, on=["timestamp", "origin_time", "actual"], suffixes=("_ag", "_base"))
+            if not alignedq.empty:
+                for q in config["quantile_levels"]:
+                    key = f"q{float(q):g}"
+                    if key in alignedq:
+                        baseline_rows.append({"entity_id": str(entity_id),
+                            "model": f"hist_gradient_boosting_{key}", "n_common": len(alignedq),
+                            "pinball_loss": pinball_loss(alignedq["actual"].to_numpy(),
+                                                         alignedq[f"{key}_base"].to_numpy(), float(q))})
+    if baseline_rows:
+        pd.DataFrame(baseline_rows).to_csv(out / "baseline_comparison.csv", index=False)
+    manifest["models"] = ["AutoGluon Tabular quantile predictor"]
+    manifest["prediction_rows"] = len(ag_predictions)
+    manifest["comparison_rows"] = len(baseline_rows)
+    return finish("COMPLETED", "walk_forward_quantile_evaluation_completed")
