@@ -104,3 +104,30 @@ undated rows preserves those rows and exposes them for subsequent resolution.
 Neither status establishes units, interval statistic, measurement boundary,
 plant identity, licence or target suitability. No daily MWh aggregation,
 imputation or model training is authorized.
+
+
+## COES hydro technical-sheet inventory (77 elements)
+
+The user-provided COES inventory screenshots identify 77 hydroelectric technical
+sheet elements. The catalog is stored in
+`configs/coes_hydro_technical_sheets.json`. Every detail page follows the
+verified URL contract:
+
+```
+https://www.coes.org.pe/Portal/equipamiento/fichatecnica/IndexDetalle?idFicha=31&idElemento={id_elemento}
+```
+
+Acquire the original HTML pages (without manual opening) using:
+
+```powershell
+python scripts/acquire_coes_hydro_technical_sheets.py
+```
+
+The downloader stores one byte-preserved HTML response and SHA-256 manifest
+per element under `data/raw/coes/technical_sheets/`, plus an acquisition
+summary. This is a raw acquisition stage, not yet a technical-field extraction:
+the COES page may render some details dynamically. Inspect the saved HTML and
+identify any secondary data endpoints before claiming that capacity, head,
+turbine, reservoir or regulation fields have been extracted. Inventory names
+and companies are transcribed from the supplied screenshots and are not a
+substitute for the COES detail-page contents.
