@@ -64,6 +64,27 @@ targets:
         - calendar__day_of_year_sin
         - calendar__day_of_year_cos
         - calendar__is_weekend
+      regulation_metadata_time_expansion:
+        categorical_source: regulation_regime
+        allowed_levels:
+          - run_of_river
+          - pondage
+          - daily_regulation
+          - weekly_regulation
+          - seasonal_regulation
+          - multi_day_regulation
+        numeric_source:
+          - effective_capacity_mw
+          - gross_head_m
+        required_status: VERIFIED
+        required_vintage_columns:
+          - metadata_available_at
+          - metadata_valid_from
+          - metadata_valid_to
+        temporal_rule: metadata_available_at <= forecast_origin AND metadata_valid_from <= target_date <= metadata_valid_to
+        encoding: one_hot_regulation_regime_plus_numeric_known_covariates
+        auto_gulon_native_static_features: false
+        note: Explicitly time-expand approved constant plant metadata into known covariates; split entity into validity epochs if values change.
       future_vintage_required:
         - senamhi_nwp_daily__precipitation_forecast_mm
         - senamhi_nwp_daily__air_temperature_forecast_c
@@ -78,7 +99,7 @@ targets:
       - useful_reservoir_capacity_m3
       - turbine_type
       - regulation_regime
-    static_feature_note: Chronos2 does not natively consume AutoGluon static_features; do not silently inject these as dynamic covariates. Evaluate a static-capable model separately if needed.
+    static_feature_note: Chronos2 is not passed AutoGluon static_features. The approved regulation regime is one-hot encoded and effective capacity/gross head are repeated as explicitly verified known covariates over historical/future timestamps, with metadata_available_at and validity-period checks.
 
   exploratory_15min_active_power_mw:
     scientific_role: secondary_operational_resolution_experiment
