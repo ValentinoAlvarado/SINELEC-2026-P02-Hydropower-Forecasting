@@ -66,6 +66,25 @@ def walk_items(node, path=(), parent_ids=()):
         yield current_path, current_ids, node
 
 
+
+
+def select_item_collection(payload: dict):
+    """Select one canonical COES hierarchy, avoiding duplicated flattened nodes.
+
+    ListaTreeItems is the canonical nested tree in the acquired COES payloads.
+    ListaAllItems repeats descendants as top-level entries as well as nesting
+    them under parents, which causes the same Ftitcodi to be emitted twice.
+    Fall back only when the tree is absent/empty (e.g. older/minimal payloads).
+    """
+    tree_items = payload.get("ListaTreeItems")
+    if isinstance(tree_items, list) and tree_items:
+        return "ListaTreeItems", tree_items
+    all_items = payload.get("ListaAllItems")
+    if isinstance(all_items, list) and all_items:
+        return "ListaAllItems", all_items
+    return ("ListaTreeItems", tree_items or []) if isinstance(tree_items, list) else ("ListaAllItems", all_items or [])
+
+
 def resolve_unit(node):
     for key in ("ItemUnidadDesc", "Ftpropunidad", "Propunidad", "Concepunid", "ItemUnidad"):
         value = clean_text(node.get(key))
@@ -170,7 +189,8 @@ def extract(input_dir: Path, output_dir: Path, catalog_path: Path | None = Path(
             }
             fichas.append(ficha_record)
 
-            for hierarchy_path, hierarchy_ids, item in walk_items(payload.get("ListaAllItems") or []):
+            item_collection_name, item_collection = select_item_collection(payload)
+            for hierarchy_path, hierarchy_ids, item in walk_items(item_collection):
                 raw_value = item.get("Valor")
                 label = (item.get("Propnomb") or item.get("Ftpropnomb") or
                          item.get("Concepdesc") or item.get("Ftitnombre") or "")
@@ -193,6 +213,7 @@ def extract(input_dir: Path, output_dir: Path, catalog_path: Path | None = Path(
                     "item_modified_by": item.get("ItemUsuariomodif"),
                     "item_modified_at_raw": item.get("ItemFechamodif"),
                     "source_file": path.name, "source_sha256": source_hash,
+                    "source_collection": item_collection_name,
                 })
 
             for group_key in ("ListaEquipo", "ListaGrupo"):
