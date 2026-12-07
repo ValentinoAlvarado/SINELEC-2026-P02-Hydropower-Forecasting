@@ -1123,6 +1123,45 @@ def _interval_metrics(
     return metrics
 
 
+def _annotate_and_select_horizon_lead(
+    predictions: pd.DataFrame,
+    horizon: int,
+    *,
+    entity_column: str = ID_COLUMN,
+    timestamp_column: str = AG_TIME_COLUMN,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Annotate the full forecast path and isolate exactly the requested lead time.
+
+    A D+H model predicts all H intermediate daily steps. Scientific metrics for D+H
+    must score only step H, not average D+1 through D+H.
+    """
+    if not isinstance(horizon, int) or isinstance(horizon, bool) or horizon < 1:
+        raise TimeSeriesExperimentError("Evaluation horizon must be a positive integer.")
+    missing = {entity_column, timestamp_column} - set(predictions.columns)
+    if missing:
+        raise TimeSeriesExperimentError(
+            f"Forecast table is missing horizon-selection columns: {sorted(missing)}"
+        )
+    ordered = predictions.sort_values(
+        [entity_column, timestamp_column]
+    ).reset_index(drop=True).copy()
+    counts = ordered.groupby(entity_column, sort=False).size()
+    if counts.empty or not counts.eq(horizon).all():
+        raise TimeSeriesExperimentError(
+            f"Every entity must have exactly {horizon} forecast rows to score D+{horizon}."
+        )
+    ordered["lead_time_step"] = (
+        ordered.groupby(entity_column, sort=False).cumcount() + 1
+    )
+    ordered["is_evaluation_lead"] = ordered["lead_time_step"].eq(horizon)
+    evaluated = ordered.loc[ordered["is_evaluation_lead"]].copy().reset_index(drop=True)
+    if len(evaluated) != len(counts) or evaluated[entity_column].nunique() != len(counts):
+        raise TimeSeriesExperimentError(
+            f"Expected exactly one D+{horizon} evaluation row per entity."
+        )
+    return ordered, evaluated
+
+
 def run_experiment(
     config_path: str | Path,
     prediction_length_steps: int | None = None,
@@ -1463,9 +1502,15 @@ def run_experiment(
         raise TimeSeriesExperimentError(
             "Chronos2 forecast rows do not align one-to-one with holdout targets."
         )
+    predictions, evaluated_predictions = _annotate_and_select_horizon_lead(
+        predictions,
+        horizon,
+        entity_column=ID_COLUMN,
+        timestamp_column=timestamp_column,
+    )
 
-    actual_values = predictions[target].to_numpy(dtype=float)
-    quantile_frame = predictions[[f"{q:g}" for q in quantiles]].copy()
+    actual_values = evaluated_predictions[target].to_numpy(dtype=float)
+    quantile_frame = evaluated_predictions[[f"{q:g}" for q in quantiles]].copy()
     if not np.isfinite(quantile_frame.to_numpy(dtype=float)).all():
         raise TimeSeriesExperimentError("Chronos2 returned non-finite quantile predictions.")
     metrics = _interval_metrics(actual_values, quantile_frame, quantiles, unit)
@@ -1499,7 +1544,11 @@ def run_experiment(
         "holdout_end": str(predictions[timestamp_column].max()),
         "entities": sorted(data[ID_COLUMN].astype(str).unique().tolist()),
         "training_rows": int(len(train)),
-        "holdout_rows": int(len(test)),
+        "holdout_rows": int(len(predictions)),
+        "evaluation_rows": int(len(evaluated_predictions)),
+        "evaluated_lead_time_step": horizon,
+        "evaluated_lead_time_label": f"D+{horizon}",
+        "metrics_scope": "one endpoint per entity at the requested forecast lead time",
         "past_covariates": past_features,
         "known_covariates": known_features,
         "future_observation_covariates_used": False,
