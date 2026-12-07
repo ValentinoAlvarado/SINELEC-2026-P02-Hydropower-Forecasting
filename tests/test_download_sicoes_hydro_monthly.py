@@ -96,7 +96,7 @@ def test_downloader_preserves_raw_response_and_manifest(tmp_path, monkeypatch):
     assert raw.read_bytes() == b"Medifecha,Ptomedicodi,H1\n,123,10.2\n"
     assert manifest.exists()
     manifest_bytes = manifest.read_bytes()
-    assert manifest_bytes.endswith(b"\\n")
+    assert manifest_bytes.endswith(bytes([10]))
     import json
     json.loads(manifest_bytes)
     assert any(call[0] == "POST" and call[1].endswith("/validarexportacion") for call in session.calls)
