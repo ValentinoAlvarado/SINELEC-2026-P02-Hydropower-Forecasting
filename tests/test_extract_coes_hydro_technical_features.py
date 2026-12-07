@@ -126,3 +126,20 @@ def test_select_item_collection_falls_back_to_all_items():
     name, selected = select_item_collection({"ListaTreeItems": [], "ListaAllItems": items})
     assert name == "ListaAllItems"
     assert selected is items
+
+
+
+def test_walk_items_preserves_parent_value_and_descendant():
+    tree = [{
+        "Ftitcodi": 10, "Ftitnombre": "Grupo",
+        "Propnomb": "Valor agregado", "Valor": "25", "Propunidad": "MW",
+        "ListaHijos": [{
+            "Ftitcodi": 11, "Ftitnombre": "Unidad",
+            "Propnomb": "Potencia", "Valor": "12", "Propunidad": "MW",
+            "ListaHijos": []
+        }]
+    }]
+    rows = list(walk_items(tree))
+    assert [row[2]["Ftitcodi"] for row in rows] == [10, 11]
+    assert rows[0][0] == ("Grupo",)
+    assert rows[1][0] == ("Grupo", "Unidad")
