@@ -144,6 +144,28 @@ def aggregate_15min_power_to_daily(
     if unknown_entities:
         raise DailyPanelError(f"Target has entities outside the approved cohort: {sorted(unknown_entities)}")
 
+    point_by_entity: dict[str, str] = {}
+    boundary_by_entity: dict[str, str] = {}
+    if "ptomedicodi" in data:
+        for entity, group in data.groupby("entity_id", sort=False):
+            points = group["ptomedicodi"].dropna().astype(str).str.strip().unique()
+            if len(points) != 1 or not points[0]:
+                raise DailyPanelError(
+                    f"{entity}: daily entity must map to exactly one verified COES meter point; "
+                    "multiple points require a separately approved aggregation boundary."
+                )
+            point_by_entity[str(entity)] = str(points[0])
+    if "measurement_boundary" in data:
+        for entity, group in data.groupby("entity_id", sort=False):
+            boundaries = (
+                group["measurement_boundary"].dropna().astype(str).str.strip().unique()
+            )
+            if len(boundaries) != 1 or not boundaries[0]:
+                raise DailyPanelError(
+                    f"{entity}: measurement boundary is missing or changes within the entity."
+                )
+            boundary_by_entity[str(entity)] = str(boundaries[0])
+
     power = pd.to_numeric(data["active_power_mw_15min"], errors="coerce")
     non_numeric = data["active_power_mw_15min"].notna() & power.isna()
     non_finite = power.notna() & ~np.isfinite(power.to_numpy(dtype=float))
@@ -230,6 +252,21 @@ def aggregate_15min_power_to_daily(
     output["target_expected_interval_count"] = expected_count
     output["target_coverage_fraction"] = coverage_values
     output["target_missing_interval_count"] = missing_counts
+    if point_by_entity:
+        output["target_ptomedicodi"] = output["entity_id"].astype(str).map(point_by_entity)
+    if boundary_by_entity:
+        output["target_measurement_boundary"] = (
+            output["entity_id"].astype(str).map(boundary_by_entity)
+        )
+    if "source_file" in data:
+        source_files = {
+            (str(entity), date): ",".join(sorted(group["source_file"].dropna().astype(str).unique()))
+            for (entity, date), group in data.groupby(["entity_id", "operating_date"], sort=False)
+        }
+        output["target_source_files"] = [
+            source_files.get((str(row.entity_id), row.interval_start.date()), "")
+            for row in output.itertuples(index=False)
+        ]
     return output
 
 
