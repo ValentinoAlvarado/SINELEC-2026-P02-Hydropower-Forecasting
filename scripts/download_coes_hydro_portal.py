@@ -82,10 +82,15 @@ def es_csv(response: requests.Response) -> bool:
 
 
 class COESValidationError(RuntimeError):
-    def __init__(self, status_code: int, detail: str):
-        self.status_code = status_code
-        self.detail = detail
-        super().__init__(f"COES validation failed: HTTP {status_code}; response={detail!r}")
+    def __init__(self, response: requests.Response):
+        self.response = response
+        self.status_code = response.status_code
+        self.detail = response.text
+        super().__init__(
+            f"COES validation failed: HTTP {self.status_code}; "
+            f"Content-Type={response.headers.get('Content-Type', '')!r}; "
+            f"bytes={len(response.content)}"
+        )
 
 
 class COESExportError(RuntimeError):
@@ -112,8 +117,7 @@ def download_month(
         timeout=120,
     )
     if not 200 <= validation.status_code < 300:
-        detail = validation.text[:1000].replace("\\r", " ").replace("\\n", " ")
-        raise COESValidationError(validation.status_code, detail)
+        raise COESValidationError(validation)
 
     export = session.post(
         BASE + "/exportar",
@@ -257,15 +261,19 @@ def download_range(
                 "year": year, "month": month, "status": "FAILED", "error": str(exc)
             }
             if isinstance(exc, COESValidationError):
-                failure["validation_http_status"] = exc.status_code
-                failure["validation_response"] = exc.detail
-            elif isinstance(exc, COESExportError):
-                failure["export_http_status"] = exc.status_code
-                failure["export_response"] = exc.detail
-            if isinstance(exc, COESValidationError):
+                diagnostic_path = raw_dir / f"diagnostic_validation_{year}_{month:02d}.html"
+                diagnostic_path.write_bytes(exc.response.content)
+                safe_headers = {
+                    key: value for key, value in exc.response.headers.items()
+                    if key.lower() not in {"set-cookie", "cookie", "authorization"}
+                }
                 failure.update({
                     "validation_http_status": exc.status_code,
-                    "validation_response": exc.detail,
+                    "validation_url": exc.response.url,
+                    "validation_content_type": exc.response.headers.get("Content-Type", ""),
+                    "validation_response_bytes": len(exc.response.content),
+                    "validation_response_file": str(diagnostic_path.relative_to(ROOT)),
+                    "validation_response_headers": safe_headers,
                 })
             elif isinstance(exc, COESExportError):
                 failure.update({
