@@ -106,12 +106,18 @@ def build_wide_silver(
             run = 0
             longest = 0
             counts = {int(x): 0 for x in thresholds_days}
-            for flag in zero_days:
+            previous_day = None
+            for day, flag in zip(ordered["diagnostic_date"], zero_days, strict=True):
+                current_day = pd.Timestamp(day).normalize()
+                if previous_day is not None and current_day - previous_day != pd.Timedelta(days=1):
+                    # A missing calendar date breaks a consecutive-zero run.
+                    run = 0
                 run = run + 1 if flag else 0
                 longest = max(longest, run)
                 for threshold in thresholds_days:
                     if run == threshold:
                         counts[int(threshold)] += 1
+                previous_day = current_day
             valid_days = int(ordered["complete_96_interval_day"].sum())
             zero_complete = int(ordered["complete_zero_day"].sum())
             expected_span = (

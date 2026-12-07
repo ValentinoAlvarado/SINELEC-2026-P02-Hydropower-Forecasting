@@ -205,3 +205,20 @@ def test_static_predictors_are_included_only_when_available_at_origin():
     not_yet_known = pd.DataFrame({**base, "static_attributes_json": future_metadata})
     future_examples = build_horizon_examples(not_yet_known, horizon_days=1)
     assert "static__altitude_m" not in future_examples.columns
+
+
+def test_missing_calendar_date_breaks_consecutive_zero_run(tmp_path):
+    path = tmp_path / "missing_day.csv"
+    rows = []
+    for day in ("2025-01-01", "2025-01-03"):
+        stamps = pd.date_range(f"{day} 00:15", periods=96, freq="15min")
+        rows.extend([[stamp.strftime("%d/%m/%Y %H:%M"), "0"]
+                     for stamp in stamps])
+    _write_wide(path, rows, labels=("zero_series",))
+    build_wide_silver([path], tmp_path / "silver")
+    inactivity = pd.read_csv(tmp_path / "silver/silver_inactivity_summary.csv")
+    series = inactivity.iloc[0]
+    assert series["days_without_any_source_row"] == 1
+    assert series["complete_zero_days"] == 2
+    assert series["longest_consecutive_complete_zero_days"] == 1
+    assert json.loads(series["zero_run_counts_at_threshold"])["1"] == 2
