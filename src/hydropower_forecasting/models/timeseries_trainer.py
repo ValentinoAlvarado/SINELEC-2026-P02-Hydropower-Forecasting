@@ -111,6 +111,9 @@ def _static_known_source_columns(static_spec: dict[str, Any]) -> list[str]:
         str(static_spec.get("metadata_valid_from_column", "metadata_valid_from")),
         str(static_spec.get("metadata_valid_to_column", "metadata_valid_to")),
         str(static_spec.get("metadata_status_column", "metadata_status")),
+        str(static_spec.get("regulation_regime_source_ref_column", "regulation_regime_source_ref")),
+        str(static_spec.get("regulation_regime_rationale_column", "regulation_regime_classification_rationale")),
+        str(static_spec.get("metadata_source_ref_column", "metadata_source_ref")),
         *[str(value) for value in static_spec.get("numeric_columns", [])],
     ]
     return list(dict.fromkeys(columns))
@@ -176,6 +179,16 @@ def _expand_static_known_features(
     metadata_status_column = str(
         static_spec.get("metadata_status_column", "metadata_status")
     )
+    evidence_columns = [
+        str(static_spec.get("regulation_regime_source_ref_column", "regulation_regime_source_ref")),
+        str(static_spec.get("regulation_regime_rationale_column", "regulation_regime_classification_rationale")),
+        str(static_spec.get("metadata_source_ref_column", "metadata_source_ref")),
+    ]
+    for column in evidence_columns:
+        if result[column].isna().any() or result[column].astype(str).str.strip().eq("").any():
+            raise TimeSeriesExperimentError(
+                f"Static regulation metadata evidence field {column!r} is missing."
+            )
     if not result[status_column].astype(str).str.upper().eq("VERIFIED").all():
         raise TimeSeriesExperimentError("regulation_regime classification is not VERIFIED.")
     if not result[metadata_status_column].astype(str).str.upper().eq("VERIFIED").all():
