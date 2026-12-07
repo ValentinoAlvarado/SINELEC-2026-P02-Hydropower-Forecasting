@@ -147,6 +147,16 @@ uv sync --python .\\.venv\\Scripts\\python.exe --extra dev --extra autogluon-tim
 
 ### AutoGluon-TimeSeries commands
 
+Build the canonical daily MWh panel after obtaining a verified plant cohort, complete COES interval-energy inputs or verified interval-average MW, target availability semantics, and ANA/SENAMHI station-to-basin/plant crosswalks:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/build_daily_mwh_panel.py
+```
+
+The builder creates one row per approved plant and operational calendar date, integrates 96 verified 15-minute mean-MW intervals into MWh, joins only past hydrology observations available before each forecast origin, and preserves incomplete days as NaN. It writes source/build and quality-control manifests. Its default configuration is intentionally HOLD because the current source identity, measurement statistic/boundary, target availability and station crosswalk gates are not approved.
+
+Detailed data contract: [docs/DAILY_MWH_PANEL_CONTRACT.md](docs/DAILY_MWH_PANEL_CONTRACT.md).
+
 Primary paper target (daily energy, MWh), default D+1:
 
 ```powershell
