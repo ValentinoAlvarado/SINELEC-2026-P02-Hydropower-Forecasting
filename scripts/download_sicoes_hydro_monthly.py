@@ -171,7 +171,7 @@ class SICOESHydroDownloader:
                         "transformations": [],
                     }
                     manifest_path.write_text(
-                        json.dumps(manifest, ensure_ascii=False, indent=2) + "\\n",
+                        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
                         encoding="utf-8",
                     )
                     results.append({**manifest, "cache": "MISS"})
@@ -191,7 +191,7 @@ class SICOESHydroDownloader:
                 }
                 results.append(failure)
                 (self.output_dir / f"{stem}.failure.json").write_text(
-                    json.dumps(failure, ensure_ascii=False, indent=2) + "\\n",
+                    json.dumps(failure, ensure_ascii=False, indent=2) + "\n",
                     encoding="utf-8",
                 )
             time.sleep(self.pause_seconds)
@@ -207,7 +207,7 @@ class SICOESHydroDownloader:
             "raw_preservation": "byte-for-byte; each successful CSV has a SHA-256 manifest",
         }
         (self.output_dir / "acquisition_summary.json").write_text(
-            json.dumps(summary, ensure_ascii=False, indent=2) + "\\n",
+            json.dumps(summary, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )
         return results
