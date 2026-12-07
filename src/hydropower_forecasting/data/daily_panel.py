@@ -25,9 +25,12 @@ COHORT_REQUIRED = {
     "target_availability_status",
     "regulation_regime",
     "regulation_regime_status",
+    "regulation_regime_source_ref",
+    "regulation_regime_classification_rationale",
     "effective_capacity_mw",
     "gross_head_m",
     "metadata_available_at",
+    "metadata_source_ref",
     "metadata_valid_from",
     "metadata_valid_to",
     "metadata_status",
@@ -97,6 +100,18 @@ def build_calendar_spine(cohort: pd.DataFrame, timezone: str = "America/Lima") -
         regime = str(row["regulation_regime"]).strip().casefold()
         if not regime:
             raise DailyPanelError(f"{row['entity_id']}: regulation_regime is empty.")
+        if not str(row["regulation_regime_source_ref"]).strip():
+            raise DailyPanelError(
+                f"{row['entity_id']}: regulation_regime_source_ref is required."
+            )
+        if not str(row["regulation_regime_classification_rationale"]).strip():
+            raise DailyPanelError(
+                f"{row['entity_id']}: regulation regime classification rationale is required."
+            )
+        if not str(row["metadata_source_ref"]).strip():
+            raise DailyPanelError(
+                f"{row['entity_id']}: static metadata source reference is required."
+            )
         if end < start:
             raise DailyPanelError(f"{row['entity_id']}: operation_end_date precedes start.")
         if valid_from > start or valid_to < end:
@@ -132,9 +147,14 @@ def build_calendar_spine(cohort: pd.DataFrame, timezone: str = "America/Lima") -
                 "forecast_origin": local_start - pd.Timedelta(1, unit="ns"),
                 "regulation_regime": regime,
                 "regulation_regime_status": "VERIFIED",
+                "regulation_regime_source_ref": str(row["regulation_regime_source_ref"]).strip(),
+                "regulation_regime_classification_rationale": str(
+                    row["regulation_regime_classification_rationale"]
+                ).strip(),
                 "effective_capacity_mw": float(effective_capacity),
                 "gross_head_m": float(gross_head),
                 "metadata_available_at": metadata_available,
+                "metadata_source_ref": str(row["metadata_source_ref"]).strip(),
                 "metadata_valid_from": valid_from.isoformat(),
                 "metadata_valid_to": valid_to.isoformat(),
                 "metadata_status": "VERIFIED",
