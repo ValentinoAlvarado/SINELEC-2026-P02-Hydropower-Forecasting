@@ -100,6 +100,28 @@ covariates:
       - calendar__month_cos
       - calendar__is_weekend
     external_selected: []
+    static_metadata:
+      regulation_regime_column: regulation_regime
+      regulation_regime_status_column: regulation_regime_status
+      metadata_available_at_column: metadata_available_at
+      metadata_valid_from_column: metadata_valid_from
+      metadata_valid_to_column: metadata_valid_to
+      metadata_status_column: metadata_status
+      regulation_regime_levels:
+        - run_of_river
+        - pondage
+        - daily_regulation
+        - weekly_regulation
+        - seasonal_regulation
+        - multi_day_regulation
+      numeric_columns:
+        - effective_capacity_mw
+        - gross_head_m
+      encoding: one_hot_regime_plus_positive_numeric_metadata
+      native_autogluon_static_features: false
+      availability_rule: metadata_available_at <= forecast_origin
+      validity_rule: metadata_valid_from <= target_date <= metadata_valid_to
+      within_entity_policy: metadata_constant_per_entity_or_split_entity_by_validity_epoch
     future_vintage_candidates:
       - senamhi_nwp_daily__precipitation_forecast_mm
       - senamhi_nwp_daily__air_temperature_forecast_c
