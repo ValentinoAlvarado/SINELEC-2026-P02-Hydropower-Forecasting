@@ -11,7 +11,9 @@ from hydropower_forecasting.models.timeseries_trainer import (
     TimeSeriesExperimentError,
     _select_common_origin_holdout,
     is_common_horizon_support_error,
+    predeclared_horizons,
     quality_control_panel,
+    resolve_anchor_horizon,
     run_experiment,
     validate_experiment_frame,
 )
@@ -470,3 +472,41 @@ def test_daily_optional_d14_is_not_required_to_run_core_horizons():
     assert optional == [14]
     assert max(required) == config["validation"]["common_origin_horizon_steps"]
     assert max(optional) > max(required)
+
+
+def test_resolve_daily_anchor_uses_seven_days_by_default_and_fourteen_only_when_requested():
+    project_root = Path(__file__).resolve().parents[1]
+    config = yaml.safe_load(
+        (project_root / "configs" / "experiment_daily_mwh_autogluon.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+
+    required, optional = predeclared_horizons(config)
+
+    assert required == [1, 3, 7]
+    assert optional == [14]
+    assert resolve_anchor_horizon(config, prediction_length_steps=1) == 7
+    assert resolve_anchor_horizon(config, prediction_length_steps=7) == 7
+    assert resolve_anchor_horizon(config, prediction_length_steps=14) == 14
+    assert resolve_anchor_horizon(
+        config, prediction_length_steps=1, anchor_horizon_steps=14
+    ) == 14
+
+
+def test_optional_horizon_does_not_become_a_required_horizon():
+    config = {
+        "project": {
+            "forecast_horizon_steps": [1, 3, 7],
+            "optional_forecast_horizon_steps": [14],
+        },
+        "validation": {"common_origin_horizon_steps": 7},
+        "model": {"prediction_length_steps": 1},
+    }
+
+    required, optional = predeclared_horizons(config)
+
+    assert required == [1, 3, 7]
+    assert optional == [14]
+    with pytest.raises(TimeSeriesExperimentError, match="not in the preconfigured horizon set"):
+        resolve_anchor_horizon(config, prediction_length_steps=7, anchor_horizon_steps=14 + 1)
