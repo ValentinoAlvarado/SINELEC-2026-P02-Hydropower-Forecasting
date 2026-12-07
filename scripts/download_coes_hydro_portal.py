@@ -49,6 +49,10 @@ def make_session(cookie: str | None = None) -> requests.Session:
         "X-Requested-With": "XMLHttpRequest",
     })
     manual_cookie = cookie or os.getenv("COES_PORTAL_COOKIE")
+    if not manual_cookie:
+        cookie_file = ROOT / "cookie.txt"
+        if cookie_file.is_file():
+            manual_cookie = cookie_file.read_text(encoding="utf-8").strip()
     if manual_cookie:
         session.headers["Cookie"] = manual_cookie
     response = session.get(BASE, timeout=60)
@@ -252,6 +256,12 @@ def download_range(
             failure = {
                 "year": year, "month": month, "status": "FAILED", "error": str(exc)
             }
+            if isinstance(exc, COESValidationError):
+                failure["validation_http_status"] = exc.status_code
+                failure["validation_response"] = exc.detail
+            elif isinstance(exc, COESExportError):
+                failure["export_http_status"] = exc.status_code
+                failure["export_response"] = exc.detail
             if isinstance(exc, COESValidationError):
                 failure.update({
                     "validation_http_status": exc.status_code,
