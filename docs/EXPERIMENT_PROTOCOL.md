@@ -10,7 +10,7 @@ Horizontes primarios: D+1, D+3, D+7 y D+14 si existe cobertura suficiente. Todos
 
 ## Escenarios
 - A: rezagos de generación y variables calendario.
-- B: A más covariables hidrológicas causalmente disponibles y metadatos operativos/regulación verificables.
+- B: A más covariables hidrológicas causalmente disponibles y metadatos operativos/regulación verificables. El régimen de regulación (clasificado y auditado), la potencia efectiva y el salto bruto se codifican como covariables conocidas explícitas solo si sus metadatos estaban publicados antes de cada origen y su período de validez cubre la fecha pronosticada. Las variables diarias de embalse/operación se incorporan aparte como past covariates cuando haya cobertura y vintage causal suficientes.
 La comparación usa exactamente los mismos timestamps, folds y target. Reportar también la pérdida de muestra por disponibilidad de covariables.
 
 ## Backtesting
@@ -46,6 +46,6 @@ donde `ρ_q` es la pérdida pinball. Como la función implementada devuelve la m
 
 Los perfiles de target, past covariates y known covariates se fijan en `configs/autogluon_target_registry.yaml`. Cada predictor tiene una sola columna target y un solo `prediction_length`; otros targets/horizontes se ejecutan como modelos independientes. Para el experimento exploratorio de 15 minutos se selecciona Chronos-2 porque AutoGluon documenta soporte nativo de past-only y known-future covariates. DeepAR no soporta covariables past-only en la matriz del Model Zoo y no puede ser el único motor de un modelo hidrológico multivariante.
 
-El split externo utiliza un único `forecast_origin`; las etiquetas históricas entran a entrenamiento solo con `target_available_at <= forecast_origin`. Las covariables pasadas requieren `event_time <= forecast_origin` y `available_at <= forecast_origin`. Los valores futuros de past covariates no se entregan a `predict()`; las known covariates deben cubrir todo el horizonte con una vintage anterior al origen. La configuración actual solo activa calendario determinístico como known covariates; NWP, despacho programado, indisponibilidad programada y liberación programada permanecen deshabilitados hasta validar sus vintages.
+El split externo utiliza un único `forecast_origin`; las etiquetas históricas entran a entrenamiento solo con `target_available_at <= forecast_origin`. Las covariables pasadas requieren `event_time <= forecast_origin` y `available_at <= forecast_origin`. Los valores futuros de past covariates no se entregan a `predict()`; las known covariates deben cubrir todo el horizonte con una vintage anterior al origen. La configuración diaria activa calendario determinístico y expansión de metadatos estáticos verificados (régimen de regulación one-hot, potencia efectiva y salto bruto) como known covariates. La expansión exige `metadata_available_at <= forecast_origin` y que el intervalo de validez cubra la fecha. No se utiliza el parámetro nativo static_features de AutoGluon para Chronos-2. NWP, despacho programado, indisponibilidad programada y liberación programada permanecen deshabilitados hasta validar sus vintages.
 
 Los targets de energía diaria MWh, potencia activa MW/15 min y proxy de despacho medio MW son experimentos separados. No se convierten ni se mezclan entre sí.
