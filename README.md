@@ -15,7 +15,7 @@ python -m pytest -q
 ```
 Registra las versiones efectivas con `python --version` y `python -m pip freeze`. No se afirma compatibilidad de wheels hasta instalar y probar en el entorno objetivo.
 
-La ruta de entrenamiento probabilístico AutoGluon de P02 es CUDA-only: usa PyTorch 2.9.0 + CUDA 12.8 (`torch==2.9.0+cu128`, `torchvision==0.24.0+cu128`) y el estimador `NN_TORCH`. No se permite fallback a CPU. Instala el extra con el índice CUDA fijado en `pyproject.toml`:
+La ruta de entrenamiento probabilístico AutoGluon de P02 es CUDA-only: usa PyTorch 2.10.0 + CUDA 12.8 (`torch==2.10.0+cu128`, `torchvision==0.25.0+cu128`) y el estimador `NN_TORCH`. No se permite fallback a CPU. Instala el extra con el índice CUDA fijado en `pyproject.toml`:
 ```powershell
 uv sync --python .\.venv\Scripts\python.exe --extra dev --extra autogluon --extra torch
 .\.venv\Scripts\python.exe -c "import torch; print(torch.__version__, torch.version.cuda, torch.cuda.is_available(), torch.cuda.get_device_name(0))"
@@ -131,3 +131,64 @@ python scripts/train_coes_dispatch_proxy.py --config configs/coes_dispatch_proxy
 The trainer builds causal per-point lags (1, 2, 3, 7, 14, 28 days), shifted rolling means, and calendar features; holds out the last 60 dates; uses a chronological inner validation tail; and fits AutoGluon quantile regression with `NN_TORCH` on one CUDA GPU. It writes holdout quantiles, pinball/median-MAE metrics, a model and a CUDA evidence report under `outputs/coes_dispatch_proxy/`. It fails closed if CUDA is unavailable, the target contract fails, or the data split is insufficient.
 
 **Interpretation boundary:** this experiment forecasts a COES executed-dispatch proxy only. It is useful for exercising the forecasting workflow and obtaining provisional predictive diagnostics, but its metrics must not be presented as measured hydroelectric generation performance or used to claim the hydrological value-add scenario B. The official plant-generation study remains on HOLD pending primary evidence for point identity, measurement statistic, interval semantics, units, boundary, and reuse conditions.
+
+
+## AutoGluon-TimeSeries — target and covariate contract
+
+See `docs/AUTOGLUON_TARGET_AND_COVARIATE_CONTRACT.md` and `configs/autogluon_target_registry.yaml` for the separated MWh, MW/15-minute and dispatch-proxy targets, exact past/known covariate roles and timestamp-availability rules. The generic AutoGluon-TimeSeries runner uses Chronos-2 for separate daily-MWh and 15-minute-MW profiles. The CLI defaults to the primary daily-MWh profile; use `--config configs/experiment_15min_multisource.yaml` for the exploratory 15-minute profile, and `--prediction-length-steps` only for horizons predeclared in that profile. Training remains HOLD until target labels, point crosswalk, units, hydrological station mapping and covariate vintages are approved.
+
+Install the TimeSeries extra after refreshing the lockfile:
+
+```powershell
+uv lock
+uv sync --python .\\.venv\\Scripts\\python.exe --extra dev --extra autogluon-timeseries
+```
+
+
+### AutoGluon-TimeSeries commands
+
+Build the canonical daily MWh panel after obtaining a verified plant cohort, complete COES interval-energy inputs or verified interval-average MW, target availability semantics, and ANA/SENAMHI station-to-basin/plant crosswalks:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/build_daily_mwh_panel.py
+```
+
+The builder creates one row per approved plant and operational calendar date, integrates 96 verified 15-minute mean-MW intervals into MWh, joins only past hydrology observations available before each forecast origin, and preserves incomplete days as NaN. It writes source/build and quality-control manifests. Its default configuration is intentionally HOLD because the current source identity, measurement statistic/boundary, target availability and station crosswalk gates are not approved.
+
+Detailed data contract: [docs/DAILY_MWH_PANEL_CONTRACT.md](docs/DAILY_MWH_PANEL_CONTRACT.md).
+
+Source preparation and blank input schemas: [docs/DAILY_MWH_DATA_INGESTION.md](docs/DAILY_MWH_DATA_INGESTION.md); templates are in [templates/](templates/).
+
+Primary paper target (daily energy, MWh), default D+1:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/train_autogluon_timeseries.py
+```
+
+Run the required daily horizons (D+1, D+3 and D+7). D+14 is included only when the verified panel supports a common 14-day window and the minimum causal training history; otherwise the required horizons run on a common 7-day window:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/train_autogluon_timeseries.py --all-horizons
+```
+
+Every run first writes a mandatory, non-overwriting QC report under `outputs/quality_control_daily/`. Missing dates in the expected calendar spine fail QC; missing measurements stay as `NaN` and hold model fitting. No row deletion, zero substitution or automatic imputation is allowed.
+
+Exploratory 15-minute active power (MW), 24-hour horizon:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/train_autogluon_timeseries.py --config configs/experiment_15min_multisource.yaml
+```
+
+A predeclared horizon sensitivity run (for example, 8 × 15 minutes):
+
+```powershell
+.\.venv\Scripts\python.exe scripts/train_autogluon_timeseries.py --config configs/experiment_15min_multisource.yaml --prediction-length-steps 8
+```
+
+Install the pinned TimeSeries extra after updating the project lockfile:
+
+```powershell
+uv lock
+uv sync --python .\.venv\Scripts\python.exe --extra dev --extra autogluon-timeseries
+.\.venv\Scripts\python.exe -c "import torch, importlib.metadata as m; from autogluon.timeseries import TimeSeriesPredictor; print(m.version('autogluon.timeseries'), torch.__version__, torch.version.cuda, torch.cuda.is_available())"
+```

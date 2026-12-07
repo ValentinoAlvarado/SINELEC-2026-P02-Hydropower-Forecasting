@@ -14,7 +14,7 @@ allow CPU fallback.
 
 - Windows 10/11 with a supported NVIDIA driver
 - NVIDIA CUDA-capable GPU (the project workstation has an RTX 4060 Laptop GPU)
-- PyTorch 2.9.0 with CUDA 12.8 runtime (`2.9.0+cu128`)
+- PyTorch 2.10.0 with CUDA 12.8 runtime (`2.10.0+cu128`) and Torchvision 0.25.0 (`0.25.0+cu128`)
 - Python 3.13
 - Existing project virtual environment at `.venv`
 

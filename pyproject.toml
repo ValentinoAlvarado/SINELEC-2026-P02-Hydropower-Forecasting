@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "sinelec-p02-hydropower-forecasting"
 version = "0.1.0"
-description = "Probabilistic day-ahead hydropower generation forecasting for selected SEIN plants"
+description = "Probabilistic daily multi-horizon hydropower generation forecasting for selected SEIN plants"
 requires-python = ">=3.13,<3.14"
 dependencies = [
   "numpy>=2.1",
@@ -18,8 +18,9 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8.3", "ruff>=0.9", "nbformat>=5.10", "ipykernel>=6.29"]
-autogluon = ["autogluon.tabular==1.6.3", "torch==2.9.0", "torchvision==0.24.0"]
-torch = ["torch==2.9.0", "torchvision==0.24.0"]
+autogluon = ["autogluon.tabular==1.6.3", "torch==2.10.0", "torchvision==0.25.0"]
+autogluon-timeseries = ["autogluon.timeseries==1.6.3", "torch==2.10.0", "torchvision==0.25.0"]
+torch = ["torch==2.10.0", "torchvision==0.25.0"]
 
 [[tool.uv.index]]
 name = "pytorch-cu128"

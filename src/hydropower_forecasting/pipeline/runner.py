@@ -76,7 +76,7 @@ def run_pipeline(config_path: str | Path) -> dict[str, Any]:
     manifests_dir = (root / config["data"].get("manifests_dir", "data/manifests")).resolve()
     source_manifests = []
     if manifests_dir.exists():
-        for path in sorted(manifests_dir.glob("*.json")):
+        for path in sorted(manifests_dir.rglob("*.json")):
             try:
                 source_manifests.append(json.loads(path.read_text(encoding="utf-8")))
             except (OSError, json.JSONDecodeError):

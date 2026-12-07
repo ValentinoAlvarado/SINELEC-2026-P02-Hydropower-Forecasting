@@ -1,32 +1,567 @@
 from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
 import pandas as pd
 import pytest
-from hydropower_forecasting.models.timeseries_trainer import TimeSeriesExperimentError, validate_experiment_frame
+import yaml
 
-def config():
-    return {"project":{"target_frequency":"15min"},"model":{"prediction_length_steps":4},"scientific_gates":{"target_unit_confirmed":True,"point_crosswalk_approved":True,"source_availability_audited":True,"training_authorized":True}}
+from hydropower_forecasting.models.timeseries_trainer import (
+    TimeSeriesExperimentError,
+    _annotate_and_select_horizon_lead,
+    _select_common_origin_holdout,
+    is_common_horizon_support_error,
+    predeclared_horizons,
+    quality_control_panel,
+    resolve_anchor_horizon,
+    run_experiment,
+    validate_experiment_frame,
+)
 
-def frame():
-    return pd.DataFrame({"entity_id":["A"]*12,"interval_end":pd.date_range("2025-01-01 00:15",periods=12,freq="15min"),"active_power_mw_15min":range(12),"streamflow_m3_s":[2.0]*12})
 
-def test_accepts_regular_multivariate_panel():
-    result, features = validate_experiment_frame(frame(), config())
-    assert len(result)==12 and features==["streamflow_m3_s"]
+GATES = {
+    "target_unit_confirmed": True,
+    "point_crosswalk_approved": True,
+    "measurement_boundary_verified": True,
+    "source_availability_audited": True,
+    "hydrological_station_crosswalk_approved": True,
+    "training_authorized": True,
+}
+MW_PAST = ["ana_hydrology__streamflow_m3_s"]
+MW_KNOWN = [
+    "calendar__minute_of_day_sin",
+    "calendar__minute_of_day_cos",
+    "calendar__day_of_week_sin",
+    "calendar__day_of_week_cos",
+    "calendar__day_of_year_sin",
+    "calendar__day_of_year_cos",
+    "calendar__is_weekend",
+]
+DAILY_PAST = ["ana_hydrology_daily__streamflow_m3_s"]
+DAILY_REGULATION_LEVELS = [
+    "run_of_river",
+    "intraday_pondage",
+    "short_term_reservoir",
+    "seasonal_reservoir",
+    "multiannual_reservoir",
+]
+DAILY_STATIC_FEATURES = [
+    *(f"plant_regulation_regime__{level}" for level in DAILY_REGULATION_LEVELS),
+    "plant_static__effective_capacity_mw",
+    "plant_static__gross_head_m",
+]
+DAILY_KNOWN = [
+    "calendar__day_of_week_sin",
+    "calendar__day_of_week_cos",
+    "calendar__day_of_year_sin",
+    "calendar__day_of_year_cos",
+    "calendar__month_sin",
+    "calendar__month_cos",
+    "calendar__is_weekend",
+    *DAILY_STATIC_FEATURES,
+]
 
-def test_blocks_unapproved_gates():
-    cfg=config(); cfg["scientific_gates"]["point_crosswalk_approved"]=False
-    with pytest.raises(TimeSeriesExperimentError,match="Scientific authorization"):
-        validate_experiment_frame(frame(),cfg)
 
-def test_blocks_no_covariates():
-    with pytest.raises(TimeSeriesExperimentError,match="No multivariate"):
-        validate_experiment_frame(frame().drop(columns="streamflow_m3_s"),config())
+def config_15min() -> dict:
+    return {
+        "project": {"target_frequency": "15min", "timezone": "America/Lima"},
+        "target": {
+            "variable": "active_power_mw_15min",
+            "unit": "MW",
+            "timestamp_column": "interval_end",
+            "timestamp_semantics": "interval_end",
+            "interval_start_column": "interval_start",
+            "interval_end_column": "interval_end",
+            "forecast_origin_column": "forecast_origin",
+            "target_available_at_column": "target_available_at",
+        },
+        "model": {
+            "engine": "AutoGluon-TimeSeries",
+            "frequency": "15min",
+            "prediction_length_steps": 4,
+            "model": "Chronos2",
+        },
+        "covariates": {
+            "past": {"selected": MW_PAST},
+            "known": {"deterministic": MW_KNOWN, "external_selected": []},
+        },
+        "scientific_gates": GATES.copy(),
+    }
+
+
+def frame_15min() -> pd.DataFrame:
+    interval_end = pd.date_range(
+        "2025-01-01 00:15", periods=12, freq="15min", tz="UTC"
+    )
+    interval_start = interval_end - pd.Timedelta(minutes=15)
+    return pd.DataFrame(
+        {
+            "entity_id": ["plant_A"] * 12,
+            "interval_start": interval_start,
+            "interval_end": interval_end,
+            "forecast_origin": interval_start - pd.Timedelta(1, unit="ns"),
+            "target_available_at": interval_end + pd.Timedelta(minutes=2),
+            "active_power_mw_15min": np.arange(12, dtype=float) + 10.0,
+            MW_PAST[0]: np.arange(12, dtype=float) + 2.0,
+            "ana_hydrology__event_time": interval_start - pd.Timedelta(hours=1),
+            "ana_hydrology__available_at": interval_start - pd.Timedelta(minutes=30),
+        }
+    )
+
+
+def config_daily() -> dict:
+    return {
+        "project": {"target_frequency": "1D", "timezone": "America/Lima"},
+        "target": {
+            "variable": "generation_energy_mwh",
+            "unit": "MWh",
+            "timestamp_column": "interval_start",
+            "timestamp_semantics": "interval_start",
+            "interval_start_column": "interval_start",
+            "interval_end_column": "interval_end",
+            "forecast_origin_column": "forecast_origin",
+            "target_available_at_column": "target_available_at",
+        },
+        "model": {
+            "engine": "AutoGluon-TimeSeries",
+            "frequency": "1D",
+            "prediction_length_steps": 1,
+            "model": "Chronos2",
+        },
+        "covariates": {
+            "past": {"selected": DAILY_PAST},
+            "known": {
+                "deterministic": DAILY_KNOWN[:7],
+                "external_selected": [],
+                "static_metadata": {
+                    "regulation_regime_column": "regulation_regime",
+                    "regulation_regime_status_column": "regulation_regime_status",
+                    "metadata_available_at_column": "metadata_available_at",
+                    "metadata_valid_from_column": "metadata_valid_from",
+                    "metadata_valid_to_column": "metadata_valid_to",
+                    "metadata_status_column": "metadata_status",
+                    "regulation_regime_levels": DAILY_REGULATION_LEVELS,
+                    "numeric_columns": ["effective_capacity_mw", "gross_head_m"],
+                },
+            },
+        },
+        "scientific_gates": GATES.copy(),
+    }
+
+
+def frame_daily() -> pd.DataFrame:
+    interval_start = pd.date_range(
+        "2025-01-01", periods=6, freq="1D", tz="America/Lima"
+    ).tz_convert("UTC")
+    interval_end = interval_start + pd.Timedelta(days=1)
+    return pd.DataFrame(
+        {
+            "entity_id": ["plant_A"] * 6,
+            "plant_name": ["Plant A"] * 6,
+            "operation_start_date": ["2025-01-01"] * 6,
+            "operation_end_date": ["2025-01-06"] * 6,
+            "operation_window_status": ["VERIFIED"] * 6,
+            "operation_window_source_ref": ["official_operating_record"] * 6,
+            "regulation_regime": ["seasonal_reservoir"] * 6,
+            "regulation_regime_status": ["VERIFIED"] * 6,
+            "regulation_regime_source_ref": ["official_plant_technical_file"] * 6,
+            "regulation_regime_classification_rationale": [
+                "Reservoir operation provides seasonal carryover"
+            ] * 6,
+            "effective_capacity_mw": [50.0] * 6,
+            "gross_head_m": [100.0] * 6,
+            "metadata_available_at": [
+                interval_start[0] - pd.Timedelta(days=1)
+            ] * len(interval_start),
+            "metadata_source_ref": ["official_plant_registry"] * 6,
+            "metadata_valid_from": ["2020-01-01"] * 6,
+            "metadata_valid_to": ["2030-12-31"] * 6,
+            "metadata_status": ["VERIFIED"] * 6,
+            "interval_start": interval_start,
+            "interval_end": interval_end,
+            "forecast_origin": interval_start - pd.Timedelta(1, unit="ns"),
+            "target_available_at": interval_end + pd.Timedelta(hours=1),
+            "generation_energy_mwh": np.arange(6, dtype=float) * 10.0 + 100.0,
+            DAILY_PAST[0]: np.arange(6, dtype=float) + 50.0,
+            "ana_hydrology_daily__event_time": interval_start - pd.Timedelta(hours=6),
+            "ana_hydrology_daily__available_at": interval_start - pd.Timedelta(hours=1),
+        }
+    )
+
+
+def test_accepts_explicit_past_and_generated_known_covariates_for_15min_mw():
+    result, past, known = validate_experiment_frame(frame_15min(), config_15min())
+    assert len(result) == 12
+    assert past == MW_PAST
+    assert known == MW_KNOWN
+    assert set(known).issubset(result.columns)
+    assert np.isfinite(result[known].to_numpy(dtype=float)).all()
+
+
+def test_accepts_daily_energy_target_as_separate_predictor_profile():
+    result, past, known = validate_experiment_frame(frame_daily(), config_daily())
+    assert len(result) == 6
+    assert past == DAILY_PAST
+    assert known == DAILY_KNOWN
+    assert result["generation_energy_mwh"].dtype.kind in "fi"
+    assert known == DAILY_KNOWN
+    assert result["plant_regulation_regime__seasonal_reservoir"].eq(1.0).all()
+    assert result["plant_static__effective_capacity_mw"].eq(50.0).all()
+    assert result["plant_static__gross_head_m"].eq(100.0).all()
+
+
+def test_blocks_unapproved_scientific_gates():
+    cfg = config_15min()
+    cfg["scientific_gates"]["point_crosswalk_approved"] = False
+    with pytest.raises(TimeSeriesExperimentError, match="Scientific authorization"):
+        validate_experiment_frame(frame_15min(), cfg)
+
+
+def test_blocks_missing_selected_past_covariate():
+    with pytest.raises(TimeSeriesExperimentError, match="missing required"):
+        validate_experiment_frame(frame_15min().drop(columns=MW_PAST[0]), config_15min())
+
 
 def test_blocks_irregular_series():
-    data=frame(); data.loc[5:,"interval_end"] += pd.Timedelta(minutes=15)
-    with pytest.raises(TimeSeriesExperimentError,match="regular 15-minute"):
-        validate_experiment_frame(data,config())
+    data = frame_15min()
+    data.loc[5:, "interval_end"] += pd.Timedelta(minutes=15)
+    data.loc[5:, "interval_start"] += pd.Timedelta(minutes=15)
+    data.loc[5:, "forecast_origin"] = (
+        data.loc[5:, "interval_start"] - pd.Timedelta(1, unit="ns")
+    )
+    data.loc[5:, "target_available_at"] += pd.Timedelta(minutes=15)
+    with pytest.raises(TimeSeriesExperimentError, match="regular 15min"):
+        validate_experiment_frame(data, config_15min())
 
-def test_blocks_short_series():
-    with pytest.raises(TimeSeriesExperimentError,match="at least 12"):
-        validate_experiment_frame(frame().iloc[:8],config())
+
+def test_blocks_short_series_relative_to_prediction_length():
+    with pytest.raises(TimeSeriesExperimentError, match="at least 12"):
+        validate_experiment_frame(frame_15min().iloc[:8], config_15min())
+
+
+def test_blocks_past_covariate_published_after_row_origin():
+    data = frame_15min()
+    data.loc[4, "ana_hydrology__available_at"] = (
+        data.loc[4, "forecast_origin"] + pd.Timedelta(minutes=1)
+    )
+    with pytest.raises(TimeSeriesExperimentError, match="published after"):
+        validate_experiment_frame(data, config_15min())
+
+
+def test_blocks_past_covariate_with_future_event_time():
+    data = frame_15min()
+    data.loc[4, "ana_hydrology__event_time"] = (
+        data.loc[4, "forecast_origin"] + pd.Timedelta(minutes=1)
+    )
+    with pytest.raises(TimeSeriesExperimentError, match="event_time after"):
+        validate_experiment_frame(data, config_15min())
+
+
+def test_blocks_naive_source_availability_timestamps():
+    data = frame_15min()
+    data["ana_hydrology__available_at"] = (
+        data["ana_hydrology__available_at"].dt.tz_localize(None)
+    )
+    with pytest.raises(TimeSeriesExperimentError, match="timezone-aware"):
+        validate_experiment_frame(data, config_15min())
+
+
+def test_blocks_forecast_origin_equal_to_interval_start():
+    data = frame_15min()
+    data["forecast_origin"] = data["interval_start"]
+    with pytest.raises(TimeSeriesExperimentError, match="strictly before"):
+        validate_experiment_frame(data, config_15min())
+
+
+def test_blocks_external_known_covariates_without_vintage_loader():
+    cfg = config_15min()
+    cfg["covariates"]["known"]["external_selected"] = ["senamhi_nwp__precipitation_forecast_mm"]
+    with pytest.raises(TimeSeriesExperimentError, match="vintage-aware"):
+        validate_experiment_frame(frame_15min(), cfg)
+
+
+def test_holds_before_loading_data_when_scientific_gates_are_false(tmp_path: Path):
+    cfg = config_daily()
+    cfg["scientific_gates"]["training_authorized"] = False
+    config_path = tmp_path / "experiment.yaml"
+    config_path.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+
+    result = run_experiment(config_path)
+
+    assert result["status"] == "HOLD"
+    assert result["reason"] == "scientific_authorization_unresolved"
+    assert "training_authorized" in result["unmet_gates"]
+
+
+def test_allows_only_preconfigured_prediction_horizons(tmp_path: Path):
+    cfg = config_15min()
+    cfg["project"]["sensitivity_horizons_steps"] = [1, 4, 8, 24, 96]
+    cfg["scientific_gates"]["training_authorized"] = False
+    config_path = tmp_path / "experiment.yaml"
+    config_path.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+
+    allowed = run_experiment(config_path, prediction_length_steps=96)
+    assert allowed["status"] == "HOLD"
+    assert allowed["reason"] == "scientific_authorization_unresolved"
+
+    with pytest.raises(TimeSeriesExperimentError, match="not in the preconfigured horizon set"):
+        run_experiment(config_path, prediction_length_steps=32)
+
+
+def test_quality_control_preserves_calendar_rows_and_holds_on_missing_target():
+    data = frame_daily()
+    data.loc[2, "generation_energy_mwh"] = np.nan
+    data.loc[2, "target_available_at"] = pd.NaT
+
+    report, diagnostics, gaps = quality_control_panel(data, config_daily())
+
+    assert report["status"] == "HOLD"
+    assert report["model_ready"] is False
+    assert report["target_quality"]["missing_or_non_numeric"] == 1
+    assert report["rows_preserved"] == len(data)
+    assert report["rows_dropped"] == 0
+    assert len(diagnostics) == len(data)
+    assert diagnostics["target_missing"].sum() == 1
+    assert gaps.empty
+
+
+def test_quality_control_fails_when_calendar_timestamp_was_dropped():
+    data = frame_daily().drop(index=2).reset_index(drop=True)
+
+    report, diagnostics, gaps = quality_control_panel(data, config_daily())
+
+    assert report["status"] == "FAIL"
+    assert report["checks"]["continuous_calendar_spine"]["missing_calendar_rows"] == 1
+    assert len(gaps) == 1
+    assert len(diagnostics) == len(data)
+
+
+def test_quality_control_fails_future_published_or_future_event_covariate():
+    data = frame_daily()
+    data.loc[3, "ana_hydrology_daily__event_time"] = (
+        data.loc[3, "forecast_origin"] + pd.Timedelta(minutes=1)
+    )
+
+    report, _, _ = quality_control_panel(data, config_daily())
+
+    assert report["status"] == "FAIL"
+    assert any(issue.startswith("future_event_time:") for issue in report["blocking_issues"])
+
+
+def test_quality_control_reports_missing_selected_past_covariate_without_imputation():
+    data = frame_daily()
+    data.loc[4, DAILY_PAST[0]] = np.nan
+
+    report, diagnostics, _ = quality_control_panel(data, config_daily())
+
+    assert report["status"] == "HOLD"
+    assert report["past_covariate_quality"]["imputation_applied"] is False
+    assert diagnostics["any_selected_past_covariate_missing"].sum() == 1
+    assert len(data) == len(diagnostics)
+
+
+@pytest.mark.parametrize("horizon", [1, 3, 7])
+def test_forecast_metrics_select_exact_requested_lead_time(horizon: int):
+    origin = pd.Timestamp("2025-03-01T00:00:00")
+    records = []
+    for entity_index, entity in enumerate(("plant_A", "plant_B")):
+        for step in range(1, horizon + 1):
+            records.append({
+                "entity_id": entity,
+                "timestamp": origin + pd.Timedelta(days=step),
+                "generation_energy_mwh": float(entity_index * 100 + step),
+                "0.05": float(entity_index * 100 + step - 2),
+                "0.5": float(entity_index * 100 + step),
+                "0.95": float(entity_index * 100 + step + 2),
+            })
+
+    full_path, evaluated = _annotate_and_select_horizon_lead(
+        pd.DataFrame(records),
+        horizon,
+        entity_column="entity_id",
+        timestamp_column="timestamp",
+    )
+
+    assert len(full_path) == horizon * 2
+    assert full_path.groupby("entity_id")["lead_time_step"].apply(
+        lambda values: values.tolist()
+    ).tolist() == [list(range(1, horizon + 1))] * 2
+    assert len(evaluated) == 2
+    assert evaluated["lead_time_step"].eq(horizon).all()
+    assert evaluated["is_evaluation_lead"].all()
+    assert evaluated["timestamp"].eq(
+        origin + pd.Timedelta(days=horizon)
+    ).all()
+    assert evaluated["generation_energy_mwh"].tolist() == [
+        float(horizon), float(100 + horizon)
+    ]
+
+
+def test_forecast_metrics_reject_short_or_incomplete_horizon_paths():
+    incomplete = pd.DataFrame({
+        "entity_id": ["plant_A", "plant_A", "plant_B"],
+        "timestamp": pd.to_datetime([
+            "2025-03-02", "2025-03-03", "2025-03-02"
+        ]),
+    })
+
+    with pytest.raises(TimeSeriesExperimentError, match="exactly 2 forecast rows"):
+        _annotate_and_select_horizon_lead(
+            incomplete,
+            2,
+            entity_column="entity_id",
+            timestamp_column="timestamp",
+        )
+
+
+def test_daily_horizons_share_the_same_forecast_origin_anchor():
+    data = frame_daily()
+    second = data.assign(entity_id="plant_B")
+    data = pd.concat([data, second], ignore_index=True)
+    one_day = _select_common_origin_holdout(data, 1, 4, "interval_start")
+    three_days = _select_common_origin_holdout(data, 3, 4, "interval_start")
+
+    assert one_day.groupby("entity_id")["interval_start"].first().nunique() == 1
+    assert three_days.groupby("entity_id")["interval_start"].first().nunique() == 1
+    assert one_day["interval_start"].min() == three_days["interval_start"].min()
+    assert one_day.groupby("entity_id").size().eq(1).all()
+    assert three_days.groupby("entity_id").size().eq(3).all()
+
+
+def test_daily_profile_declares_all_primary_horizons_and_mandatory_qc():
+    project_root = Path(__file__).resolve().parents[1]
+    config = yaml.safe_load(
+        (project_root / "configs" / "experiment_daily_mwh_autogluon.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+
+    assert config["project"]["forecast_horizon_steps"] == [1, 3, 7]
+    assert config["project"]["optional_forecast_horizon_steps"] == [14]
+    assert config["validation"]["common_origin_horizon_steps"] == 7
+    assert config["quality_control"]["required_before_every_model_run"] is True
+    assert config["quality_control"]["target_imputation"] == "disabled"
+    assert config["quality_control"]["drop_rows_to_hide_missingness"] is False
+
+
+def test_quality_control_detects_missing_leading_or_trailing_operating_dates():
+    data = frame_daily().iloc[1:].reset_index(drop=True)
+
+    report, _, gaps = quality_control_panel(data, config_daily())
+
+    assert report["status"] == "FAIL"
+    assert report["checks"]["continuous_calendar_spine"]["missing_calendar_rows"] == 1
+    assert gaps.iloc[0]["gap_type"] == "missing_calendar_row"
+    assert gaps.iloc[0]["interval_start"].startswith("2025-01-01")
+
+
+def test_static_regulation_metadata_published_after_origin_is_rejected():
+    data = frame_daily()
+    data["metadata_available_at"] = (
+        data.loc[3, "forecast_origin"] + pd.Timedelta(minutes=1)
+    )
+
+    with pytest.raises(TimeSeriesExperimentError, match="published after"):
+        validate_experiment_frame(data, config_daily())
+
+
+def test_static_metadata_validity_must_cover_every_target_date():
+    data = frame_daily()
+    data["metadata_valid_to"] = "2025-01-05"
+
+    with pytest.raises(TimeSeriesExperimentError, match="validity does not cover"):
+        validate_experiment_frame(data, config_daily())
+
+
+def test_static_regulation_class_must_be_in_predeclared_levels():
+    data = frame_daily()
+    data["regulation_regime"] = "unknown_class"
+
+    with pytest.raises(TimeSeriesExperimentError, match="Unclassified regulation_regime"):
+        validate_experiment_frame(data, config_daily())
+
+
+def test_qc_blocks_static_metadata_published_after_daily_forecast_origin():
+    data = frame_daily()
+    data["metadata_available_at"] = (
+        data.loc[0, "forecast_origin"] + pd.Timedelta(minutes=1)
+    )
+
+    report, _, _ = quality_control_panel(data, config_daily())
+
+    assert report["status"] == "FAIL"
+    assert any(
+        issue.startswith("invalid_static_regulation_metadata:")
+        for issue in report["blocking_issues"]
+    )
+
+
+def test_d14_support_blockers_are_distinguished_from_unrelated_model_failures():
+    assert is_common_horizon_support_error(
+        TimeSeriesExperimentError("Entities do not cover the common 14-step evaluation window.")
+    )
+    assert is_common_horizon_support_error(
+        TimeSeriesExperimentError("Entity plant_A has 360 eligible training steps; minimum_training_steps=365.")
+    )
+    assert is_common_horizon_support_error(
+        TimeSeriesExperimentError("No causally available training history for test entities: ['plant_A'].")
+    )
+    assert not is_common_horizon_support_error(
+        TimeSeriesExperimentError("CUDA-only Chronos2 experiment blocked: no CUDA GPU is visible.")
+    )
+
+
+def test_daily_optional_d14_is_not_required_to_run_core_horizons():
+    project_root = Path(__file__).resolve().parents[1]
+    config = yaml.safe_load(
+        (project_root / "configs" / "experiment_daily_mwh_autogluon.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+
+    required = config["project"]["forecast_horizon_steps"]
+    optional = config["project"]["optional_forecast_horizon_steps"]
+
+    assert required == [1, 3, 7]
+    assert optional == [14]
+    assert max(required) == config["validation"]["common_origin_horizon_steps"]
+    assert max(optional) > max(required)
+
+
+def test_resolve_daily_anchor_uses_seven_days_by_default_and_fourteen_only_when_requested():
+    project_root = Path(__file__).resolve().parents[1]
+    config = yaml.safe_load(
+        (project_root / "configs" / "experiment_daily_mwh_autogluon.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+
+    required, optional = predeclared_horizons(config)
+
+    assert required == [1, 3, 7]
+    assert optional == [14]
+    assert resolve_anchor_horizon(config, prediction_length_steps=1) == 7
+    assert resolve_anchor_horizon(config, prediction_length_steps=7) == 7
+    assert resolve_anchor_horizon(config, prediction_length_steps=14) == 14
+    assert resolve_anchor_horizon(
+        config, prediction_length_steps=1, anchor_horizon_steps=14
+    ) == 14
+
+
+def test_optional_horizon_does_not_become_a_required_horizon():
+    config = {
+        "project": {
+            "forecast_horizon_steps": [1, 3, 7],
+            "optional_forecast_horizon_steps": [14],
+        },
+        "validation": {"common_origin_horizon_steps": 7},
+        "model": {"prediction_length_steps": 1},
+    }
+
+    required, optional = predeclared_horizons(config)
+
+    assert required == [1, 3, 7]
+    assert optional == [14]
+    with pytest.raises(TimeSeriesExperimentError, match="not in the preconfigured horizon set"):
+        resolve_anchor_horizon(config, prediction_length_steps=7, anchor_horizon_steps=14 + 1)

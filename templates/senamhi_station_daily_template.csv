@@ -1,0 +1,1 @@
+entity_id,station_id,basin_id,event_time,available_at,precipitation_mm,air_temperature_mean_c,source_file,quality_flag

@@ -68,6 +68,65 @@ jobs:
           path: outputs/test-results/junit.xml
           if-no-files-found: ignore
 
+
+  autogluon-timeseries-contract:
+    if: github.event_name == 'pull_request' && github.head_ref == 'fix/p02-manifest-provenance-and-dispatch-cli'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref }}
+
+      - uses: astral-sh/setup-uv@v5
+
+      - name: Set up Python
+        run: uv python install 3.13.2
+
+      - name: Resolve and install AutoGluon-TimeSeries CUDA 12.8 stack
+        run: |
+          uv lock
+          uv sync --locked --extra dev --extra autogluon-timeseries
+
+      - name: Commit regenerated uv.lock to this PR branch
+        env:
+          PR_BRANCH: ${{ github.head_ref }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add uv.lock
+          if git diff --cached --quiet; then
+            echo "uv.lock is already synchronized."
+          else
+            git commit -m "chore: lock AutoGluon-TimeSeries CUDA dependencies"
+            if git push origin "HEAD:${PR_BRANCH}"; then
+              uv sync --locked --extra dev --extra autogluon-timeseries
+            else
+              echo "::warning::Could not update the PR branch lockfile (likely a concurrent update or branch protection). The resolved uv.lock artifact is retained for manual review."
+            fi
+          fi
+
+      - name: Dependency consistency
+        run: uv pip check
+
+      - name: AutoGluon-TimeSeries import and version contract
+        run: |
+          uv run python -c "import importlib.metadata as m; import torch; from autogluon.timeseries import TimeSeriesPredictor; assert m.version('autogluon.timeseries') == '1.6.3'; assert torch.__version__.startswith('2.10.0'); print({'autogluon_timeseries':m.version('autogluon.timeseries'),'torch':torch.__version__,'cuda_runtime':torch.version.cuda,'cuda_available':torch.cuda.is_available()})"
+
+      - name: Test target, horizon and covariate contracts
+        run: |
+          uv run python -m pytest -q tests/test_autogluon_timeseries.py tests/test_multisource_features.py tests/test_coes_hydro_15min_dataset.py
+
+      - name: Upload resolved uv lockfile for review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p02-resolved-uv-lock
+          path: uv.lock
+          if-no-files-found: error
+
   autogluon-quantile:
     if: (github.event_name == 'push' && github.ref == 'refs/heads/integration/p02-unified-research-pipeline') || (github.event_name == 'pull_request' && (github.head_ref == 'feature/p02-autogluon' || github.head_ref == 'integration/p02-unified-research-pipeline'))
     strategy:

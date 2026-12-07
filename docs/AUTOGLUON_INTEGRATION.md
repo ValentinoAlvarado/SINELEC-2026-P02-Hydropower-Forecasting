@@ -11,7 +11,7 @@ Referencias del proveedor:
 - API predict: https://auto.gluon.ai/stable/api/autogluon.tabular.TabularPredictor.predict.html
 - Repositorio y compatibilidad: https://github.com/autogluon/autogluon
 
-No se instala `autogluon` completo ni `autogluon.timeseries`. La ruta P02 usa exclusivamente el estimador PyTorch `NN_TORCH`; LightGBM (`GBM`), CatBoost, XGBoost, FastAI y cualquier estimador CPU están prohibidos para este entrenamiento CUDA-only. PyTorch 2.9.0 y Torchvision 0.24.0 se fijan al índice CUDA 12.8 en `pyproject.toml` y `uv.lock`.
+No se instala `autogluon` completo ni `autogluon.timeseries`. La ruta P02 usa exclusivamente el estimador PyTorch `NN_TORCH`; LightGBM (`GBM`), CatBoost, XGBoost, FastAI y cualquier estimador CPU están prohibidos para este entrenamiento CUDA-only. PyTorch 2.10.0 y Torchvision 0.25.0 se fijan al índice CUDA 12.8 en `pyproject.toml` y `uv.lock`.
 
 El runner consume `causal_features.csv` y los manifiestos creados por `pipeline.experiment.run_experiment`; no vuelve a implementar ingestión, limpieza, features ni particiones. La CLI ejecuta el runner existente una vez y el notebook pasa su resultado ya calculado.
 

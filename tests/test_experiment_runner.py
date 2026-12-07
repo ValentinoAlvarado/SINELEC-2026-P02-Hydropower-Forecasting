@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pandas as pd
@@ -12,6 +13,12 @@ def test_experiment_runner_writes_hold_manifest_without_real_data(tmp_path: Path
     (root / "data" / "raw").mkdir(parents=True)
     (root / "data" / "manifests").mkdir(parents=True)
     (root / "outputs" / "runs").mkdir(parents=True)
+    external_manifest = root / "data" / "manifests" / "external" / "source.json"
+    external_manifest.parent.mkdir(parents=True)
+    external_manifest.write_text(
+        json.dumps({"source_id": "OSINERGMIN-TEST", "sha256": "fixture"}),
+        encoding="utf-8",
+    )
     config = {
         "project": {"id": "SINELEC-2026-P02", "random_seed": 7},
         "data": {"raw_dir": "data/raw", "manifests_dir": "data/manifests"},
@@ -25,6 +32,10 @@ def test_experiment_runner_writes_hold_manifest_without_real_data(tmp_path: Path
     assert result["status"] == "HOLD"
     assert result["reason"] == "no_real_data_files"
     assert Path(result["manifest_path"]).is_file()
+    manifest = json.loads(Path(result["manifest_path"]).read_text(encoding="utf-8"))
+    assert manifest["source_manifests"] == [
+        {"source_id": "OSINERGMIN-TEST", "sha256": "fixture"}
+    ]
 
 
 def test_experiment_runner_rejects_incomplete_plant_evidence(tmp_path: Path):
