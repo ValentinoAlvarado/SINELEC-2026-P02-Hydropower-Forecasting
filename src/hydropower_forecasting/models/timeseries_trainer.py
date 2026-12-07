@@ -312,7 +312,12 @@ def quality_control_panel(
         available_col, target, *past_features, *static_source_columns,
     }
     if frequency == "1D":
-        required.update({"operation_start_date", "operation_end_date"})
+        required.update({
+            "operation_start_date",
+            "operation_end_date",
+            "operation_window_status",
+            "operation_window_source_ref",
+        })
     missing_columns = sorted(required - set(frame.columns))
     if missing_columns:
         report["blocking_issues"].append(
@@ -376,6 +381,26 @@ def quality_control_panel(
             }
             if non_midnight.any():
                 report["blocking_issues"].append("daily_timestamps_not_local_midnight")
+
+    if frequency == "1D":
+        operation_status = data["operation_window_status"].astype(str).str.upper()
+        operation_ref = data["operation_window_source_ref"].astype("string").str.strip()
+        invalid_operation_source = (
+            ~operation_status.eq("VERIFIED")
+            | operation_ref.isna()
+            | operation_ref.eq("")
+        )
+        if invalid_operation_source.any():
+            report["blocking_issues"].append("unverified_operating_window_source")
+            report["checks"]["operating_window_source"] = {
+                "status": "FAIL",
+                "unverified_rows": int(invalid_operation_source.sum()),
+            }
+        else:
+            report["checks"]["operating_window_source"] = {
+                "status": "PASS",
+                "unique_source_refs": sorted(operation_ref.unique().tolist()),
+            }
 
     if static_spec:
         try:
@@ -665,6 +690,7 @@ def quality_control_panel(
         "calendar_spine_has_missing_timestamps",
         "calendar_rows_outside_operating_window",
         "invalid_operating_window_metadata",
+        "unverified_operating_window_source",
         "invalid_static_regulation_metadata",
         "target_has_nonfinite_or_negative_values",
         "invalid_target_availability_timestamp",
