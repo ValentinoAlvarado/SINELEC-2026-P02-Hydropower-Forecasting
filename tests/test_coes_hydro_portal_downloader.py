@@ -30,30 +30,47 @@ def test_february_end_date_is_calendar_aware():
 
 
 class FakeResponse:
-    def __init__(self, status_code: int, content: bytes = b""):
+    def __init__(self, status_code: int, content: bytes = b"", text: str = ""):
         self.status_code = status_code
         self.content = content
+        self.text = text
         self.headers = {"Content-Type": "text/html"}
 
 
 class FakeSession:
-    def __init__(self):
+    def __init__(self, validation_status=200):
         self.calls = []
+        self.validation_status = validation_status
 
     def post(self, url, **kwargs):
         self.calls.append(("POST", url, kwargs))
-        # Simulate COES returning HTTP 500 for validation while Gridvia's
-        # workflow still proceeds to export and download in the same session.
-        return FakeResponse(500 if url.endswith("/validarexportacion") else 200)
+        status = self.validation_status if url.endswith("/validarexportacion") else 200
+        return FakeResponse(status, text="validation diagnostic")
 
     def get(self, url, **kwargs):
         self.calls.append(("GET", url, kwargs))
-        response = FakeResponse(200, b"x" * 2501)
+        content = b"fechahora ,plant\\n01/01/2025 00:15,1.0\\n31/01/2025 23:45,2.0\\n"
+        response = FakeResponse(200, content)
         response.headers = {"Content-Type": "text/csv"}
         return response
 
 
-def test_download_month_continues_after_validation_http_500():
+def test_download_month_stops_when_validation_returns_http_500():
+    session = FakeSession(validation_status=500)
+
+    try:
+        MODULE.download_month(session, 2025, 1)
+    except RuntimeError as exc:
+        assert "validation failed: HTTP 500" in str(exc)
+        assert "validation diagnostic" in str(exc)
+    else:
+        raise AssertionError("Expected validation failure")
+
+    assert [call[0] for call in session.calls] == ["POST"]
+    assert session.calls[0][1].endswith("/validarexportacion")
+
+
+def test_download_month_uses_requested_payload_when_validation_succeeds():
     session = FakeSession()
 
     response = MODULE.download_month(session, 2025, 1)
@@ -62,11 +79,33 @@ def test_download_month_continues_after_validation_http_500():
     assert session.calls[0][1].endswith("/validarexportacion")
     assert session.calls[1][1].endswith("/exportar")
     assert session.calls[2][1].endswith("/descargar")
-    assert response.coes_validation_status == 500
+    assert response.coes_validation_status == 200
     assert response.coes_export_status == 200
-    assert MODULE.es_csv(response)
     payload = session.calls[0][2]["data"]
     assert payload["empresas"] == MODULE.EMPRESAS
     assert payload["tiposGeneracion"] == "1"
     assert payload["fechaInicial"] == "01/01/2025"
     assert payload["fechaFinal"] == "31/01/2025"
+
+
+def test_validate_csv_period_accepts_requested_month():
+    content = (
+        b"fechahora ,plant\\n"
+        b"01/01/2025 00:15,1.0\\n"
+        b"31/01/2025 23:45,2.0\\n"
+    )
+    first, last, rows = MODULE.validate_csv_period(content, 2025, 1)
+    assert first == "2025-01-01 00:15:00"
+    assert last == "2025-01-31 23:45:00"
+    assert rows == 2
+
+
+def test_validate_csv_period_rejects_stale_export():
+    content = b"fechahora ,plant\\n01/07/2026 00:15,1.0\\n"
+    try:
+        MODULE.validate_csv_period(content, 2025, 1)
+    except RuntimeError as exc:
+        assert "requested 2025-01" in str(exc)
+        assert "received 2026-07" in str(exc)
+    else:
+        raise AssertionError("Expected period mismatch")
