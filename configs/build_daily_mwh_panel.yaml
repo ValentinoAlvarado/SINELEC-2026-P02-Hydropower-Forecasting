@@ -13,7 +13,10 @@ target:
   interval_minutes: 15
   source_target_column: active_power_mw_15min
   source_target_unit: MW
-  source_value_statistic: interval_average_power
+  source_measurement_variable: active_power
+  source_value_statistic: interval_average
+  source_meter_point_field: ptomedicodi
+  source_measurement_boundary_field: measurement_boundary
   power_statistic_status: UNVERIFIED
   unit_status: UNVERIFIED
   measurement_boundary_status: UNVERIFIED
