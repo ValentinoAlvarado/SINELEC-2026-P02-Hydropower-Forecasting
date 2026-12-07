@@ -1,14 +1,23 @@
-# COES hydro technical-sheet JSON acquisition
+# COES hydro technical-sheet JSON acquisition and extraction
 
-## Verified browser request
-The downloaded COES JavaScript calls `POST /Portal/equipamiento/fichatecnica/GenerarDetalleFichaTecnica`, with JSON response handling and form fields `tipo`, `idTipo`, `idElemento`, `idFicha`. The first two values are read from hidden inputs `hfTipoElemento` and `hfTipoElementoId`; the latter two are checked against `hfCodigo` and `hfCodigoFicha`. They are not hard-coded.
+## Acquisition
+The browser-discovered endpoint is `POST /Portal/equipamiento/fichatecnica/GenerarDetalleFichaTecnica`, using `tipo`, `idTipo`, `idElemento`, and `idFicha` from validated page hidden fields. Raw JSON is stored with SHA-256 manifests. The 77-element inventory is source evidence and must be reconciled with the live COES catalogue before treating it as a complete population.
 
-## Run
-After the 77 raw HTML pages are present:
+## Extraction and notebook
+Run the deterministic long-form extractor:
+
 ```powershell
-python scripts/acquire_coes_hydro_technical_sheet_json.py
+.\.venv\Scripts\python.exe scripts/extract_coes_hydro_technical_features.py
 ```
-Raw JSON and SHA-256 manifests are written to `data/raw/coes/technical_sheets/json/`.
 
-## Interpretation
-A successful JSON response is source acquisition, not an engineering dataset. Inspect the response hierarchy (including `ListaAllItems`, `ListaTreeItems`, `FichaTecnica`, `ListaHijo`, `ListaEquipo`, `ListaEquipo2`, and `ListaGrupo`) before building a long-form extractor. Preserve labels, raw values, units, hierarchy, source hashes and nulls. The 77-element inventory remains screenshot-derived until reconciled with the live COES catalogue. Only invariant plant attributes can become AutoGluon static features; time-varying attributes need validity intervals and as-of joins.
+Or execute `notebooks/03_coes_technical_features.ipynb`, which is an orchestration and audit container around the versioned script. The script writes:
+- `coes_hydro_technical_items_long.csv`: one row per terminal item in `ListaAllItems`;
+- `coes_hydro_equipment_long.csv`: associated equipment records, separate from plant attributes;
+- `coes_hydro_ficha_metadata.csv`: ficha metadata and raw/decoded COES dates;
+- `extraction_summary.json` and `coes_hydro_extraction_errors.csv`.
+
+## Cleaning policy
+Raw JSON is immutable. Explicit null tokens are normalized in a separate field; original values and labels remain available. Numeric parsing is only a candidate transformation (including decimal comma), not proof of comparable physical quantities. Units are taken only from declared source fields. No imputation, fuzzy entity matching, inferred regulation class, inferred capacity/head/flow, or automatic temporal validity is performed.
+
+## Modeling eligibility
+Only truly invariant, semantically verified plant attributes may be considered for AutoGluon static features. Versioned attributes require defensible validity intervals and as-of joins. Equipment-level attributes remain distinct from plant-level attributes. The notebook creates an editable review register; it does not authorize model training or claim empirical results.
