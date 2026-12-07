@@ -289,10 +289,6 @@ def aggregate_15min_power_to_daily(
             "Target interval value_statistic must be interval_average; instantaneous or ambiguous values are not energy-integrable."
         )
 
-    approved_map = calendar.groupby("entity_id", sort=False).agg(
-        approved_ptomedicodi=("ptomedicodi", "nunique"),
-        approved_boundary=("measurement_boundary", "nunique"),
-    )
     for entity, group in data.groupby("entity_id", sort=False):
         approved = calendar.loc[
             calendar["entity_id"].astype(str).eq(str(entity))
