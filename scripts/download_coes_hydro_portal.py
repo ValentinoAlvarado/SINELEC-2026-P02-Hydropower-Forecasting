@@ -92,19 +92,23 @@ def download_month(
         data=payload,
         timeout=120,
     )
-    validation.raise_for_status()
+    # Gridvia's confirmed workflow does not abort on validation/export HTTP
+    # status codes: COES may return an error status while still preparing the
+    # downloadable export. Always complete the same-session sequence and judge
+    # the result from /descargar, exactly as the source workflow does.
     export = session.post(
         BASE + "/exportar",
         headers=form_headers,
         data=payload,
         timeout=120,
     )
-    export.raise_for_status()
     response = session.get(
         BASE + "/descargar",
         params={"tipo": DOWNLOAD_TYPE},
         timeout=120,
     )
+    response.coes_validation_status = validation.status_code
+    response.coes_export_status = export.status_code
     return response
 
 
@@ -166,7 +170,10 @@ def download_range(
             if not es_csv(response):
                 preview = response.content[:200].decode("utf-8", errors="replace")
                 raise RuntimeError(
-                    f"Response is not accepted as CSV: HTTP {response.status_code}; "
+                    f"Response is not accepted as CSV: validation HTTP "
+                    f"{getattr(response, 'coes_validation_status', 'unknown')}; "
+                    f"export HTTP {getattr(response, 'coes_export_status', 'unknown')}; "
+                    f"download HTTP {response.status_code}; "
                     f"Content-Type={response.headers.get('Content-Type')!r}; "
                     f"bytes={len(response.content)}; preview={preview!r}"
                 )
