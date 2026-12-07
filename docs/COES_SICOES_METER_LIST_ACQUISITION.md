@@ -25,3 +25,15 @@ The HTML table exposes an MWh-labelled daily total and 96 time-labelled cells. I
 
 ## Pagination
 `nroPagina` is observed. Total-pages/page-size metadata was not supplied. Client status distinguishes short-page heuristic, repeated-page detection and page-limit truncation. Acquisition completeness remains subject to review of the `paginado` network request and actual page counts.
+
+
+## Date-resolved daily profile output
+
+The preparation command now produces two distinct data products:
+
+- `data/interim/coes/sicoes_meter_intervals_raw.csv`: long-form rows preserving each displayed interval value, original interval label, row/column coordinates, source HTML filename and SHA-256.
+- `data/interim/coes/sicoes_hydro_daily_profiles.csv`: one row per source date and displayed measurement-point identity, with 96 source-native slots (`source_slot_01` … `source_slot_96`), the portal-reported `Total Energía Activa (MWh)` field, and completeness diagnostics.
+
+The profile builder is implemented in `scripts/build_sicoes_hydro_daily_profiles.py`. It uses the original source-column order and preserves the interval labels in the manifest. It rejects unparseable/sentinel dates, blank point IDs, duplicate date/point/interval observations and profiles without 96 distinct source labels. Missing values remain missing. It does not infer interval timestamps or convert the slots to MW/MWh.
+
+The portal's reported daily total is retained as `reported_total_energy_active_mwh`, but its definition, measurement boundary and publication availability remain subject to independent verification. This is a dated historical source-profile dataset; it is not yet an approved `generation_energy_mwh` modelling target. The manifest explicitly keeps `training_authorized=false`.
