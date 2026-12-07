@@ -23,6 +23,14 @@ COHORT_REQUIRED = {
     "power_statistic_status",
     "measurement_boundary_status",
     "target_availability_status",
+    "regulation_regime",
+    "regulation_regime_status",
+    "effective_capacity_mw",
+    "gross_head_m",
+    "metadata_available_at",
+    "metadata_valid_from",
+    "metadata_valid_to",
+    "metadata_status",
 }
 TARGET_REQUIRED = {
     "entity_id",
@@ -72,6 +80,8 @@ def build_calendar_spine(cohort: pd.DataFrame, timezone: str = "America/Lima") -
         "power_statistic_status",
         "measurement_boundary_status",
         "target_availability_status",
+        "regulation_regime_status",
+        "metadata_status",
     ):
         if not data[status_column].astype(str).str.upper().eq("VERIFIED").all():
             raise DailyPanelError(
@@ -82,8 +92,33 @@ def build_calendar_spine(cohort: pd.DataFrame, timezone: str = "America/Lima") -
     for row in data.to_dict(orient="records"):
         start = pd.Timestamp(row["operation_start_date"]).date()
         end = pd.Timestamp(row["operation_end_date"]).date()
+        valid_from = pd.Timestamp(row["metadata_valid_from"]).date()
+        valid_to = pd.Timestamp(row["metadata_valid_to"]).date()
+        regime = str(row["regulation_regime"]).strip().casefold()
+        if not regime:
+            raise DailyPanelError(f"{row['entity_id']}: regulation_regime is empty.")
         if end < start:
             raise DailyPanelError(f"{row['entity_id']}: operation_end_date precedes start.")
+        if valid_from > start or valid_to < end:
+            raise DailyPanelError(
+                f"{row['entity_id']}: static metadata validity does not cover the full operation window."
+            )
+        metadata_available = pd.Timestamp(row["metadata_available_at"])
+        if metadata_available.tzinfo is None:
+            raise DailyPanelError(
+                f"{row['entity_id']}: metadata_available_at must be timezone-aware."
+            )
+        metadata_available = metadata_available.tz_convert("UTC")
+        effective_capacity = pd.to_numeric(row["effective_capacity_mw"], errors="coerce")
+        gross_head = pd.to_numeric(row["gross_head_m"], errors="coerce")
+        if not np.isfinite(effective_capacity) or effective_capacity <= 0:
+            raise DailyPanelError(
+                f"{row['entity_id']}: effective_capacity_mw must be finite and positive."
+            )
+        if not np.isfinite(gross_head) or gross_head <= 0:
+            raise DailyPanelError(
+                f"{row['entity_id']}: gross_head_m must be finite and positive."
+            )
         for day in pd.date_range(start=start, end=end, freq="D"):
             local_start = pd.Timestamp(day.date(), tz=timezone)
             local_end = local_start + pd.Timedelta(days=1)
@@ -95,6 +130,14 @@ def build_calendar_spine(cohort: pd.DataFrame, timezone: str = "America/Lima") -
                 "interval_start": local_start,
                 "interval_end": local_end,
                 "forecast_origin": local_start - pd.Timedelta(1, unit="ns"),
+                "regulation_regime": regime,
+                "regulation_regime_status": "VERIFIED",
+                "effective_capacity_mw": float(effective_capacity),
+                "gross_head_m": float(gross_head),
+                "metadata_available_at": metadata_available,
+                "metadata_valid_from": valid_from.isoformat(),
+                "metadata_valid_to": valid_to.isoformat(),
+                "metadata_status": "VERIFIED",
             })
     return pd.DataFrame(records).sort_values(
         ["entity_id", "interval_start"]
