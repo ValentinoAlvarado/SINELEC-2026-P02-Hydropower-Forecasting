@@ -157,6 +157,8 @@ def frame_daily() -> pd.DataFrame:
             "plant_name": ["Plant A"] * 6,
             "operation_start_date": ["2025-01-01"] * 6,
             "operation_end_date": ["2025-01-06"] * 6,
+            "operation_window_status": ["VERIFIED"] * 6,
+            "operation_window_source_ref": ["official_operating_record"] * 6,
             "regulation_regime": ["seasonal_reservoir"] * 6,
             "regulation_regime_status": ["VERIFIED"] * 6,
             "regulation_regime_source_ref": ["official_plant_technical_file"] * 6,
