@@ -77,3 +77,52 @@ def test_extract_rejects_manifest_filename_identity_mismatch(tmp_path):
     assert summary["files_failed"] == 1
     assert "Manifest identity mismatch" in summary["errors"][0]["error"]
     assert summary["status"] == "INCOMPLETE_OR_INVALID_IDENTITY_REQUIRES_REVIEW"
+
+
+def test_extract_uses_canonical_tree_instead_of_duplicated_all_items(tmp_path):
+    inp, out = tmp_path / "in", tmp_path / "out"
+    inp.mkdir()
+    leaf = {
+        "Ftitcodi": 1530, "Ftitnombre": "Potencia Efectiva de la Central",
+        "Propnomb": "Potencia Efectiva", "Propunidad": "MW",
+        "Valor": "19.768", "ListaHijos": []
+    }
+    tree = [{
+        "Ftitcodi": 1500, "Ftitnombre": "DATOS DE LA CENTRAL",
+        "ListaHijos": [leaf]
+    }]
+    all_items = [
+        {"Ftitcodi": 1500, "Ftitnombre": "DATOS DE LA CENTRAL",
+         "ListaHijos": [leaf]},
+        leaf
+    ]
+    payload = {
+        "Codigo": 0, "Elemento": None,
+        "FichaTecnica": {"Fteqcodi": 31, "Fteqnombre": "Central Hidroeléctrica"},
+        "ListaTreeItems": tree, "ListaAllItems": all_items,
+        "ListaEquipo": [], "ListaGrupo": []
+    }
+    raw_path = inp / "coes_hydro_123.json"
+    raw_path.write_text(json.dumps(payload), encoding="utf-8")
+    (inp / "coes_hydro_123.manifest.json").write_text(json.dumps({
+        "id_elemento": 123, "id_ficha": 31, "name_from_inventory": "CENTRAL X",
+        "raw_sha256": __import__("hashlib").sha256(raw_path.read_bytes()).hexdigest()
+    }), encoding="utf-8")
+
+    summary = extract(inp, out, catalog_path=None)
+    df = pd.read_csv(out / "coes_hydro_technical_items_long.csv")
+
+    assert summary["files_extracted"] == 1
+    assert len(df) == 1
+    assert df.loc[0, "item_id"] == 1530
+    assert df.loc[0, "section_path"] == "DATOS DE LA CENTRAL > Potencia Efectiva de la Central"
+    assert df.loc[0, "source_collection"] == "ListaTreeItems"
+
+
+def test_select_item_collection_falls_back_to_all_items():
+    from scripts.extract_coes_hydro_technical_features import select_item_collection
+
+    items = [{"Ftitcodi": 1, "Ftitnombre": "A", "ListaHijos": []}]
+    name, selected = select_item_collection({"ListaTreeItems": [], "ListaAllItems": items})
+    assert name == "ListaAllItems"
+    assert selected is items
