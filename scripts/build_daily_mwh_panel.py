@@ -65,12 +65,46 @@ def main() -> int:
             if str(item.get("crosswalk_status", "UNVERIFIED")).upper() != "VERIFIED":
                 failed.append(f"covariates.{item.get('source_id')}.crosswalk_status")
         failed = sorted(set(failed))
+
+        # Report data readiness even when scientific gates are still closed.
+        # This avoids masking absent local inputs behind the first HOLD condition.
+        paths = config.get("data", {})
+        required_inputs = [
+            ("approved_cohort", paths.get("cohort_file")),
+            ("coes_interval_target", paths.get("interval_target_file")),
+        ]
+        required_inputs.extend(
+            (f"covariate:{item.get('source_id', 'unknown')}", item.get("path"))
+            for item in source_specs
+            if item.get("required", True)
+        )
+        missing_inputs = []
+        for label, configured_path in required_inputs:
+            if not configured_path:
+                missing_inputs.append({"name": label, "path": None, "reason": "path_not_configured"})
+                continue
+            input_path = Path(configured_path).expanduser()
+            if not input_path.is_absolute():
+                input_path = ROOT / input_path
+            if not input_path.is_file():
+                missing_inputs.append({
+                    "name": label,
+                    "path": str(input_path),
+                    "reason": "required_file_missing",
+                })
+
         status_root = ROOT / config.get("status_root", "outputs/daily_panel_build")
         if failed:
             result = {
                 "status": "HOLD",
                 "reason": "daily_panel_source_contracts_unverified",
                 "unmet_gates": failed,
+                "missing_inputs": missing_inputs,
+                "input_readiness": "MISSING_REQUIRED_INPUTS" if missing_inputs else "REQUIRED_INPUTS_PRESENT",
+                "blocking_conditions": (
+                    (["scientific_gates_unmet"] if failed else [])
+                    + (["required_inputs_missing"] if missing_inputs else [])
+                ),
                 "panel_written": False,
                 "scientific_gates": gates,
             }
