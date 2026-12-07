@@ -49,6 +49,9 @@ scientific_gates:
   verified_interval_power_statistic: false
   verified_meter_measurement_boundary: false
   verified_target_publication_availability: false
+  verified_regulation_regime_classification: false
+  verified_static_metadata_vintage: false
+  verified_capacity_and_head_metadata: false
   verified_ana_station_to_basin_to_plant_crosswalk: false
   verified_senamhi_station_to_basin_to_plant_crosswalk: false
   source_reuse_and_licensing_approved: false
