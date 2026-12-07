@@ -46,7 +46,10 @@ class FakeSession:
     def post(self, url, **kwargs):
         self.calls.append(("POST", url, kwargs))
         status = self.validation_status if url.endswith("/validarexportacion") else 200
-        return FakeResponse(status, text="validation diagnostic")
+        return FakeResponse(status, content=b"<html>validation diagnostic</html>", text="validation diagnostic")
+
+    def close(self):
+        pass
 
     def get(self, url, **kwargs):
         self.calls.append(("GET", url, kwargs))
@@ -122,7 +125,7 @@ def test_download_range_persists_validation_diagnostic_and_manifest(monkeypatch,
     )
 
     diagnostic = tmp_path / "diagnostic_validation_2025_01.html"
-    assert diagnostic.read_bytes() == b""
+    assert diagnostic.read_bytes() == b"<html>validation diagnostic</html>"
     assert manifest["files"][0]["status"] == "FAILED"
     assert manifest["files"][0]["validation_http_status"] == 500
     assert manifest["files"][0]["validation_response_file"] == str(diagnostic)
