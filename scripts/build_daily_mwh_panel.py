@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 import uuid
@@ -119,10 +120,36 @@ def main() -> int:
                 "report_root", "outputs/quality_control_daily"
             )),
         )
+        input_paths = {
+            "builder_config": config_path,
+            "approved_cohort": cohort_path,
+            "coes_interval_target": intervals_path,
+            **{
+                f"covariate:{item['source_id']}": ROOT / item["path"]
+                for item in source_specs
+                if item["source_id"] in covariate_files
+            },
+        }
+        input_provenance = {
+            label: {
+                "path": str(source_path.relative_to(ROOT)),
+                "sha256": hashlib.sha256(source_path.read_bytes()).hexdigest(),
+                "bytes": source_path.stat().st_size,
+            }
+            for label, source_path in input_paths.items()
+        }
+        status_by_qc = {
+            "PASS": "BUILT_QC_PASS",
+            "HOLD": "BUILT_QC_HOLD",
+            "FAIL": "BUILT_QC_FAIL",
+        }
         result = {
             **report,
-            "status": "BUILT_WITH_MISSINGNESS_PRESERVED",
+            "status": status_by_qc[qc_report["status"]],
+            "panel_build_status": "BUILT_WITH_MISSINGNESS_PRESERVED",
             "output_file": str(destination.relative_to(ROOT)),
+            "output_sha256": hashlib.sha256(destination.read_bytes()).hexdigest(),
+            "input_provenance": input_provenance,
             "quality_control_status": qc_report["status"],
             "quality_control_model_ready": qc_report["model_ready"],
             "quality_control_artifacts": qc_artifacts,
@@ -133,7 +160,7 @@ def main() -> int:
             _write_status(status_root, result).relative_to(ROOT)
         )
         print(json.dumps(result, indent=2, ensure_ascii=False, default=str))
-        return 0
+        return 0 if qc_report["status"] == "PASS" else 2
     except (OSError, KeyError, TypeError, ValueError, DailyPanelError) as exc:
         result = {"status": "FAIL", "reason": str(exc), "panel_written": False}
         try:
