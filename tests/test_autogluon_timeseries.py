@@ -35,6 +35,19 @@ MW_KNOWN = [
     "calendar__is_weekend",
 ]
 DAILY_PAST = ["ana_hydrology_daily__streamflow_m3_s"]
+DAILY_REGULATION_LEVELS = [
+    "run_of_river",
+    "pondage",
+    "daily_regulation",
+    "weekly_regulation",
+    "seasonal_regulation",
+    "multi_day_regulation",
+]
+DAILY_STATIC_FEATURES = [
+    *(f"plant_regulation_regime__{level}" for level in DAILY_REGULATION_LEVELS),
+    "plant_static__effective_capacity_mw",
+    "plant_static__gross_head_m",
+]
 DAILY_KNOWN = [
     "calendar__day_of_week_sin",
     "calendar__day_of_week_cos",
@@ -43,6 +56,7 @@ DAILY_KNOWN = [
     "calendar__month_sin",
     "calendar__month_cos",
     "calendar__is_weekend",
+    *DAILY_STATIC_FEATURES,
 ]
 
 
@@ -114,7 +128,20 @@ def config_daily() -> dict:
         },
         "covariates": {
             "past": {"selected": DAILY_PAST},
-            "known": {"deterministic": DAILY_KNOWN, "external_selected": []},
+            "known": {
+                "deterministic": DAILY_KNOWN[:7],
+                "external_selected": [],
+                "static_metadata": {
+                    "regulation_regime_column": "regulation_regime",
+                    "regulation_regime_status_column": "regulation_regime_status",
+                    "metadata_available_at_column": "metadata_available_at",
+                    "metadata_valid_from_column": "metadata_valid_from",
+                    "metadata_valid_to_column": "metadata_valid_to",
+                    "metadata_status_column": "metadata_status",
+                    "regulation_regime_levels": DAILY_REGULATION_LEVELS,
+                    "numeric_columns": ["effective_capacity_mw", "gross_head_m"],
+                },
+            },
         },
         "scientific_gates": GATES.copy(),
     }
@@ -131,6 +158,14 @@ def frame_daily() -> pd.DataFrame:
             "plant_name": ["Plant A"] * 6,
             "operation_start_date": ["2025-01-01"] * 6,
             "operation_end_date": ["2025-01-06"] * 6,
+            "regulation_regime": ["seasonal_regulation"] * 6,
+            "regulation_regime_status": ["VERIFIED"] * 6,
+            "effective_capacity_mw": [50.0] * 6,
+            "gross_head_m": [100.0] * 6,
+            "metadata_available_at": interval_start - pd.Timedelta(days=1),
+            "metadata_valid_from": ["2020-01-01"] * 6,
+            "metadata_valid_to": ["2030-12-31"] * 6,
+            "metadata_status": ["VERIFIED"] * 6,
             "interval_start": interval_start,
             "interval_end": interval_end,
             "forecast_origin": interval_start - pd.Timedelta(1, unit="ns"),
@@ -158,6 +193,10 @@ def test_accepts_daily_energy_target_as_separate_predictor_profile():
     assert past == DAILY_PAST
     assert known == DAILY_KNOWN
     assert result["generation_energy_mwh"].dtype.kind in "fi"
+    assert known == DAILY_KNOWN
+    assert result["plant_regulation_regime__seasonal_regulation"].eq(1.0).all()
+    assert result["plant_static__effective_capacity_mw"].eq(50.0).all()
+    assert result["plant_static__gross_head_m"].eq(100.0).all()
 
 
 def test_blocks_unapproved_scientific_gates():
@@ -348,3 +387,44 @@ def test_quality_control_detects_missing_leading_or_trailing_operating_dates():
     assert report["checks"]["continuous_calendar_spine"]["missing_calendar_rows"] == 1
     assert gaps.iloc[0]["gap_type"] == "missing_calendar_row"
     assert gaps.iloc[0]["interval_start"].startswith("2025-01-01")
+
+
+def test_static_regulation_metadata_published_after_origin_is_rejected():
+    data = frame_daily()
+    data.loc[3, "metadata_available_at"] = (
+        data.loc[3, "forecast_origin"] + pd.Timedelta(minutes=1)
+    )
+
+    with pytest.raises(TimeSeriesExperimentError, match="published after"):
+        validate_experiment_frame(data, config_daily())
+
+
+def test_static_metadata_validity_must_cover_every_target_date():
+    data = frame_daily()
+    data["metadata_valid_to"] = "2025-01-05"
+
+    with pytest.raises(TimeSeriesExperimentError, match="validity does not cover"):
+        validate_experiment_frame(data, config_daily())
+
+
+def test_static_regulation_class_must_be_in_predeclared_levels():
+    data = frame_daily()
+    data["regulation_regime"] = "unknown_class"
+
+    with pytest.raises(TimeSeriesExperimentError, match="Unclassified regulation_regime"):
+        validate_experiment_frame(data, config_daily())
+
+
+def test_qc_blocks_static_metadata_published_after_daily_forecast_origin():
+    data = frame_daily()
+    data.loc[2, "metadata_available_at"] = (
+        data.loc[2, "forecast_origin"] + pd.Timedelta(minutes=1)
+    )
+
+    report, _, _ = quality_control_panel(data, config_daily())
+
+    assert report["status"] == "FAIL"
+    assert any(
+        issue.startswith("invalid_static_regulation_metadata:")
+        for issue in report["blocking_issues"]
+    )
