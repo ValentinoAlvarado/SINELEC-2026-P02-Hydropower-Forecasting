@@ -1,0 +1,28 @@
+services:
+  p02-notebook:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: sinelec-p02-notebook:cuda128
+    container_name: sinelec-p02-notebook
+    working_dir: /workspace
+    ports:
+      - "${JUPYTER_PORT:-8888}:8888"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      JUPYTER_TOKEN: ${JUPYTER_TOKEN:-change-this-token}
+      COES_COMPANIES: ${COES_COMPANIES:-}
+      COES_START: ${COES_START:-2026-01-01}
+      COES_END: ${COES_END:-2026-11-30}
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+    volumes:
+      - ./:/workspace
+      - p02-pip-cache:/root/.cache/pip
+    gpus: all
+    init: true
+    restart: unless-stopped
+volumes:
+  p02-pip-cache:
