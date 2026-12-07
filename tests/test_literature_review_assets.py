@@ -52,6 +52,14 @@ def test_wos_history_does_not_fabricate_results_or_accession_numbers():
     assert "NEAR/3" in next(row for row in wos if row["search_id"] == "WOS-E")[
         "query_or_search_terms"
     ]
+    method_query = next(row for row in wos if row["search_id"] == "WOS-B")[
+        "query_or_search_terms"
+    ]
+    operation_query = next(row for row in wos if row["search_id"] == "WOS-C")[
+        "query_or_search_terms"
+    ]
+    assert "model$" in method_query
+    assert "behavio?r" in operation_query
 
 
 def test_extraction_template_contains_required_scientific_fields():
