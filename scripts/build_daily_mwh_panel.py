@@ -50,6 +50,20 @@ def main() -> int:
             raise DailyPanelError("Builder config must be a YAML mapping.")
         gates = config.get("scientific_gates", {})
         failed = [name for name, approved in gates.items() if approved is not True]
+        target_contract = config.get("target", {})
+        for field in (
+            "unit_status",
+            "power_statistic_status",
+            "measurement_boundary_status",
+            "target_availability_semantics_status",
+        ):
+            if str(target_contract.get(field, "UNVERIFIED")).upper() != "VERIFIED":
+                failed.append(f"target.{field}")
+        source_specs = config.get("covariates", [])
+        for item in source_specs:
+            if str(item.get("crosswalk_status", "UNVERIFIED")).upper() != "VERIFIED":
+                failed.append(f"covariates.{item.get('source_id')}.crosswalk_status")
+        failed = sorted(set(failed))
         status_root = ROOT / config.get("status_root", "outputs/daily_panel_build")
         if failed:
             result = {
@@ -68,7 +82,6 @@ def main() -> int:
         intervals_path = ROOT / paths["interval_target_file"]
         required_paths = [cohort_path, intervals_path]
         covariate_files = {}
-        source_specs = config.get("covariates", [])
         for item in source_specs:
             source_path = ROOT / item["path"]
             if source_path.is_file():
