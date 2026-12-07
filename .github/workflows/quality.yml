@@ -40,6 +40,7 @@ jobs:
         run: |
           python -m py_compile scripts/download_sicoes_hydro_monthly.py
           python -m py_compile scripts/parse_coes_sicoes_meter_html.py
+          python -m py_compile scripts/build_sicoes_hydro_daily_profiles.py
           python -m py_compile scripts/prepare_sicoes_hydro_intervals.py
       - name: Run tests
         run: |
