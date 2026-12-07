@@ -35,6 +35,7 @@ class FakeResponse:
         self.content = content
         self.text = text
         self.headers = {"Content-Type": "text/html"}
+        self.url = "https://www.coes.org.pe/Portal/mediciones/medidoresgeneracion/validarexportacion"
 
 
 class FakeSession:
@@ -109,3 +110,20 @@ def test_validate_csv_period_rejects_stale_export():
         assert "received 2026-07" in str(exc)
     else:
         raise AssertionError("Expected period mismatch")
+
+
+
+def test_download_range_persists_validation_diagnostic_and_manifest(monkeypatch, tmp_path):
+    session = FakeSession(validation_status=500)
+    monkeypatch.setattr(MODULE, "make_session", lambda cookie=None: session)
+
+    manifest = MODULE.download_range(
+        2025, 1, 2025, 1, raw_dir=tmp_path, pause_seconds=0
+    )
+
+    diagnostic = tmp_path / "diagnostic_validation_2025_01.html"
+    assert diagnostic.read_bytes() == b""
+    assert manifest["files"][0]["status"] == "FAILED"
+    assert manifest["files"][0]["validation_http_status"] == 500
+    assert manifest["files"][0]["validation_response_file"] == str(diagnostic)
+    assert diagnostic.exists()
