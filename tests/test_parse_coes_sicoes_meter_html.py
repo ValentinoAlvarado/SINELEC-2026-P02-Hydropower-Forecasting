@@ -5,7 +5,7 @@ def fixture():
     values = "".join(f"<td>{i}.5</td>" for i in range(96))
     return ("<table><thead><tr><th>Fecha</th><th>Punto de Medición</th><th>Empresa</th>"
         "<th>Central</th><th>Unidad</th><th>Total Energía Activa (MWh)</th>" + intervals +
-        "</tr></thead><tbody><tr><td>01/11/2026</td><td>PT-001</td><td>Empresa A</td>"
+        "</tr></thead><tbody><tr><td colspan=\"5\">TOTAL ENERGÍA (MWh)</td>" + "".join("<td>0,000</td>" for _ in range(97)) + "</tr><tr><td>01/11/2026</td><td>PT-001</td><td>Empresa A</td>"
         "<td>Central A</td><td>U1</td><td>100</td>" + values + "</tr></tbody></table>")
 
 def test_extracts_96_intervals_and_keeps_raw_semantics():
