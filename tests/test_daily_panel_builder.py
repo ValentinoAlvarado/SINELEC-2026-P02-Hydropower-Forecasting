@@ -31,6 +31,13 @@ def cohort(start="2025-03-01", end="2025-03-02"):
         "power_statistic_status": "VERIFIED",
         "measurement_boundary_status": "VERIFIED",
         "target_availability_status": "VERIFIED",
+        "target_unit_source_ref": "https://example.invalid/meter-unit-contract",
+        "power_statistic_source_ref": "https://example.invalid/meter-statistic-contract",
+        "measurement_boundary": "generator_terminal",
+        "measurement_boundary_source_ref": "https://example.invalid/meter-boundary-contract",
+        "target_availability_source_ref": "https://example.invalid/label-publication-contract",
+        "ptomedicodi": "9001",
+        "meter_point_crosswalk_source_ref": "https://example.invalid/coes-meter-crosswalk",
         "regulation_regime": "seasonal_reservoir",
         "regulation_regime_status": "VERIFIED",
         "regulation_regime_source_ref": "https://example.invalid/plant-technical-file",
@@ -60,7 +67,13 @@ def interval_rows(days=2, missing_last_interval_on_day_two=True, power=2.0):
                 "interval_end": end,
                 "forecast_origin": start - pd.Timedelta(1, unit="ns"),
                 "target_available_at": end + pd.Timedelta(hours=2),
+                "ptomedicodi": "9001",
+                "measurement_boundary": "generator_terminal",
+                "measurement_variable": "active_power",
+                "value_unit": "MW",
+                "value_statistic": "interval_average",
                 "active_power_mw_15min": power,
+                "source_file": "coes_raw_2025_chunk_001.json",
             })
     return pd.DataFrame(records)
 
@@ -293,3 +306,46 @@ def test_calendar_spine_rejects_unverified_effective_capacity_or_head():
 
     with pytest.raises(DailyPanelError, match="metadata_status=VERIFIED"):
         build_calendar_spine(data)
+
+
+def test_daily_aggregation_rejects_wrong_unit_statistic_or_measurement_variable():
+    calendar = build_calendar_spine(cohort("2025-03-01", "2025-03-01"))
+    intervals = interval_rows(days=1, missing_last_interval_on_day_two=False)
+
+    wrong_unit = intervals.copy()
+    wrong_unit["value_unit"] = "kW"
+    with pytest.raises(DailyPanelError, match="value_unit must be MW"):
+        aggregate_15min_power_to_daily(wrong_unit, calendar)
+
+    wrong_statistic = intervals.copy()
+    wrong_statistic["value_statistic"] = "instantaneous"
+    with pytest.raises(DailyPanelError, match="value_statistic must be interval_average"):
+        aggregate_15min_power_to_daily(wrong_statistic, calendar)
+
+    wrong_variable = intervals.copy()
+    wrong_variable["measurement_variable"] = "reactive_power"
+    with pytest.raises(DailyPanelError, match="measurement_variable must be active_power"):
+        aggregate_15min_power_to_daily(wrong_variable, calendar)
+
+
+def test_daily_aggregation_rejects_meter_point_or_boundary_not_in_approved_cohort():
+    calendar = build_calendar_spine(cohort("2025-03-01", "2025-03-01"))
+    intervals = interval_rows(days=1, missing_last_interval_on_day_two=False)
+    intervals["ptomedicodi"] = "9002"
+
+    with pytest.raises(DailyPanelError, match="does not match the approved cohort crosswalk"):
+        aggregate_15min_power_to_daily(intervals, calendar)
+
+    intervals = interval_rows(days=1, missing_last_interval_on_day_two=False)
+    intervals["measurement_boundary"] = "grid_connection"
+    with pytest.raises(DailyPanelError, match="does not match the approved cohort"):
+        aggregate_15min_power_to_daily(intervals, calendar)
+
+
+def test_daily_aggregation_requires_source_file_for_every_meter_interval():
+    calendar = build_calendar_spine(cohort("2025-03-01", "2025-03-01"))
+    intervals = interval_rows(days=1, missing_last_interval_on_day_two=False)
+    intervals.loc[0, "source_file"] = ""
+
+    with pytest.raises(DailyPanelError, match="missing source_file"):
+        aggregate_15min_power_to_daily(intervals, calendar)
