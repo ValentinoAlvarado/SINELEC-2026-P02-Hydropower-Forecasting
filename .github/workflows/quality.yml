@@ -42,6 +42,9 @@ jobs:
         run: |
           python -c "import nbformat; from pathlib import Path; files=['notebooks/01_experimentation.ipynb','notebooks/02_coes_charcani_audit.ipynb']; [(nbformat.validate(nbformat.read(p, as_version=4))) for p in files if Path(p).exists()]; print('Notebook format PASS')"
 
+      - name: Compile SICOES acquisition client
+        run: python -m py_compile scripts/download_sicoes_hydro_monthly.py
+
       - name: Run tests
         run: |
           mkdir -p outputs/test-results

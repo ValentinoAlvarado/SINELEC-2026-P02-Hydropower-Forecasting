@@ -1,17 +1,12 @@
-"""Resumable monthly downloader for the public COES SICOES meter export.
+"""Download COES SICOES meter-generation pages via the observed /lista POST.
 
-Protocol adapted from ValentinoAlvarado/Gridvia_Analytics/src/sources/coes.py:
-GET portal session -> POST /validarexportacion -> POST /exportar ->
-GET /descargar?tipo=... . Filter identifiers are explicit CLI inputs: solar
-company IDs and plant aliases from Gridvia are intentionally not reused.
-
-Each response is stored byte-for-byte with a JSON manifest. No CSV rows are
-filtered, dates imputed, or measurements transformed.
+Raw HTML responses are immutable. The browser-observed pagination field is
+nroPagina; terminal-page detection is deliberately conservative because the
+COES paging metadata contract has not yet been documented.
 """
 from __future__ import annotations
 
 import argparse
-import calendar
 import hashlib
 import json
 import os
@@ -22,261 +17,191 @@ from pathlib import Path
 import requests
 
 BASE_URL = "https://www.coes.org.pe/Portal/mediciones/medidoresgeneracion"
-USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
-
-
-def month_windows(start: date, end: date):
-    year, month = start.year, start.month
-    while (year, month) <= (end.year, end.month):
-        first = date(year, month, 1)
-        last = date(year, month, calendar.monthrange(year, month)[1])
-        yield max(first, start), min(last, end)
-        month += 1
-        if month == 13:
-            year += 1
-            month = 1
-
-
-def build_payload(start: date, end: date, *, companies: str,
-                  generation_type: str, central: str, parameter_id: str,
-                  export_type: str) -> dict[str, str]:
-    return {
-        "fechaInicial": start.strftime("%d/%m/%Y"),
-        "fechaFinal": end.strftime("%d/%m/%Y"),
-        "empresas": companies,
-        "tiposGeneracion": generation_type,
-        "central": central,
-        "parametros": parameter_id,
-        "tipo": export_type,
-    }
+LIST_URL = BASE_URL + "/lista"
+USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/158.0.0.0 Safari/537.36"
 
 
 def filter_fingerprint(filters: dict[str, str]) -> str:
-    """Return a stable short digest for the exact SICOES filter selection."""
-    canonical = json.dumps(
-        filters, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-    )
+    canonical = json.dumps(filters, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:12]
 
 
-def is_csv_response(response: requests.Response) -> bool:
+def build_payload(start: date, end: date, *, companies: str, generation_type: str = "1",
+                  central: str = "1", parameter: str = "1", page: int = 1) -> dict[str, str]:
+    if end < start:
+        raise ValueError("end date must be on or after start date")
+    if page < 1:
+        raise ValueError("page must be >= 1")
+    ids = [item.strip() for item in companies.split(",") if item.strip()]
+    if not ids:
+        raise ValueError("companies must contain at least one ID")
+    return {
+        "fechaInicial": start.strftime("%d/%m/%Y"),
+        "fechaFinal": end.strftime("%d/%m/%Y"),
+        "empresas": ",".join(ids),
+        "tiposGeneracion": generation_type,
+        "central": central,
+        "parametro": parameter,
+        "nroPagina": str(page),
+    }
+
+
+def is_html_table_response(response: requests.Response) -> bool:
     content_type = response.headers.get("Content-Type", "").casefold()
-    body = response.content.lstrip()[:512].lower()
-    looks_like_html = body.startswith(b"<!doctype html") or body.startswith(b"<html")
-    return (
-        response.status_code == 200
-        and len(response.content) > 0
-        and not looks_like_html
-        and any(token in content_type for token in ("csv", "text", "octet", "excel"))
-    )
+    body = response.content[:4096].lower()
+    return response.status_code == 200 and "html" in content_type and b"<table" in body
 
 
-class SICOESHydroDownloader:
-    def __init__(self, output_dir: Path, *, companies: str,
-                 generation_type: str, central: str, parameter_id: str,
-                 export_type: str = "3",
-                 pause_seconds: float = 2.5, timeout: int = 120,
-                 cookie: str | None = None):
+class SICOESMeterListDownloader:
+    def __init__(self, output_dir: Path, *, companies: str, generation_type: str = "1",
+                 central: str = "1", parameter: str = "1", pause_seconds: float = 1.0,
+                 timeout: int = 120, cookie: str | None = None, max_pages: int = 500):
         self.output_dir = Path(output_dir)
-        self.companies = companies
+        self.companies = ",".join(x.strip() for x in companies.split(",") if x.strip())
         self.generation_type = generation_type
         self.central = central
-        self.parameter_id = parameter_id
-        self.export_type = export_type
+        self.parameter = parameter
         self.pause_seconds = pause_seconds
         self.timeout = timeout
         self.cookie = cookie
-        self.base_session = None
+        self.max_pages = max_pages
 
-    def _new_session(self):
+    def _new_session(self) -> requests.Session:
         session = requests.Session()
         session.headers.update({
             "User-Agent": USER_AGENT,
             "Origin": "https://www.coes.org.pe",
             "Referer": BASE_URL,
             "X-Requested-With": "XMLHttpRequest",
+            "Accept": "*/*",
         })
         if self.cookie:
             session.headers["Cookie"] = self.cookie
-        session.get(BASE_URL, timeout=60)
+        landing = session.get(BASE_URL, timeout=self.timeout)
+        landing.raise_for_status()
         return session
 
-    def _download_window(self, session, start: date, end: date):
-        payload = build_payload(
-            start, end, companies=self.companies,
+    def _request_page(self, session, start: date, end: date, page: int):
+        payload = build_payload(start, end, companies=self.companies,
             generation_type=self.generation_type, central=self.central,
-            parameter_id=self.parameter_id, export_type=self.export_type,
-        )
-        form_headers = {
+            parameter=self.parameter, page=page)
+        response = session.post(LIST_URL, data=payload, headers={
             "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8"
-        }
-        validation = session.post(
-            BASE_URL + "/validarexportacion", headers=form_headers,
-            data=payload, timeout=self.timeout,
-        )
-        validation.raise_for_status()
-        export = session.post(
-            BASE_URL + "/exportar", headers=form_headers,
-            data=payload, timeout=self.timeout,
-        )
-        export.raise_for_status()
-        response = session.get(
-            BASE_URL + "/descargar", params={"tipo": self.export_type},
-            timeout=self.timeout,
-        )
-        return response, payload, validation.status_code, export.status_code
+        }, timeout=self.timeout)
+        response.raise_for_status()
+        if not is_html_table_response(response):
+            raise RuntimeError(
+                "Unexpected /lista response; expected HTML table, got "
+                f"HTTP {response.status_code}, {response.headers.get('Content-Type')!r}, "
+                f"{len(response.content)} bytes"
+            )
+        return response, payload
 
-    def run(self, start: date, end: date) -> list[dict]:
+    def run(self, start: date, end: date, *, max_pages: int | None = None) -> dict:
         if end < start:
             raise ValueError("end date must be on or after start date")
+        page_limit = max_pages or self.max_pages
+        if page_limit < 1:
+            raise ValueError("max_pages must be >= 1")
         self.output_dir.mkdir(parents=True, exist_ok=True)
-        session = self._new_session()
-        results = []
-        for window_start, window_end in month_windows(start, end):
-            expected_filters = {
-                "company_ids": self.companies,
-                "generation_type_id": self.generation_type,
-                "central_filter_id": self.central,
-                "parameter_id": self.parameter_id,
-                "export_type": self.export_type,
-            }
-            filter_digest = filter_fingerprint(expected_filters)
-            stem = (
-                f"sicoes_hydro_{window_start:%Y%m%d}_{window_end:%Y%m%d}"
-                f"_{filter_digest}"
-            )
-            raw_path = self.output_dir / f"{stem}.csv"
-            manifest_path = self.output_dir / f"{stem}.manifest.json"
-            if raw_path.is_file() and manifest_path.is_file():
-                try:
-                    cached_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-                    cache_matches = (
-                        cached_manifest.get("window_start") == window_start.isoformat()
-                        and cached_manifest.get("window_end") == window_end.isoformat()
-                        and cached_manifest.get("filters") == expected_filters
-                        and cached_manifest.get("raw_sha256")
-                        == hashlib.sha256(raw_path.read_bytes()).hexdigest()
-                    )
-                except (OSError, json.JSONDecodeError, TypeError):
-                    cache_matches = False
-                if cache_matches:
-                    results.append({**cached_manifest, "cache": "HIT"})
-                    continue
-
-            last_error = None
-            for attempt in (1, 2):
-                try:
-                    response, payload, validation_status, export_status = self._download_window(
-                        session, window_start, window_end
-                    )
-                    if not is_csv_response(response):
-                        raise RuntimeError(
-                            f"Export did not return a CSV (HTTP {response.status_code}, "
-                            f"Content-Type={response.headers.get('Content-Type')!r}, "
-                            f"bytes={len(response.content)})"
-                        )
-                    raw_path.write_bytes(response.content)
-                    digest = hashlib.sha256(response.content).hexdigest()
-                    manifest = {
-                        "source": "COES SICOES Medidores de Generación",
-                        "source_url": BASE_URL,
-                        "retrieved_at_utc": datetime.now(timezone.utc).isoformat(),
-                        "window_start": window_start.isoformat(),
-                        "window_end": window_end.isoformat(),
-                        "filters": expected_filters,
-                        "filter_fingerprint": filter_digest,
-                        "http": {
-                            "download_status": response.status_code,
-                            "validation_status": validation_status,
-                            "export_status": export_status,
-                            "content_type": response.headers.get("Content-Type"),
-                        },
-                        "raw_file": raw_path.name,
-                        "raw_bytes": len(response.content),
-                        "raw_sha256": digest,
-                        "date_semantics": "query window only; CSV Medifecha values remain authoritative",
-                        "transformations": [],
-                    }
-                    manifest_path.write_text(
-                        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
-                        encoding="utf-8",
-                    )
-                    results.append({**manifest, "cache": "MISS"})
-                    last_error = None
-                    break
-                except Exception as exc:
-                    last_error = f"{type(exc).__name__}: {exc}"
-                    if attempt == 1:
-                        session.close()
-                        session = self._new_session()
-            if last_error:
-                failure = {
-                    "window_start": window_start.isoformat(),
-                    "window_end": window_end.isoformat(),
-                    "status": "FAILED",
-                    "error": last_error,
-                }
-                results.append(failure)
-                (self.output_dir / f"{stem}.failure.json").write_text(
-                    json.dumps(failure, ensure_ascii=False, indent=2) + "\n",
-                    encoding="utf-8",
-                )
-            time.sleep(self.pause_seconds)
-
-        summary = {
-            "source": "COES SICOES Medidores de Generación",
-            "created_at_utc": datetime.now(timezone.utc).isoformat(),
-            "requested_start": start.isoformat(),
-            "requested_end": end.isoformat(),
-            "downloaded_windows": sum(x.get("status") != "FAILED" for x in results),
-            "failed_windows": [x for x in results if x.get("status") == "FAILED"],
-            "results": results,
-            "raw_preservation": "byte-for-byte; each successful CSV has a SHA-256 manifest",
+        filters = {
+            "company_ids": self.companies,
+            "generation_type_id": self.generation_type,
+            "central_filter_id": self.central,
+            "parameter_id": self.parameter,
         }
-        (self.output_dir / "acquisition_summary.json").write_text(
-            json.dumps(summary, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-        )
-        return results
+        fingerprint = filter_fingerprint(filters)
+        session = self._new_session()
+        pages, seen_hashes = [], set()
+        status = "INCOMPLETE_PAGE_LIMIT"
+        try:
+            for page in range(1, page_limit + 1):
+                response, payload = self._request_page(session, start, end, page)
+                raw = response.content
+                digest = hashlib.sha256(raw).hexdigest()
+                if digest in seen_hashes:
+                    status = "PAGINATION_REPEAT_DETECTED"
+                    break
+                seen_hashes.add(digest)
+                stem = f"sicoes_meter_list_{start:%Y%m%d}_{end:%Y%m%d}_p{page:04d}_{fingerprint}"
+                raw_path = self.output_dir / f"{stem}.html"
+                manifest_path = self.output_dir / f"{stem}.manifest.json"
+                if raw_path.exists() and raw_path.read_bytes() != raw:
+                    raise FileExistsError(f"Refusing to overwrite different raw page: {raw_path}")
+                raw_path.write_bytes(raw) if not raw_path.exists() else None
+                manifest = {
+                    "source": "COES SICOES Medidores de Generación /lista",
+                    "endpoint": LIST_URL, "method": "POST",
+                    "retrieved_at_utc": datetime.now(timezone.utc).isoformat(),
+                    "window_start": start.isoformat(), "window_end": end.isoformat(),
+                    "filters": filters, "filter_fingerprint": fingerprint,
+                    "request_payload": payload, "page_number": page,
+                    "response_status": response.status_code,
+                    "response_content_type": response.headers.get("Content-Type"),
+                    "raw_file": raw_path.name, "raw_bytes": len(raw),
+                    "raw_sha256": digest, "transformations": [],
+                }
+                if manifest_path.exists():
+                    old = json.loads(manifest_path.read_text(encoding="utf-8"))
+                    if old.get("raw_sha256") != digest:
+                        raise ValueError(f"Raw manifest mismatch: {manifest_path}")
+                else:
+                    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2)+"\n",
+                                             encoding="utf-8")
+                pages.append({"page": page, "raw_file": raw_path.name,
+                              "manifest_file": manifest_path.name, "bytes": len(raw),
+                              "sha256": digest})
+                # Short-page stop is a heuristic only; no COES total-page contract
+                # has been observed. A repeated hash or max-pages bound are explicit.
+                if page > 1 and len(raw) < 512:
+                    status = "COMPLETE_BY_SHORT_PAGE_HEURISTIC"
+                    break
+                if page == page_limit:
+                    status = "INCOMPLETE_PAGE_LIMIT"
+                    break
+                time.sleep(self.pause_seconds)
+        finally:
+            session.close()
+        summary = {
+            "source": "COES SICOES Medidores de Generación /lista",
+            "endpoint": LIST_URL, "created_at_utc": datetime.now(timezone.utc).isoformat(),
+            "requested_start": start.isoformat(), "requested_end": end.isoformat(),
+            "filters": filters, "filter_fingerprint": fingerprint, "status": status,
+            "pages_received": len(pages), "pages": pages,
+            "pagination_contract": "nroPagina observed; terminal-page signal not yet verified",
+            "training_authorized": False,
+            "measurement_semantics": "HOLD: interval statistic, unit, boundary and availability not verified",
+        }
+        summary_path = self.output_dir / (
+            f"sicoes_meter_list_{start:%Y%m%d}_{end:%Y%m%d}_{fingerprint}.summary.json")
+        summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2)+"\n",
+                                encoding="utf-8")
+        return summary
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--date-from", required=True, type=date.fromisoformat)
     parser.add_argument("--date-to", required=True, type=date.fromisoformat)
-    parser.add_argument("--companies", required=True,
-                        help="COES company IDs copied from the SICOES filter; comma-separated")
-    parser.add_argument("--generation-type", required=True,
-                        help="Exact COES generation-type ID selected in SICOES")
-    parser.add_argument("--central", required=True,
-                        help="Exact COES central-filter value selected in SICOES")
-    parser.add_argument("--parameter", required=True,
-                        help="Exact COES meter parameter ID selected in the SICOES parameter filter")
-    parser.add_argument("--export-type", default="3",
-                        help="COES export format ID; Gridvia uses 3 for CSV")
-    parser.add_argument("--output-dir", type=Path,
-                        default=Path("data/raw/coes/sicoes_generation_meter"))
-    parser.add_argument("--pause-seconds", type=float, default=2.5)
+    parser.add_argument("--companies", required=True)
+    parser.add_argument("--generation-type", default="1")
+    parser.add_argument("--central", default="1")
+    parser.add_argument("--parameter", default="1")
+    parser.add_argument("--output-dir", type=Path, default=Path("data/raw/coes/sicoes_meter_list"))
+    parser.add_argument("--pause-seconds", type=float, default=1.0)
     parser.add_argument("--timeout", type=int, default=120)
-    parser.add_argument("--cookie-env", default="COES_COOKIE",
-                        help="Environment variable containing an optional session cookie")
+    parser.add_argument("--max-pages", type=int, default=500)
+    parser.add_argument("--cookie-env", default="COES_COOKIE")
     args = parser.parse_args()
     if args.date_to < args.date_from:
         parser.error("--date-to must be on or after --date-from")
-    downloader = SICOESHydroDownloader(
-        args.output_dir, companies=args.companies,
-        generation_type=args.generation_type, central=args.central,
-        parameter_id=args.parameter, export_type=args.export_type,
-        pause_seconds=args.pause_seconds,
-        timeout=args.timeout, cookie=os.getenv(args.cookie_env),
-    )
-    results = downloader.run(args.date_from, args.date_to)
-    print(json.dumps({
-        "windows": len(results),
-        "failed": sum(x.get("status") == "FAILED" for x in results),
-        "output_dir": str(args.output_dir),
-    }, ensure_ascii=False))
-    return 2 if any(x.get("status") == "FAILED" for x in results) else 0
+    downloader = SICOESMeterListDownloader(
+        args.output_dir, companies=args.companies, generation_type=args.generation_type,
+        central=args.central, parameter=args.parameter, pause_seconds=args.pause_seconds,
+        timeout=args.timeout, cookie=os.getenv(args.cookie_env), max_pages=args.max_pages)
+    result = downloader.run(args.date_from, args.date_to)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0 if result["status"] == "COMPLETE_BY_SHORT_PAGE_HEURISTIC" else 2
 
 
 if __name__ == "__main__":
