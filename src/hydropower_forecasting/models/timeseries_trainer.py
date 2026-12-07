@@ -809,12 +809,6 @@ def run_experiment(
     frequency = str(config["project"]["target_frequency"])
     interval = _frequency_delta(frequency)
     horizon = int(config["model"]["prediction_length_steps"])
-    quantiles = [float(q) for q in config["model"]["quantiles"]]
-    if tuple(sorted(set(quantiles))) != tuple(quantiles) or any(
-        not 0 < q < 1 for q in quantiles
-    ):
-        raise TimeSeriesExperimentError("Quantiles must be unique, increasing and in (0, 1).")
-
     training_table = config.get("data", {}).get("training_table")
     dataset_path = (project_root / training_table).resolve() if training_table else None
     if dataset_path is None or not dataset_path.is_file():
@@ -875,6 +869,12 @@ def run_experiment(
         }
 
     data, past_features, known_features = validate_experiment_frame(raw, config)
+
+    quantiles = [float(q) for q in config["model"]["quantiles"]]
+    if tuple(sorted(set(quantiles))) != tuple(quantiles) or any(
+        not 0 < q < 1 for q in quantiles
+    ):
+        raise TimeSeriesExperimentError("Quantiles must be unique, increasing and in (0, 1).")
 
     # Reserve the longest predeclared horizon so all horizon runs share one origin.
     allowed_horizons = (
