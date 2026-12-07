@@ -271,6 +271,8 @@ def quality_control_panel(
     frequency = str(project.get("target_frequency", "1D"))
     timezone = str(project.get("timezone", "America/Lima"))
     past_features = list(covariates.get("past", {}).get("selected", []))
+    static_spec = covariates.get("known", {}).get("static_metadata", {})
+    static_source_columns = _static_known_source_columns(static_spec)
     report: dict[str, Any] = {
         "status": "FAIL",
         "frequency": frequency,
@@ -294,7 +296,7 @@ def quality_control_panel(
     calendar_gaps = pd.DataFrame()
     required = {
         ID_COLUMN, timestamp, start_col, end_col, origin_col,
-        available_col, target, *past_features,
+        available_col, target, *past_features, *static_source_columns,
     }
     if frequency == "1D":
         required.update({"operation_start_date", "operation_end_date"})
@@ -361,6 +363,32 @@ def quality_control_panel(
             }
             if non_midnight.any():
                 report["blocking_issues"].append("daily_timestamps_not_local_midnight")
+
+    if static_spec:
+        try:
+            _, static_feature_names = _expand_static_known_features(
+                data,
+                static_spec,
+                entity_column=ID_COLUMN,
+                timestamp_column=timestamp,
+                timezone=timezone,
+            )
+            report["checks"]["static_regulation_metadata"] = {
+                "status": "PASS",
+                "regulation_regime_levels": static_spec.get("regulation_regime_levels", []),
+                "generated_known_covariates": static_feature_names,
+                "numeric_static_columns": static_spec.get("numeric_columns", []),
+                "vintage_checked_against_forecast_origin": True,
+                "validity_period_checked_for_each_target_date": True,
+            }
+        except TimeSeriesExperimentError as exc:
+            report["checks"]["static_regulation_metadata"] = {
+                "status": "FAIL",
+                "reason": str(exc),
+            }
+            report["blocking_issues"].append(
+                f"invalid_static_regulation_metadata:{exc}"
+            )
 
     duplicate_count = int(data.duplicated([ID_COLUMN, timestamp], keep=False).sum())
     report["checks"]["duplicate_entity_timestamp"] = {
@@ -624,6 +652,7 @@ def quality_control_panel(
         "calendar_spine_has_missing_timestamps",
         "calendar_rows_outside_operating_window",
         "invalid_operating_window_metadata",
+        "invalid_static_regulation_metadata",
         "target_has_nonfinite_or_negative_values",
         "invalid_target_availability_timestamp",
         "target_availability_contract_violation",
