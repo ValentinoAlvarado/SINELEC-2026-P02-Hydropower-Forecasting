@@ -24,6 +24,21 @@ def _norm(value: object) -> str:
     text = text.replace("á", "a").replace("é", "e").replace("í", "i").replace("ó", "o").replace("ú", "u")
     return re.sub(r"\s+", " ", text)
 
+def _parse_localized_number(raw: str):
+    """Parse COES decimal-comma values and conventional decimal-point fixtures."""
+    value = raw.strip().replace(" ", "")
+    if not value:
+        return pd.NA
+    if "," in value and "." in value:
+        # The rightmost separator is the decimal mark; the other is grouping.
+        if value.rfind(",") > value.rfind("."):
+            value = value.replace(".", "").replace(",", ".")
+        else:
+            value = value.replace(",", "")
+    elif "," in value:
+        value = value.replace(".", "").replace(",", ".")
+    return pd.to_numeric(value, errors="coerce")
+
 class _TableParser(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -112,7 +127,7 @@ def parse_sicoes_meter_html(source: str | Path, *, expected_intervals: int = 96)
         base = {field: row[index] for field, index in positions.items()}
         for index in interval_indexes:
             raw = row[index].strip()
-            value = pd.to_numeric(raw.replace(".", "").replace(",", "."), errors="coerce") if raw else pd.NA
+            value = _parse_localized_number(raw)
             records.append({**base, "interval_label": headers[index].strip(),
                 "raw_interval_value": value, "raw_interval_text": raw,
                 "source_row_number": row_number, "source_column_number": index + 1})
