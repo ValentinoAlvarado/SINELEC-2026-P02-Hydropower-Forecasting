@@ -73,3 +73,33 @@ def test_repeat_page_stops_without_saving_duplicate_page(tmp_path,monkeypatch):
     summary=dl.run(date(2026,11,1),date(2026,11,30))
     assert summary["status"]=="PAGINATION_REPEAT_DETECTED"
     assert summary["pages_received"]==1 and len(list(tmp_path.glob("*.html")))==1
+
+
+
+def test_rejects_non_numeric_company_placeholders():
+    import pytest
+
+    with pytest.raises(ValueError, match="numeric COES company IDs"):
+        build_payload(date(2026, 11, 1), date(2026, 11, 1),
+                      companies="14260,69,ID4,ID5")
+
+
+class ErrorResponse:
+    status_code = 500
+    headers = {"Content-Type": "text/html; charset=utf-8"}
+    content = b"<html>session or parameter error</html>"
+    text = content.decode("utf-8")
+
+
+def test_http_error_preserves_server_body_without_leaking_headers(tmp_path):
+    import pytest
+
+    dl = SICOESMeterListDownloader(tmp_path, companies="14260")
+
+    class Session:
+        def post(self, *args, **kwargs):
+            return ErrorResponse()
+
+    with pytest.raises(RuntimeError, match="HTTP 500") as exc:
+        dl._request_page(Session(), date(2026, 11, 1), date(2026, 11, 1), 1)
+    assert "session or parameter error" in str(exc.value)
