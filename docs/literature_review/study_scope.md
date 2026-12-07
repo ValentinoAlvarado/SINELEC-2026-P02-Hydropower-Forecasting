@@ -43,6 +43,8 @@ Requisitos: exactamente 96 intervalos válidos y únicos, sin huecos, sin solapa
 - Para cada horizonte se conserva un conjunto de orígenes común entre modelos. Se guarda el par `entity_id, forecast_origin, target_time, horizon_days`.
 - Se reporta cobertura de muestra por central y horizonte; el análisis principal compara escenarios en su intersección común, con una tabla adicional de muestra ampliada por escenario.
 
+**Brecha de implementación observada en el runner AutoGluon diario:** la versión inspeccionada reserva una única ventana terminal y un forecast origin común por horizonte. Esto permite una comparación de origen común, pero **no equivale todavía a un backtest expanding-window con múltiples orígenes**. Para declarar el experimento científico C completo, el entrenador debe iterar sobre una secuencia de orígenes temporales predefinidos, ajustar dentro de cada fold, filtrar etiquetas/features por `available_at <= origin_time`, persistir predicciones OOS por origen y calcular métricas agregadas por lead. La corrección de D+h a lead exacto elimina el error de puntuar los pasos 1…h como si fueran D+h; no resuelve por sí sola la necesidad de múltiples orígenes.
+
 ## 5. Escenarios de información
 
 | Escenario | Variables | Interpretación |
