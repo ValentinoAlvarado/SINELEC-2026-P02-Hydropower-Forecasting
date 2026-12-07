@@ -115,8 +115,8 @@ def build_wide_silver(
             valid_days = int(ordered["complete_96_interval_day"].sum())
             zero_complete = int(ordered["complete_zero_day"].sum())
             expected_span = (
-                pd.Timestamp(ordered["diagnostic_last_date"].max())
-                - pd.Timestamp(ordered["diagnostic_first_date"].min())
+                pd.Timestamp(ordered["diagnostic_date"].max())
+                - pd.Timestamp(ordered["diagnostic_date"].min())
             ).days + 1
             series_rows.append({
                 "source_series_id": series_id,

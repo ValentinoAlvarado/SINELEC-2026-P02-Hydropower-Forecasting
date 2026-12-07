@@ -27,8 +27,8 @@ class SICOESMeterListDownloader:
         s=requests.Session(); s.headers.update({"User-Agent":USER_AGENT,"Origin":"https://www.coes.org.pe","Referer":BASE_URL,"X-Requested-With":"XMLHttpRequest","Accept":"*/*"})
         if self.cookie: s.headers["Cookie"]=self.cookie
         r=s.get(BASE_URL,timeout=self.timeout); r.raise_for_status(); return s
-    def _request_page(self,session:requests.Session,start:date,end:date,page:int)->requests.Response:
-        payload=build_payload(start,end,companies=self.companies,generation_type=self.generation_type,central=self.central,parameter=self.parameter,page=page)
+    def _request_page(self,session:requests.Session,start:date,end:date,page:int,*,payload:dict[str,str]|None=None)->requests.Response:
+        payload=payload or build_payload(start,end,companies=self.companies,generation_type=self.generation_type,central=self.central,parameter=self.parameter,page=page)
         r=session.post(LIST_URL,data=payload,headers={"Content-Type":"application/x-www-form-urlencoded; charset=UTF-8"},timeout=self.timeout)
         if r.status_code>=400:
             body=r.content[:1000].decode("utf-8",errors="replace")
@@ -46,7 +46,8 @@ class SICOESMeterListDownloader:
         pages=[]; seen=set(); status="INCOMPLETE_PAGE_LIMIT"
         try:
             for page in range(1,limit+1):
-                r=self._request_page(active,start,end,page)
+                payload=build_payload(start,end,companies=self.companies,generation_type=self.generation_type,central=self.central,parameter=self.parameter,page=page)
+                r=self._request_page(active,start,end,page,payload=payload)
                 raw=r.content; digest=hashlib.sha256(raw).hexdigest()
                 if digest in seen: status="STOPPED_ON_REPEATED_PAGE"; repeated=page; break
                 seen.add(digest)
