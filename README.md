@@ -231,3 +231,14 @@ python scripts/download_coes_wa_mediciones.py --start-year 2025 --end-year 2025
 ```
 
 The script deliberately does not convert H1–H96 into dated intervals, filter the official cohort, infer units, or authorize model training. It records candidate hydro labels for inspection only. A successful HTTP response is not evidence that the requested year is complete or that the fields represent the intended plant-level target. Training remains HOLD until the date mapping, measurement statistic, units, measurement boundary, point-to-plant crosswalk and API coverage are independently verified.
+
+
+## Coordinated historical extraction (2018–latest complete month)
+
+Run the multisource acquisition orchestrator (COES monthly hydro meter export, annual waMediciones snapshots, optional executed dispatch, and optional OSINERGMIN/MINEM context):
+
+```powershell
+python scripts/extract_all_historical_sources.py --start-year 2018 --end-year 2026 --end-month 11 --include-dispatch --include-context
+```
+
+The aggregate run manifest is written to `data/manifests/extraction_2018_latest/extraction_run.json`. ANA and SENAMHI station series, plus COES historical hydrology, remain explicit HOLD/manual or endpoint-discovery tasks until station selection, export/API contracts, metadata and terms are recorded. The Portal company-ID filter is inherited from Gridvia and is not proven to cover all hydro generators. A successful download is not proof of period completeness or scientific validity. See [docs/HISTORICAL_MULTISOURCE_EXTRACTION_2018_LATEST.md](docs/HISTORICAL_MULTISOURCE_EXTRACTION_2018_LATEST.md).
