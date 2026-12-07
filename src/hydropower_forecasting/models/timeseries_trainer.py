@@ -745,6 +745,22 @@ def _persist_quality_control(
     return report["artifacts"]
 
 
+OPTIONAL_HORIZON_SUPPORT_ERROR_TOKENS = (
+    "do not cover the common",
+    "eligible training steps; minimum_training_steps=",
+    "No causally available training history for test entities",
+    "has no target label available at the common forecast origin",
+    "has an incomplete training timeline after label-availability filtering",
+)
+
+
+def is_common_horizon_support_error(error: BaseException) -> bool:
+    """Return whether a longer common evaluation window is unsupported by the panel."""
+    message = str(error)
+    return any(token.casefold() in message.casefold()
+               for token in OPTIONAL_HORIZON_SUPPORT_ERROR_TOKENS)
+
+
 def _select_common_origin_holdout(
     data: pd.DataFrame,
     horizon: int,
