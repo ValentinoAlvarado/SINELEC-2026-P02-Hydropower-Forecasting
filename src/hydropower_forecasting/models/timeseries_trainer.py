@@ -1116,6 +1116,9 @@ def run_experiment(
         }
 
     data, past_features, known_features = validate_experiment_frame(raw, config)
+    known_config = config.get("covariates", {}).get("known", {})
+    static_spec = known_config.get("static_metadata", {})
+    static_source_columns = _static_known_source_columns(static_spec)
 
     quantiles = [float(q) for q in config["model"]["quantiles"]]
     if tuple(sorted(set(quantiles))) != tuple(quantiles) or any(
@@ -1266,6 +1269,36 @@ def run_experiment(
         AG_TIME_COLUMN,
         str(config.get("project", {}).get("timezone", "America/Lima")),
     )
+    if static_spec:
+        static_lookup = (
+            data[[ID_COLUMN, *static_source_columns]]
+            .drop_duplicates(subset=[ID_COLUMN])
+            .rename(columns={ID_COLUMN: AG_ID_COLUMN})
+        )
+        future_frame = future_frame.merge(
+            static_lookup,
+            on=AG_ID_COLUMN,
+            how="left",
+            validate="many_to_one",
+        )
+        if future_frame[static_source_columns].isna().any().any():
+            raise TimeSeriesExperimentError(
+                "Static regulation metadata is missing for at least one future entity."
+            )
+        future_frame, future_static_names = _expand_static_known_features(
+            future_frame,
+            static_spec,
+            entity_column=AG_ID_COLUMN,
+            timestamp_column=AG_TIME_COLUMN,
+            timezone=str(config.get("project", {}).get("timezone", "America/Lima")),
+        )
+        expected_static_names = _static_known_feature_names(static_spec)
+        if future_static_names != expected_static_names or not set(
+            future_static_names
+        ).issubset(known_features):
+            raise TimeSeriesExperimentError(
+                "Future regulation known-covariate schema does not match training."
+            )
     missing_future = set(known_features) - set(future_frame.columns)
     if missing_future:
         raise TimeSeriesExperimentError(
