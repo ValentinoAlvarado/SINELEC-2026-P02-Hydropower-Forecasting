@@ -25,6 +25,13 @@ COHORT_REQUIRED = {
     "power_statistic_status",
     "measurement_boundary_status",
     "target_availability_status",
+    "target_unit_source_ref",
+    "power_statistic_source_ref",
+    "measurement_boundary",
+    "measurement_boundary_source_ref",
+    "target_availability_source_ref",
+    "ptomedicodi",
+    "meter_point_crosswalk_source_ref",
     "regulation_regime",
     "regulation_regime_status",
     "regulation_regime_source_ref",
@@ -43,7 +50,13 @@ TARGET_REQUIRED = {
     "interval_end",
     "forecast_origin",
     "target_available_at",
+    "ptomedicodi",
+    "measurement_boundary",
+    "measurement_variable",
+    "value_unit",
+    "value_statistic",
     "active_power_mw_15min",
+    "source_file",
 }
 
 
@@ -87,6 +100,26 @@ def build_calendar_spine(cohort: pd.DataFrame, timezone: str = "America/Lima") -
         or data["operation_window_source_ref"].astype(str).str.strip().eq("").any()
     ):
         raise DailyPanelError("Every cohort entity requires an operational-window source reference.")
+    for evidence_column in (
+        "target_unit_source_ref",
+        "power_statistic_source_ref",
+        "measurement_boundary_source_ref",
+        "target_availability_source_ref",
+        "meter_point_crosswalk_source_ref",
+    ):
+        if (
+            data[evidence_column].isna().any()
+            or data[evidence_column].astype(str).str.strip().eq("").any()
+        ):
+            raise DailyPanelError(
+                f"Every cohort entity requires {evidence_column}."
+            )
+    for identity_column in ("ptomedicodi", "measurement_boundary"):
+        if (
+            data[identity_column].isna().any()
+            or data[identity_column].astype(str).str.strip().eq("").any()
+        ):
+            raise DailyPanelError(f"Every cohort entity requires a verified {identity_column}.")
     for status_column in (
         "target_unit_status",
         "power_statistic_status",
@@ -153,6 +186,19 @@ def build_calendar_spine(cohort: pd.DataFrame, timezone: str = "America/Lima") -
                 "operation_end_date": end.isoformat(),
                 "operation_window_status": "VERIFIED",
                 "operation_window_source_ref": str(row["operation_window_source_ref"]).strip(),
+                "ptomedicodi": str(row["ptomedicodi"]).strip(),
+                "meter_point_crosswalk_source_ref": str(
+                    row["meter_point_crosswalk_source_ref"]
+                ).strip(),
+                "measurement_boundary": str(row["measurement_boundary"]).strip(),
+                "measurement_boundary_source_ref": str(
+                    row["measurement_boundary_source_ref"]
+                ).strip(),
+                "target_unit_source_ref": str(row["target_unit_source_ref"]).strip(),
+                "power_statistic_source_ref": str(row["power_statistic_source_ref"]).strip(),
+                "target_availability_source_ref": str(
+                    row["target_availability_source_ref"]
+                ).strip(),
                 "interval_start": local_start,
                 "interval_end": local_end,
                 "forecast_origin": local_start - pd.Timedelta(1, unit="ns"),
@@ -218,27 +264,69 @@ def aggregate_15min_power_to_daily(
     if unknown_entities:
         raise DailyPanelError(f"Target has entities outside the approved cohort: {sorted(unknown_entities)}")
 
+    for column in (
+        "ptomedicodi",
+        "measurement_boundary",
+        "measurement_variable",
+        "value_unit",
+        "value_statistic",
+        "source_file",
+    ):
+        values = data[column].astype("string").str.strip()
+        if values.isna().any() or values.eq("").any():
+            raise DailyPanelError(f"Interval target contains missing {column} values.")
+        data[column] = values
+
+    variable = data["measurement_variable"].str.casefold()
+    units = data["value_unit"].str.casefold()
+    statistics = data["value_statistic"].str.casefold()
+    if not variable.eq("active_power").all():
+        raise DailyPanelError("Target interval measurement_variable must be active_power.")
+    if not units.eq("mw").all():
+        raise DailyPanelError("Target interval value_unit must be MW.")
+    if not statistics.eq("interval_average").all():
+        raise DailyPanelError(
+            "Target interval value_statistic must be interval_average; instantaneous or ambiguous values are not energy-integrable."
+        )
+
+    approved_map = calendar.groupby("entity_id", sort=False).agg(
+        approved_ptomedicodi=("ptomedicodi", "nunique"),
+        approved_boundary=("measurement_boundary", "nunique"),
+    )
+    for entity, group in data.groupby("entity_id", sort=False):
+        approved = calendar.loc[
+            calendar["entity_id"].astype(str).eq(str(entity))
+        ]
+        points = approved["ptomedicodi"].astype(str).str.strip().unique()
+        boundaries = approved["measurement_boundary"].astype(str).str.strip().unique()
+        if len(points) != 1 or len(boundaries) != 1:
+            raise DailyPanelError(
+                f"{entity}: cohort meter crosswalk is not one point and one boundary per entity."
+            )
+        if not group["ptomedicodi"].astype(str).eq(str(points[0])).all():
+            raise DailyPanelError(
+                f"{entity}: interval ptomedicodi does not match the approved cohort crosswalk."
+            )
+        if not group["measurement_boundary"].astype(str).eq(str(boundaries[0])).all():
+            raise DailyPanelError(
+                f"{entity}: interval measurement_boundary does not match the approved cohort."
+            )
+
     point_by_entity: dict[str, str] = {}
     boundary_by_entity: dict[str, str] = {}
-    if "ptomedicodi" in data:
-        for entity, group in data.groupby("entity_id", sort=False):
-            points = group["ptomedicodi"].dropna().astype(str).str.strip().unique()
-            if len(points) != 1 or not points[0]:
-                raise DailyPanelError(
-                    f"{entity}: daily entity must map to exactly one verified COES meter point; "
-                    "multiple points require a separately approved aggregation boundary."
-                )
-            point_by_entity[str(entity)] = str(points[0])
-    if "measurement_boundary" in data:
-        for entity, group in data.groupby("entity_id", sort=False):
-            boundaries = (
-                group["measurement_boundary"].dropna().astype(str).str.strip().unique()
+    for entity, group in data.groupby("entity_id", sort=False):
+        points = group["ptomedicodi"].astype(str).str.strip().unique()
+        boundaries = group["measurement_boundary"].astype(str).str.strip().unique()
+        if len(points) != 1 or not points[0]:
+            raise DailyPanelError(
+                f"{entity}: daily entity must map to exactly one verified COES meter point."
             )
-            if len(boundaries) != 1 or not boundaries[0]:
-                raise DailyPanelError(
-                    f"{entity}: measurement boundary is missing or changes within the entity."
-                )
-            boundary_by_entity[str(entity)] = str(boundaries[0])
+        if len(boundaries) != 1 or not boundaries[0]:
+            raise DailyPanelError(
+                f"{entity}: measurement boundary is missing or changes within the entity."
+            )
+        point_by_entity[str(entity)] = str(points[0])
+        boundary_by_entity[str(entity)] = str(boundaries[0])
 
     power = pd.to_numeric(data["active_power_mw_15min"], errors="coerce")
     non_numeric = data["active_power_mw_15min"].notna() & power.isna()
