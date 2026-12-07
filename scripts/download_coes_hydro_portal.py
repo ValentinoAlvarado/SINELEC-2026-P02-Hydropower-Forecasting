@@ -77,6 +77,20 @@ def es_csv(response: requests.Response) -> bool:
     )
 
 
+class COESPortalError(RuntimeError):
+    def __init__(self, step: str, response: requests.Response):
+        self.step = step
+        self.status_code = response.status_code
+        self.body = response.content
+        self.headers = dict(response.headers)
+        preview = response.text[:500].replace("\\r", " ").replace("\\n", " ")
+        super().__init__(
+            f"COES {step} failed: HTTP {response.status_code}; "
+            f"Content-Type={response.headers.get('Content-Type')!r}; "
+            f"response_preview={preview!r}"
+        )
+
+
 def download_month(
     session: requests.Session, year: int, month: int
 ) -> requests.Response:
@@ -97,12 +111,8 @@ def download_month(
     # status codes: COES may return an error status while still preparing the
     # downloadable export. Always complete the same-session sequence and judge
     # the result from /descargar, exactly as the source workflow does.
-    validation_preview = validation.text[:1000]
     if not 200 <= validation.status_code < 300:
-        raise RuntimeError(
-            f"COES validation failed: HTTP {validation.status_code}; "
-            f"response={validation_preview!r}"
-        )
+        raise COESPortalError("validarexportacion", validation)
 
     export = session.post(
         BASE + "/exportar",
@@ -111,10 +121,7 @@ def download_month(
         timeout=120,
     )
     if not 200 <= export.status_code < 300:
-        raise RuntimeError(
-            f"COES export failed: HTTP {export.status_code}; "
-            f"response={export.text[:1000]!r}"
-        )
+        raise COESPortalError("exportar", export)
 
     response = session.get(
         BASE + "/descargar",
@@ -188,6 +195,7 @@ def download_range(
 ) -> dict:
     raw_dir.mkdir(parents=True, exist_ok=True)
     manifest_path = raw_dir / "download_manifest.json"
+    diagnostics_dir = raw_dir / "diagnostics"
     manifest = {
         "source": "COES Portal / mediciones / medidoresgeneracion",
         "endpoint": BASE,
@@ -244,9 +252,23 @@ def download_range(
         except FileExistsError:
             raise RuntimeError(f"Raw file appeared during download; refusing overwrite: {output}")
         except Exception as exc:
-            manifest["files"].append({
+            failure = {
                 "year": year, "month": month, "status": "FAILED", "error": str(exc)
-            })
+            }
+            if isinstance(exc, COESPortalError):
+                diagnostics_dir.mkdir(parents=True, exist_ok=True)
+                diagnostic_path = diagnostics_dir / (
+                    f"coes_{year}_{month:02d}_{exc.step}.html"
+                )
+                diagnostic_path.write_bytes(exc.body)
+                failure.update({
+                    "failed_step": exc.step,
+                    "http_status": exc.status_code,
+                    "response_headers": exc.headers,
+                    "diagnostic_file": str(diagnostic_path.relative_to(ROOT)),
+                    "diagnostic_bytes": len(exc.body),
+                })
+            manifest["files"].append(failure)
             print(f"{year}-{month:02d}: FAILED — {exc}")
             session.close()
             session = make_session(cookie)
