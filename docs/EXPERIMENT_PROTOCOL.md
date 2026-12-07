@@ -1,12 +1,12 @@
 # Protocolo experimental preespecificado
 
 ## Objetivo
-Cuantificar la contribución predictiva incremental de covariables hidrológicas y variables de regulación para pronósticos probabilísticos diarios de energía generada por central, en horizontes D+1, D+3, D+7 y D+14.
+Cuantificar la contribución predictiva incremental de covariables hidrológicas y variables de regulación para pronósticos probabilísticos diarios de energía generada por central, en horizontes principales D+1, D+3 y D+7, con D+14 como horizonte opcional sujeto a cobertura.
 
 ## Unidad de predicción
 Objetivo principal: energía generada por día (`generation_energy_mwh`, MWh/día), con frecuencia `1D` y calendario local `America/Lima`. La potencia MW/15 min y el proxy CDispatch son experimentos separados y no sustituyen este objetivo.
 
-Horizontes primarios: D+1, D+3, D+7 y D+14 si existe cobertura suficiente. Todos deben compartir el mismo origen de pronóstico y el mismo corte de entrenamiento; para cada horizonte se reporta la métrica sobre los primeros H días de la ventana común de 14 días.
+Horizontes principales: D+1, D+3 y D+7. D+14 es opcional y se incorpora solo si todas las entidades cubren la ventana de 14 días y mantienen el historial causal mínimo en el mismo origen. Si no se soporta, la comparación principal usa una ventana común de 7 días; si se soporta, los cuatro horizontes comparten una ventana de 14 días.
 
 ## Escenarios
 - A: rezagos de generación y variables calendario.
