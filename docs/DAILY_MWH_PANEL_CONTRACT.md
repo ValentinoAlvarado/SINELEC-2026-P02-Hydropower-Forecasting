@@ -25,6 +25,8 @@ La cohorte aprobada debe aportar una fila por entidad con:
 | plant_name | Nombre oficial reconciliado |
 | operation_start_date | Primer día incluido en el período operativo validado |
 | operation_end_date | Último día incluido, inclusive |
+| operation_window_status | Debe ser VERIFIED |
+| operation_window_source_ref | Referencia oficial para las fechas de inicio y fin de operación |
 | approval_status | Debe ser APPROVED |
 | identity_status | Debe ser VERIFIED |
 | target_unit_status | Unidad MW confirmada |
@@ -96,7 +98,7 @@ El QC se ejecuta obligatoriamente antes de cada ajuste. Produce quality_control_
 
 1. Integridad de identificadores y unicidad de entity_id × interval_start.
 2. Continuidad diaria entre las fechas operativas aprobadas, incluidas fechas iniciales y finales.
-3. Timezone explícito, medianoche local, duración de 24 horas y origen estrictamente anterior.
+3. Procedencia y estado VERIFIED de las fechas de inicio/fin de operación; timezone explícito, medianoche local, duración de 24 horas y origen estrictamente anterior.
 4. Cobertura de 96 intervalos, duplicados, valores finitos y no negativos del target.
 5. Unidades, estadístico, frontera de medición y disponibilidad de etiquetas.
 6. Faltantes y cobertura por central, variable y fuente.
