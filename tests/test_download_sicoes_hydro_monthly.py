@@ -6,7 +6,7 @@ from pathlib import Path
 import requests
 
 from scripts.download_sicoes_hydro_monthly import (
-    SICOESHydroDownloader, build_payload, is_csv_response, month_windows,
+    SICOESHydroDownloader, build_payload, filter_fingerprint, is_csv_response, month_windows,
 )
 
 
@@ -92,13 +92,22 @@ def test_downloader_preserves_raw_response_and_manifest(tmp_path, monkeypatch):
 
     result = downloader.run(date(2025, 1, 1), date(2025, 1, 31))
     assert len(result) == 1
-    raw = tmp_path / "sicoes_hydro_20250101_20250131.csv"
-    manifest = tmp_path / "sicoes_hydro_20250101_20250131.manifest.json"
+    filters = {
+        "company_ids": "12",
+        "generation_type_id": "HYDRO",
+        "central_filter_id": "ALL",
+        "parameter_id": "ACTIVE_PARAMETER_ID",
+        "export_type": "3",
+    }
+    digest = filter_fingerprint(filters)
+    raw = tmp_path / f"sicoes_hydro_20250101_20250131_{digest}.csv"
+    manifest = tmp_path / f"sicoes_hydro_20250101_20250131_{digest}.manifest.json"
     assert raw.read_bytes() == b"Medifecha,Ptomedicodi,H1\n,123,10.2\n"
     assert manifest.exists()
     manifest_json = __import__("json").loads(manifest.read_text(encoding="utf-8"))
     assert manifest_json["filters"]["parameter_id"] == "ACTIVE_PARAMETER_ID"
     assert manifest_json["filters"]["company_ids"] == "12"
+    assert manifest_json["filter_fingerprint"] == digest
     manifest_bytes = manifest.read_bytes()
     assert manifest_bytes.endswith(bytes([10]))
     import json
@@ -108,26 +117,54 @@ def test_downloader_preserves_raw_response_and_manifest(tmp_path, monkeypatch):
 
 
 
-def test_cache_is_invalidated_when_filter_ids_change(tmp_path, monkeypatch):
-    import hashlib
+def test_filter_fingerprint_is_stable_and_changes_with_any_filter():
+    base = {
+        "company_ids": "12",
+        "generation_type_id": "HYDRO",
+        "central_filter_id": "ALL",
+        "parameter_id": "ACTIVE_PARAMETER_ID",
+        "export_type": "3",
+    }
+    assert filter_fingerprint(base) == filter_fingerprint(dict(reversed(list(base.items()))))
+    changed = {**base, "parameter_id": "ANOTHER_PARAMETER"}
+    assert filter_fingerprint(base) != filter_fingerprint(changed)
+
+
+def test_changed_filter_selection_writes_a_separate_raw_export(tmp_path, monkeypatch):
     import json
 
-    old_raw = b"old raw export"
-    raw_path = tmp_path / "sicoes_hydro_20250101_20250131.csv"
-    manifest_path = tmp_path / "sicoes_hydro_20250101_20250131.manifest.json"
-    raw_path.write_bytes(old_raw)
-    manifest_path.write_text(json.dumps({
+    old_filters = {
+        "company_ids": "OLD_COMPANY",
+        "generation_type_id": "HYDRO",
+        "central_filter_id": "ALL",
+        "parameter_id": "OLD_PARAMETER",
+        "export_type": "3",
+    }
+    old_digest = filter_fingerprint(old_filters)
+    old_stem = f"sicoes_hydro_20250101_20250131_{old_digest}"
+    old_raw = tmp_path / f"{old_stem}.csv"
+    old_manifest = tmp_path / f"{old_stem}.manifest.json"
+    old_bytes = b"original raw export"
+    old_raw.write_bytes(old_bytes)
+    old_manifest.write_text(json.dumps({
         "window_start": "2025-01-01",
         "window_end": "2025-01-31",
-        "filters": {
-            "company_ids": "OLD_COMPANY",
-            "generation_type_id": "HYDRO",
-            "central_filter_id": "ALL",
-            "parameter_id": "OLD_PARAMETER",
-            "export_type": "3",
-        },
-        "raw_sha256": hashlib.sha256(old_raw).hexdigest(),
+        "filters": old_filters,
+        "filter_fingerprint": old_digest,
+        "raw_sha256": __import__("hashlib").sha256(old_bytes).hexdigest(),
     }), encoding="utf-8")
+
+    current_filters = {
+        "company_ids": "12",
+        "generation_type_id": "HYDRO",
+        "central_filter_id": "ALL",
+        "parameter_id": "ACTIVE_PARAMETER_ID",
+        "export_type": "3",
+    }
+    new_digest = filter_fingerprint(current_filters)
+    new_stem = f"sicoes_hydro_20250101_20250131_{new_digest}"
+    new_raw = tmp_path / f"{new_stem}.csv"
+    new_manifest = tmp_path / f"{new_stem}.manifest.json"
 
     downloader = SICOESHydroDownloader(
         tmp_path, companies="12", generation_type="HYDRO", central="ALL",
@@ -141,6 +178,10 @@ def test_cache_is_invalidated_when_filter_ids_change(tmp_path, monkeypatch):
 
     assert result[0]["cache"] == "MISS"
     assert any(call[0] == "POST" and call[1].endswith("/exportar") for call in session.calls)
-    refreshed = json.loads(manifest_path.read_text(encoding="utf-8"))
-    assert refreshed["filters"]["company_ids"] == "12"
-    assert refreshed["filters"]["parameter_id"] == "ACTIVE_PARAMETER_ID"
+    assert old_raw.read_bytes() == old_bytes
+    assert old_manifest.is_file()
+    assert new_raw.is_file()
+    refreshed = json.loads(new_manifest.read_text(encoding="utf-8"))
+    assert refreshed["filters"] == current_filters
+    assert refreshed["filter_fingerprint"] == new_digest
+    assert refreshed["raw_file"] == new_raw.name

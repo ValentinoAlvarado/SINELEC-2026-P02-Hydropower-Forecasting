@@ -51,6 +51,14 @@ def build_payload(start: date, end: date, *, companies: str,
     }
 
 
+def filter_fingerprint(filters: dict[str, str]) -> str:
+    """Return a stable short digest for the exact SICOES filter selection."""
+    canonical = json.dumps(
+        filters, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:12]
+
+
 def is_csv_response(response: requests.Response) -> bool:
     content_type = response.headers.get("Content-Type", "").casefold()
     body = response.content.lstrip()[:512].lower()
@@ -97,7 +105,7 @@ class SICOESHydroDownloader:
         payload = build_payload(
             start, end, companies=self.companies,
             generation_type=self.generation_type, central=self.central,
-            export_type=self.export_type,
+            parameter_id=self.parameter_id, export_type=self.export_type,
         )
         form_headers = {
             "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8"
@@ -125,9 +133,6 @@ class SICOESHydroDownloader:
         session = self._new_session()
         results = []
         for window_start, window_end in month_windows(start, end):
-            stem = f"sicoes_hydro_{window_start:%Y%m%d}_{window_end:%Y%m%d}"
-            raw_path = self.output_dir / f"{stem}.csv"
-            manifest_path = self.output_dir / f"{stem}.manifest.json"
             expected_filters = {
                 "company_ids": self.companies,
                 "generation_type_id": self.generation_type,
@@ -135,6 +140,13 @@ class SICOESHydroDownloader:
                 "parameter_id": self.parameter_id,
                 "export_type": self.export_type,
             }
+            filter_digest = filter_fingerprint(expected_filters)
+            stem = (
+                f"sicoes_hydro_{window_start:%Y%m%d}_{window_end:%Y%m%d}"
+                f"_{filter_digest}"
+            )
+            raw_path = self.output_dir / f"{stem}.csv"
+            manifest_path = self.output_dir / f"{stem}.manifest.json"
             if raw_path.is_file() and manifest_path.is_file():
                 try:
                     cached_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -172,6 +184,7 @@ class SICOESHydroDownloader:
                         "window_start": window_start.isoformat(),
                         "window_end": window_end.isoformat(),
                         "filters": expected_filters,
+                        "filter_fingerprint": filter_digest,
                         "http": {
                             "download_status": response.status_code,
                             "validation_status": validation_status,

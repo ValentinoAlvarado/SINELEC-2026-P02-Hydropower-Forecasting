@@ -28,15 +28,14 @@ python scripts/download_sicoes_hydro_monthly.py `
 ```
 
 The script downloads partial or complete calendar months, retries once with a
-new session, skips files only when their manifest SHA-256 still matches, and
-stores the original response bytes plus a per-window manifest. An optional
+new session, and stores original response bytes plus a per-window manifest.
+Each filename includes a deterministic filter fingerprint, so different filter
+selections never overwrite one another. A cached export is reused only when the
+date window, all filter IDs and the raw SHA-256 match. An optional
 session cookie can be supplied through the `COES_COOKIE` environment variable.
 All four filter inputs must be copied from the live SICOES controls; do not guess
 or borrow IDs from the dispatch API or another COES screen. The parameter ID
 is mandatory and is recorded per file; there is no implicit default parameter.
-A successful HTTP response is not enough: inspect the CSV header/content and
-manifest before using the data. The cache is reusable only when the date window,
-all selected filter IDs and the CSV SHA-256 match.
 A successful HTTP response is not enough: inspect the CSV header/content and
 manifest before using the data. The download process preserves blank dates
 unchanged; the validator records the requested window start as a separate
