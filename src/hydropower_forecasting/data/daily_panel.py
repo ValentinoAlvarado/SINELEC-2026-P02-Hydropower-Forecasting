@@ -17,6 +17,8 @@ COHORT_REQUIRED = {
     "plant_name",
     "operation_start_date",
     "operation_end_date",
+    "operation_window_status",
+    "operation_window_source_ref",
     "approval_status",
     "identity_status",
     "target_unit_status",
@@ -78,6 +80,13 @@ def build_calendar_spine(cohort: pd.DataFrame, timezone: str = "America/Lima") -
         raise DailyPanelError("Every cohort entity must have approval_status=APPROVED.")
     if not data["identity_status"].astype(str).str.upper().eq("VERIFIED").all():
         raise DailyPanelError("Every cohort entity must have identity_status=VERIFIED.")
+    if not data["operation_window_status"].astype(str).str.upper().eq("VERIFIED").all():
+        raise DailyPanelError("Every cohort entity must have operation_window_status=VERIFIED.")
+    if (
+        data["operation_window_source_ref"].isna().any()
+        or data["operation_window_source_ref"].astype(str).str.strip().eq("").any()
+    ):
+        raise DailyPanelError("Every cohort entity requires an operational-window source reference.")
     for status_column in (
         "target_unit_status",
         "power_statistic_status",
@@ -142,6 +151,8 @@ def build_calendar_spine(cohort: pd.DataFrame, timezone: str = "America/Lima") -
                 "plant_name": str(row["plant_name"]),
                 "operation_start_date": start.isoformat(),
                 "operation_end_date": end.isoformat(),
+                "operation_window_status": "VERIFIED",
+                "operation_window_source_ref": str(row["operation_window_source_ref"]).strip(),
                 "interval_start": local_start,
                 "interval_end": local_end,
                 "forecast_origin": local_start - pd.Timedelta(1, unit="ns"),
