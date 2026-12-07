@@ -1,77 +1,81 @@
 # SICOES generation-meter CSV intake
 
-The SICOES generation-meter page exposes date, company, generation-type and
-parameter filters and offers CSV/Excel export. This export route is separate
-from the annual WebApi snapshots. Do not assume that a null `Medifecha` means
-the row or its H1-H96 values should be discarded.
+## Acquisition protocol (adapted from Gridvia_Analytics)
 
-## Acquisition unit and query window
+The project's Gridvia implementation in `src/sources/coes.py` provides the
+verified acquisition pattern to port: establish a session against the portal,
+POST `/validarexportacion`, POST `/exportar`, then GET `/descargar?tipo=...`.
+It downloads month-by-month, retries with a renewed session, and caches files
+to avoid re-downloading completed months. Do not reuse its solar company list,
+parameter IDs or solar plant aliases for the hydropower study.
 
-Acquire each selected hydroelectric company/plant separately where the portal
-filters permit it. Use the exact date interval required by the study and the
-active-generation parameter. Preserve each original CSV byte-for-byte and
-record the exact company, generation type, parameter, date range and retrieval
-time. Do not merge different plants or parameters into one raw file.
+Portal: https://www.coes.org.pe/Portal/mediciones/medidoresgeneracion
 
-For every exported file:
+## Operator acquisition
 
-1. Open https://sicoes.coes.org.pe/Portal/mediciones/medidoresgeneracion.
-2. Select the date interval, company, generation type and parameter.
-3. Export CSV and store it under `data/raw/coes/sicoes/<company_slug>/<from>_<to>/`.
-4. Keep the source file unchanged; do not open/save it in spreadsheet software
-   before hashing.
-5. Run the validator:
+1. Select an explicit date window in the portal and choose the hydro company,
+   generation type, central (where available) and active-generation parameter.
+2. Export CSV and store each original response under
+   `data/raw/coes/sicoes_generation_meter/` without editing it.
+3. Keep the exact submitted filters, endpoint, retrieval timestamp, HTTP status,
+   bytes and SHA-256 beside every downloaded file.
+4. Run the validator below. It retains blank `Medifecha` rows and assigns the
+   query-window start only to a separate provisional anchor field. It does not
+   change the source CSV and never calls that anchor an observed date.
+
+## Validation
 
 ```powershell
 python scripts/validate_coes_meter_export.py `
-  --csv data/raw/coes/sicoes/<company_slug>/<from>_<to>/export.csv `
+  --csv data/raw/coes/sicoes_generation_meter/export.csv `
   --date-from 2025-01-01 --date-to 2025-01-31 `
   --company "EXACT UI SELECTION" `
   --generation-type "Hidroelectrica" `
   --parameter "EXACT UI SELECTION"
 ```
 
-The manifest records SHA-256, byte count, exact filters, schema, point/date
-coverage, duplicate dated point keys, slot non-null counts and identity
-metadata completeness.
+The manifest records every undated source row with its CSV row number,
+`Ptomedicodi`, provisional window-start anchor, and the explicit role
+`QUERY_WINDOW_START_NOT_OBSERVED`. Do not join provisional anchors into a
+measured generation panel. They are acquisition bookkeeping until validated
+against dated portal exports, meter metadata, and other primary records.
 
-## Null date handling
+## Reusable project crosswalk
 
-- A blank source date is retained. It is counted as `blank_dates`, not treated
-  as a malformed date and not used as a reason to discard the row.
-- The manifest records the CSV row number, point ID and query-window start as
-  `provisional_date` with role
-  `QUERY_WINDOW_START_NOT_OBSERVED`.
-- This provisional anchor is bookkeeping only. It is not inserted into the
-  source CSV, is not an observed event date, and cannot enter the daily target.
-- A non-empty but unparseable date remains a structural failure.
-- Dated rows are checked against the requested window; duplicate dated
-  point/date keys remain a failure. Undated rows are not silently deduplicated.
-- A file with otherwise valid structure and blank dates receives
-  `PASS_WITH_UNDATED_ROWS`, not a fully date-resolved PASS.
-
-The date anchor can later be reconciled against the actual SICOES filter,
-portal request parameters, export metadata, API response and neighboring
-periods. Do not replace source nulls in-place.
-
-## Crosswalk and scientific gates
-
-The existing conservative crosswalk command is:
+The existing command is valid:
 
 ```powershell
-python scripts/crosswalk_coes_medidores.py --meter-file <path-to-export>
+python scripts/crosswalk_coes_medidores.py --meter-file <JSON_OR_CSV>
 ```
 
-It produces point/equipment candidates only. It does not prove plant identity.
-A structural pass does not establish engineering units, interval statistic,
-measurement boundary, plant identity, licence or suitability for the target.
-
-Plant crosswalk, unit/statistic, measurement boundary, daily MWh aggregation
-and model training remain HOLD/NOT AUTHORIZED until primary evidence resolves
-them. Do not infer that H1-H96 are average MW solely from their shape or names.
-
-## Automated tests
+It uses `hydropower_forecasting.data.coes_medidores_crosswalk.run_crosswalk`
+and produces candidate meter-to-CDispatch associations. It is not the SICOES
+downloader and must not be treated as a plant-identity approval. The separate
+measurement-point catalogue command accepts repeated files:
 
 ```powershell
-python -m pytest -q tests/test_validate_coes_meter_export.py
+python scripts/probe_coes_measurement_catalog.py `
+  --meter-file <RAW_METER_JSON> `
+  --meter-file <SECOND_RAW_METER_JSON>
 ```
+
+## Plant inventory
+
+`configs/plants.yaml` is currently empty by design. The Charcani audit contains
+a documented candidate set (points 151, 152, 153; C.H. Charcani III, IV, V),
+and the OSINERGMIN 2014 GeoJSON manifest is available as historical inventory
+evidence. Neither alone authorizes silently populating the experimental cohort.
+The acquisition pipeline must preserve all downloaded point IDs, then create a
+candidate inventory with evidence references and explicit status; selection
+and historical active dates are a separate validation step.
+
+## Interpretation
+
+A structural PASS means only that the CSV can be parsed, has the required point
+key and 96 H columns, contains no malformed nonempty dates, out-of-window
+dated rows, blank point IDs or duplicate dated point/date keys. A PASS with
+undated rows preserves those rows and exposes them for subsequent resolution.
+
+Neither status establishes units, interval statistic, measurement boundary,
+plant identity, licence or target suitability. No daily MWh aggregation,
+imputation or model training is authorized.
