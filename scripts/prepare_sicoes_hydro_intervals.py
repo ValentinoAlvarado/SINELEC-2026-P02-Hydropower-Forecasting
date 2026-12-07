@@ -64,7 +64,10 @@ def main() -> int:
     audit_path = args.staging_file.with_suffix(".audit.json")
     audit_path.write_text(json.dumps(audit, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(audit, ensure_ascii=False, indent=2))
-    return 0 if summary["status"] == "COMPLETE_BY_SHORT_PAGE_HEURISTIC" else 2
+    # A repeated response is a normal pagination stop; it does not certify completeness.
+    return 0 if summary["status"] in {
+        "COMPLETE_BY_SHORT_PAGE_HEURISTIC", "STOPPED_ON_REPEATED_PAGE"
+    } else 2
 
 
 if __name__ == "__main__":
