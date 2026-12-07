@@ -9,6 +9,7 @@ import yaml
 
 from hydropower_forecasting.models.timeseries_trainer import (
     TimeSeriesExperimentError,
+    _annotate_and_select_horizon_lead,
     _select_common_origin_holdout,
     is_common_horizon_support_error,
     predeclared_horizons,
@@ -358,6 +359,60 @@ def test_quality_control_reports_missing_selected_past_covariate_without_imputat
     assert report["past_covariate_quality"]["imputation_applied"] is False
     assert diagnostics["any_selected_past_covariate_missing"].sum() == 1
     assert len(data) == len(diagnostics)
+
+
+@pytest.mark.parametrize("horizon", [1, 3, 7])
+def test_forecast_metrics_select_exact_requested_lead_time(horizon: int):
+    origin = pd.Timestamp("2025-03-01T00:00:00")
+    records = []
+    for entity_index, entity in enumerate(("plant_A", "plant_B")):
+        for step in range(1, horizon + 1):
+            records.append({
+                "entity_id": entity,
+                "timestamp": origin + pd.Timedelta(days=step),
+                "generation_energy_mwh": float(entity_index * 100 + step),
+                "0.05": float(entity_index * 100 + step - 2),
+                "0.5": float(entity_index * 100 + step),
+                "0.95": float(entity_index * 100 + step + 2),
+            })
+
+    full_path, evaluated = _annotate_and_select_horizon_lead(
+        pd.DataFrame(records),
+        horizon,
+        entity_column="entity_id",
+        timestamp_column="timestamp",
+    )
+
+    assert len(full_path) == horizon * 2
+    assert full_path.groupby("entity_id")["lead_time_step"].apply(
+        lambda values: values.tolist()
+    ).tolist() == [list(range(1, horizon + 1))] * 2
+    assert len(evaluated) == 2
+    assert evaluated["lead_time_step"].eq(horizon).all()
+    assert evaluated["is_evaluation_lead"].all()
+    assert evaluated["timestamp"].eq(
+        origin + pd.Timedelta(days=horizon)
+    ).all()
+    assert evaluated["generation_energy_mwh"].tolist() == [
+        float(horizon), float(100 + horizon)
+    ]
+
+
+def test_forecast_metrics_reject_short_or_incomplete_horizon_paths():
+    incomplete = pd.DataFrame({
+        "entity_id": ["plant_A", "plant_A", "plant_B"],
+        "timestamp": pd.to_datetime([
+            "2025-03-02", "2025-03-03", "2025-03-02"
+        ]),
+    })
+
+    with pytest.raises(TimeSeriesExperimentError, match="exactly 2 forecast rows"):
+        _annotate_and_select_horizon_lead(
+            incomplete,
+            2,
+            entity_column="entity_id",
+            timestamp_column="timestamp",
+        )
 
 
 def test_daily_horizons_share_the_same_forecast_origin_anchor():
