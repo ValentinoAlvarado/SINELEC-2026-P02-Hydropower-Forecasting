@@ -10,11 +10,12 @@ from __future__ import annotations
 
 import argparse
 import calendar
+import csv
 import hashlib
 import json
 import os
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, date
 from pathlib import Path
 
 import requests
@@ -96,12 +97,25 @@ def download_month(
     # status codes: COES may return an error status while still preparing the
     # downloadable export. Always complete the same-session sequence and judge
     # the result from /descargar, exactly as the source workflow does.
+    validation_preview = validation.text[:1000]
+    if not 200 <= validation.status_code < 300:
+        raise RuntimeError(
+            f"COES validation failed: HTTP {validation.status_code}; "
+            f"response={validation_preview!r}"
+        )
+
     export = session.post(
         BASE + "/exportar",
         headers=form_headers,
         data=payload,
         timeout=120,
     )
+    if not 200 <= export.status_code < 300:
+        raise RuntimeError(
+            f"COES export failed: HTTP {export.status_code}; "
+            f"response={export.text[:1000]!r}"
+        )
+
     response = session.get(
         BASE + "/descargar",
         params={"tipo": DOWNLOAD_TYPE},
@@ -110,6 +124,39 @@ def download_month(
     response.coes_validation_status = validation.status_code
     response.coes_export_status = export.status_code
     return response
+
+
+def validate_csv_period(content: bytes, year: int, month: int) -> tuple[str, str, int]:
+    """Return first/last timestamps and row count; reject exports outside the requested month."""
+    try:
+        text = content.decode("utf-8-sig")
+        reader = csv.DictReader(text.splitlines())
+        if not reader.fieldnames:
+            raise ValueError("CSV has no header")
+        timestamp_column = next(
+            (name for name in reader.fieldnames if name.strip().lower() == "fechahora"),
+            None,
+        )
+        if timestamp_column is None:
+            raise ValueError(f"CSV has no 'fechahora' column; columns={reader.fieldnames[:8]!r}")
+        timestamps: list[datetime] = []
+        for row in reader:
+            raw = (row.get(timestamp_column) or "").strip()
+            if not raw:
+                continue
+            timestamps.append(datetime.strptime(raw, "%d/%m/%Y %H:%M"))
+        if not timestamps:
+            raise ValueError("CSV contains no parseable timestamps")
+    except (UnicodeDecodeError, csv.Error, ValueError) as exc:
+        raise RuntimeError(f"CSV period validation failed: {exc}") from exc
+
+    first, last = min(timestamps), max(timestamps)
+    if any((stamp.year, stamp.month) != (year, month) for stamp in timestamps):
+        raise RuntimeError(
+            f"CSV period mismatch: requested {year:04d}-{month:02d}, "
+            f"received {first:%Y-%m-%d %H:%M} .. {last:%Y-%m-%d %H:%M}"
+        )
+    return first.isoformat(sep=" "), last.isoformat(sep=" "), len(timestamps)
 
 
 def sha256_file(path: Path) -> str:
@@ -168,15 +215,15 @@ def download_range(
         try:
             response = download_month(session, year, month)
             if not es_csv(response):
-                preview = response.content[:200].decode("utf-8", errors="replace")
+                preview = response.content[:500].decode("utf-8", errors="replace")
                 raise RuntimeError(
-                    f"Response is not accepted as CSV: validation HTTP "
-                    f"{getattr(response, 'coes_validation_status', 'unknown')}; "
-                    f"export HTTP {getattr(response, 'coes_export_status', 'unknown')}; "
-                    f"download HTTP {response.status_code}; "
+                    f"Response is not accepted as CSV: download HTTP {response.status_code}; "
                     f"Content-Type={response.headers.get('Content-Type')!r}; "
                     f"bytes={len(response.content)}; preview={preview!r}"
                 )
+            first_timestamp, last_timestamp, row_count = validate_csv_period(
+                response.content, year, month
+            )
             # Exclusive creation prevents accidental replacement of a raw source file.
             with output.open("xb") as stream:
                 stream.write(response.content)
@@ -187,6 +234,9 @@ def download_range(
                 "validation_http_status": getattr(response, "coes_validation_status", None),
                 "export_http_status": getattr(response, "coes_export_status", None),
                 "download_http_status": response.status_code,
+                "first_timestamp": first_timestamp,
+                "last_timestamp": last_timestamp,
+                "rows": row_count,
                 "status": "DOWNLOADED",
             }
             manifest["files"].append(item)
