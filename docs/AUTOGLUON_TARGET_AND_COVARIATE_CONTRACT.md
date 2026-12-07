@@ -54,9 +54,10 @@ Known covariates determinísticas activas del perfil diario:
 - `calendar__is_weekend`
 
 Known covariates de regulación estática, activas solo tras verificación de la cohorte:
-- Régimen de regulación `regulation_regime`, codificado one-hot en `plant_regulation_regime__*` con niveles preespecificados.
+- Régimen dominante `regulation_regime` con taxonomía `run_of_river`, `intraday_pondage`, `short_term_reservoir`, `seasonal_reservoir`, `multiannual_reservoir`; se codifica one-hot en `plant_regulation_regime__*`.
 - Potencia efectiva `effective_capacity_mw` y salto bruto `gross_head_m`, representados como `plant_static__effective_capacity_mw` y `plant_static__gross_head_m`.
-- Requieren estado `VERIFIED`, `metadata_available_at`, `metadata_valid_from` y `metadata_valid_to`; se verifica disponibilidad antes del origen y vigencia para cada fecha.
+- Se exige estado `VERIFIED`, `regulation_regime_source_ref`, `regulation_regime_classification_rationale`, `metadata_source_ref`, `metadata_available_at`, `metadata_valid_from` y `metadata_valid_to`. Se verifica disponibilidad antes del origen y vigencia para cada fecha.
+- La clase describe el horizonte dominante de almacenamiento/regulación; centrales en cascada o con varios embalses requieren una frontera hidráulica documentada. No se fuerza una etiqueta cuando el régimen es mixto o está sin resolver.
 
 Esta implementación expande los metadatos como known covariates en cada timestamp; no afirma que Chronos-2 consuma AutoGluon native static_features. Si el régimen/capacidad/salto cambian en el tiempo, la entidad debe dividirse en épocas de validez o construirse un registro versionado antes de entrenar. Los niveles no clasificados bloquean el ajuste.
 
