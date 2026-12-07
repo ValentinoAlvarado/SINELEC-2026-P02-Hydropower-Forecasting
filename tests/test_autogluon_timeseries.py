@@ -128,6 +128,9 @@ def frame_daily() -> pd.DataFrame:
     return pd.DataFrame(
         {
             "entity_id": ["plant_A"] * 6,
+            "plant_name": ["Plant A"] * 6,
+            "operation_start_date": ["2025-01-01"] * 6,
+            "operation_end_date": ["2025-01-06"] * 6,
             "interval_start": interval_start,
             "interval_end": interval_end,
             "forecast_origin": interval_start - pd.Timedelta(1, unit="ns"),
@@ -334,3 +337,14 @@ def test_daily_profile_declares_all_primary_horizons_and_mandatory_qc():
     assert config["quality_control"]["required_before_every_model_run"] is True
     assert config["quality_control"]["target_imputation"] == "disabled"
     assert config["quality_control"]["drop_rows_to_hide_missingness"] is False
+
+
+def test_quality_control_detects_missing_leading_or_trailing_operating_dates():
+    data = frame_daily().iloc[1:].reset_index(drop=True)
+
+    report, _, gaps = quality_control_panel(data, config_daily())
+
+    assert report["status"] == "FAIL"
+    assert report["checks"]["continuous_calendar_spine"]["missing_calendar_rows"] == 1
+    assert gaps.iloc[0]["gap_type"] == "missing_calendar_row"
+    assert gaps.iloc[0]["timestamp"].startswith("2025-01-01")
