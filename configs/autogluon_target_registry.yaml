@@ -83,7 +83,7 @@ targets:
           - metadata_valid_to
         temporal_rule: metadata_available_at <= forecast_origin AND metadata_valid_from <= target_date <= metadata_valid_to
         encoding: one_hot_regulation_regime_plus_numeric_known_covariates
-        auto_gulon_native_static_features: false
+        autogluon_native_static_features: false
         note: Explicitly time-expand approved constant plant metadata into known covariates; split entity into validity epochs if values change.
       future_vintage_required:
         - senamhi_nwp_daily__precipitation_forecast_mm
