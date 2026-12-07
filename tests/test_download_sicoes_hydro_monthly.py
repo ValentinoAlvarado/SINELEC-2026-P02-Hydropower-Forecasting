@@ -71,8 +71,13 @@ def test_repeat_page_stops_without_saving_duplicate_page(tmp_path,monkeypatch):
     session=FakeSession([raw,raw]);monkeypatch.setattr(dl,"_new_session",lambda:session)
     monkeypatch.setattr("scripts.download_sicoes_hydro_monthly.time.sleep",lambda _:None)
     summary=dl.run(date(2026,11,1),date(2026,11,30))
-    assert summary["status"]=="PAGINATION_REPEAT_DETECTED"
+    assert summary["status"]=="STOPPED_ON_REPEATED_PAGE"
     assert summary["pages_received"]==1 and len(list(tmp_path.glob("*.html")))==1
+    assert summary["repeated_page"] == 2
+    assert summary["pagination_stop_reason"] == (
+        "COES returned a byte-identical response to an earlier page"
+    )
+    assert "completeness not certified" in summary["pagination_contract"]
 
 
 
