@@ -59,11 +59,21 @@ def walk_items(node, path=(), parent_ids=()):
     item_id = node.get("Ftitcodi")
     current_ids = parent_ids + ((item_id,) if item_id is not None else ())
     children = node.get("ListaHijos")
-    if isinstance(children, list) and children:
+    # A hierarchy node may carry a value itself and still have descendants.
+    # Preserve that observation before descending; otherwise parent-level
+    # technical values silently disappear from the long-form table.
+    has_own_observation = (
+        "Valor" in node
+        or any(node.get(key) is not None for key in (
+            "Ftpropcodi", "Propcodi", "Concepcodi", "Propnomb",
+            "Ftpropnomb", "Concepdesc"
+        ))
+    )
+    if has_own_observation or not (isinstance(children, list) and children):
+        yield current_path, current_ids, node
+    if isinstance(children, list):
         for child in children:
             yield from walk_items(child, current_path, current_ids)
-    else:
-        yield current_path, current_ids, node
 
 
 
