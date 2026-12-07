@@ -55,8 +55,23 @@ def make_session(cookie: str | None = None) -> requests.Session:
     return session
 
 
+def _require_single_month(start_ddmmyyyy: str, end_ddmmyyyy: str) -> None:
+    start = datetime.strptime(start_ddmmyyyy, "%d/%m/%Y").date()
+    end = datetime.strptime(end_ddmmyyyy, "%d/%m/%Y").date()
+    if start > end:
+        raise ValueError("COES request start date must not follow end date.")
+    if (start.year, start.month) != (end.year, end.month):
+        raise ValueError(
+            "COES portal requests are limited to one calendar month; "
+            f"received {start:%d/%m/%Y} .. {end:%d/%m/%Y}."
+        )
+    if start.day != 1 or end.day != calendar.monthrange(end.year, end.month)[1]:
+        raise ValueError("COES monthly request must cover the complete calendar month.")
+
+
 def build_payload(start_ddmmyyyy: str, end_ddmmyyyy: str) -> dict[str, str]:
-    """Exact COES form fields; parametro is singular."""
+    """Exact COES form fields; every request is constrained to one full month."""
+    _require_single_month(start_ddmmyyyy, end_ddmmyyyy)
     return {
         "fechaInicial": start_ddmmyyyy,
         "fechaFinal": end_ddmmyyyy,
@@ -205,11 +220,12 @@ def download_range(
         "source": "COES Portal / mediciones / medidoresgeneracion",
         "endpoint": BASE,
         "generation_type": "1",
-        "generation_type_label": "Hidroelectrica (COES API enumeration; verify in portal)",
+        "generation_type_label": "HIDROELÉCTRICA (portal filter; verify via browser request)",
         "download_type": DOWNLOAD_TYPE,
         "retrieved_at_utc": datetime.now(UTC).isoformat(),
-        "query_scope": "Gridvia company identifier list; completeness not established",
+        "query_scope": "COES portal Empresa=TODOS selected company IDs; completeness of hydro meter coverage not established",
         "files": [],
+        "request_granularity": "one complete calendar month per validation/export/download cycle",
         "status": "HOLD",
     }
     session = make_session(cookie)
