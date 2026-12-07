@@ -1,7 +1,9 @@
 """Download monthly COES Portal generation exports for hydroelectric generation.
 
 This adapts the proven Gridvia Analytics Portal workflow:
-GET landing page -> POST ValidarParametro -> POST exportar -> GET descargar.
+GET landing page -> POST validarexportacion -> POST exportar -> GET descargar.
+The export form follows the field names used by the previously working COES portal
+client (parametros and tipo); the downloaded period is validated independently.
 Raw CSV responses are preserved unchanged with SHA-256 manifests. The script does
 not infer plant identity, units, interval timestamps, or measurement boundaries.
 """
@@ -78,7 +80,7 @@ def build_payload(start_ddmmyyyy: str, end_ddmmyyyy: str) -> dict[str, str]:
         "empresas": EMPRESAS,
         "tiposGeneracion": GENERATION_TYPE_HYDRO,
         "central": COES_MEASUREMENT_GROUP,
-        "parametro": ACTIVE_POWER_PARAMETER,
+        "parametros": ACTIVE_POWER_PARAMETER,
     }
 
 
@@ -126,10 +128,13 @@ def download_month(
         "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8"
     }
     payload = build_payload(start, end)
+    # COES portal's established export flow uses this endpoint. ValidarParametro
+    # is a separate UI validation request and does not prepare the downloadable CSV.
+    export_payload = build_export_payload(start, end)
     validation = session.post(
-        BASE + "/ValidarParametro",
+        BASE + "/validarexportacion",
         headers=form_headers,
-        data=payload,
+        data=export_payload,
         timeout=120,
     )
     if not 200 <= validation.status_code < 300:
@@ -138,7 +143,7 @@ def download_month(
     export = session.post(
         BASE + "/exportar",
         headers=form_headers,
-        data=build_export_payload(start, end),
+        data=export_payload,
         timeout=120,
     )
     if not 200 <= export.status_code < 300:
