@@ -92,6 +92,28 @@ La validación interna es cronológica y queda dentro del train externo; se desh
 
 Consulte `docs/INITIAL_AUDIT.md`, `docs/DATA_CONTRACT.md`, `docs/EXPERIMENT_PROTOCOL.md` y `docs/SOFTWARE_STANDARD.md`.
 
+## COES Portal — monthly hydroelectric generation export
+
+The hydroelectric Portal export is implemented separately from the COES executed-dispatch API. It adapts the working Gridvia Analytics HTTP sequence without changing that repository:
+
+- `GET /Portal/mediciones/medidoresgeneracion` to establish the session/cookies;
+- `POST /validarexportacion` and `POST /exportar` with `tiposGeneracion=1` (hydroelectric);
+- `GET /descargar?tipo=3` to retrieve the CSV response.
+
+Run a one-month validation first:
+
+```powershell
+python scripts/download_coes_hydro_portal.py --start-year 2025 --start-month 1 --end-year 2025 --end-month 1
+```
+
+If COES requires a manually supplied cookie, set `COES_PORTAL_COOKIE` in the environment; do not commit cookies or credentials. Once the sample response is confirmed as the expected hydro export, expand the date range, for example:
+
+```powershell
+python scripts/download_coes_hydro_portal.py --start-year 2018 --start-month 1 --end-year 2026 --end-month 5
+```
+
+Raw monthly responses are written unchanged to `data/raw/coes/medidores_generacion_portal/`, with SHA-256 and retrieval metadata in `download_manifest.json`. Existing raw files are not overwritten; reruns skip files already present. The downloader preserves the Gridvia CSV acceptance heuristic and HTTP sequence. The company-ID list is inherited from the Gridvia query configuration and **is not proven to cover every hydro generator**. Therefore this export is an acquisition starting point, not a complete SEIN census. It does not infer plant crosswalks, timestamp semantics, measurement statistic, units, or measurement boundary. Review the first downloaded CSV and official COES metadata before any consolidation or model use. Training remains HOLD.
+
 ## COES historical dispatch extraction and profiling
 
 The annual COES extraction is kept separate from the model-training pipeline. It preserves the original API responses in `data/raw/coes/dispatch_year/`, queries inclusive windows of no more than seven days, and writes a SHA-256 digest for every raw chunk.
