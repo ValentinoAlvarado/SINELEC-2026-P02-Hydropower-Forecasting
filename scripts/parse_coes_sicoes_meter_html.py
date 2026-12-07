@@ -106,7 +106,7 @@ def parse_sicoes_meter_html(source: str | Path, *, expected_intervals: int = 96)
         base = {field: row[index] for field, index in positions.items()}
         for index in interval_indexes:
             raw = row[index].strip()
-            value = pd.to_numeric(raw.replace(",", ""), errors="coerce") if raw else pd.NA
+            value = pd.to_numeric(raw.replace(".", "").replace(",", "."), errors="coerce") if raw else pd.NA
             records.append({**base, "interval_label": headers[index].strip(),
                 "raw_interval_value": value, "raw_interval_text": raw,
                 "source_row_number": row_number, "source_column_number": index + 1})
