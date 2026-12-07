@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from download_sicoes_hydro_monthly import SICOESMeterListDownloader
-from parse_coes_sicoes_meter_html import parse_sicoes_meter_html
+from parse_coes_sicoes_meter_html import parse_sicoes_meter_html\nfrom build_sicoes_hydro_daily_profiles import build_daily_profiles
 
 
 def main() -> int:
@@ -50,13 +50,13 @@ def main() -> int:
     staging = pd.concat(frames, ignore_index=True)
     args.staging_file.parent.mkdir(parents=True, exist_ok=True)
     staging.to_csv(args.staging_file, index=False)
-    audit = {
+    profiles, profile_report = build_daily_profiles(staging)\n    profile_path = args.staging_file.with_name("sicoes_hydro_daily_profiles.csv")\n    profiles.to_csv(profile_path, index=False)\n    profile_manifest = profile_path.with_suffix(".manifest.json")\n    profile_report["output_file"] = str(profile_path)\n    profile_report["output_sha256"] = hashlib.sha256(profile_path.read_bytes()).hexdigest()\n    profile_manifest.write_text(json.dumps(profile_report, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")\n    audit = {
         "status": "RAW_INTERVAL_STAGING_CREATED",
         "acquisition_status": summary["status"],
         "pages_received": summary["pages_received"],
         "records": len(staging),
         "interval_records_per_source_row": 96,
-        "staging_file": str(args.staging_file),
+        "staging_file": str(args.staging_file),\n        "daily_profiles_file": str(profile_path),\n        "daily_profiles_rows": len(profiles),\n        "daily_profiles_manifest": str(profile_manifest),
         "staging_sha256": hashlib.sha256(args.staging_file.read_bytes()).hexdigest(),
         "training_authorized": False,
         "scientific_status": "HOLD: verify point identity, statistic, units, boundary, availability and licensing",
