@@ -157,6 +157,8 @@ The builder creates one row per approved plant and operational calendar date, in
 
 Detailed data contract: [docs/DAILY_MWH_PANEL_CONTRACT.md](docs/DAILY_MWH_PANEL_CONTRACT.md).
 
+Source preparation and blank input schemas: [docs/DAILY_MWH_DATA_INGESTION.md](docs/DAILY_MWH_DATA_INGESTION.md); templates are in [templates/](templates/).
+
 Primary paper target (daily energy, MWh), default D+1:
 
 ```powershell
