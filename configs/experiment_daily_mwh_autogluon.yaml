@@ -107,6 +107,9 @@ covariates:
       metadata_valid_from_column: metadata_valid_from
       metadata_valid_to_column: metadata_valid_to
       metadata_status_column: metadata_status
+      regulation_regime_source_ref_column: regulation_regime_source_ref
+      regulation_regime_rationale_column: regulation_regime_classification_rationale
+      metadata_source_ref_column: metadata_source_ref
       regulation_regime_levels:
         - run_of_river
         - intraday_pondage
