@@ -146,6 +146,8 @@ def quality_control_panel(
         ID_COLUMN, timestamp, start_col, end_col, origin_col,
         available_col, target, *past_features,
     }
+    if frequency == "1D":
+        required.update({"operation_start_date", "operation_end_date"})
     missing_columns = sorted(required - set(frame.columns))
     if missing_columns:
         report["blocking_issues"].append(
@@ -226,36 +228,88 @@ def quality_control_panel(
             observed = pd.DatetimeIndex(group[timestamp].dropna().sort_values().unique())
             if observed.empty:
                 continue
-            expected = pd.date_range(observed.min(), observed.max(), freq=interval)
+            if frequency == "1D":
+                starts = group["operation_start_date"].dropna().astype(str).unique()
+                ends = group["operation_end_date"].dropna().astype(str).unique()
+                if len(starts) != 1 or len(ends) != 1:
+                    report["blocking_issues"].append(
+                        f"invalid_operating_window_metadata:{entity}"
+                    )
+                    expected = pd.date_range(observed.min(), observed.max(), freq=interval)
+                else:
+                    start_date = pd.Timestamp(starts[0]).date()
+                    end_date = pd.Timestamp(ends[0]).date()
+                    if end_date < start_date:
+                        report["blocking_issues"].append(
+                            f"invalid_operating_window_metadata:{entity}"
+                        )
+                        expected = pd.date_range(observed.min(), observed.max(), freq=interval)
+                    else:
+                        expected_start = pd.Timestamp(start_date, tz=timezone).tz_convert("UTC")
+                        expected_end = pd.Timestamp(end_date, tz=timezone).tz_convert("UTC")
+                        expected = pd.date_range(expected_start, expected_end, freq=interval)
+            else:
+                expected = pd.date_range(observed.min(), observed.max(), freq=interval)
             missing_dates = expected.difference(observed)
+            outside_dates = observed.difference(expected)
             for missing_timestamp in missing_dates:
                 gap_rows.append({
                     "entity_id": str(entity),
                     timestamp: missing_timestamp.isoformat(),
                     "gap_type": "missing_calendar_row",
                 })
+            for outside_timestamp in outside_dates:
+                gap_rows.append({
+                    "entity_id": str(entity),
+                    timestamp: outside_timestamp.isoformat(),
+                    "gap_type": "timestamp_outside_operating_window",
+                })
             coverage.append({
                 "entity_id": str(entity),
                 "first_timestamp": observed.min().isoformat(),
                 "last_timestamp": observed.max().isoformat(),
+                "operating_start_date": (
+                    str(group["operation_start_date"].iloc[0])
+                    if "operation_start_date" in group else None
+                ),
+                "operating_end_date": (
+                    str(group["operation_end_date"].iloc[0])
+                    if "operation_end_date" in group else None
+                ),
                 "observed_rows": int(len(observed)),
                 "expected_rows": int(len(expected)),
                 "missing_calendar_rows": int(len(missing_dates)),
+                "outside_operating_window_rows": int(len(outside_dates)),
                 "calendar_coverage_fraction": (
-                    float(len(observed) / len(expected)) if len(expected) else 0.0
+                    float(len(observed.intersection(expected)) / len(expected))
+                    if len(expected) else 0.0
                 ),
             })
     calendar_gaps = pd.DataFrame(gap_rows)
-    missing_calendar_rows = int(len(calendar_gaps))
+    missing_calendar_rows = int(
+        calendar_gaps["gap_type"].eq("missing_calendar_row").sum()
+    ) if not calendar_gaps.empty else 0
+    outside_calendar_rows = int(
+        calendar_gaps["gap_type"].eq("timestamp_outside_operating_window").sum()
+    ) if not calendar_gaps.empty else 0
     report["entities"] = int(data[ID_COLUMN].nunique(dropna=True))
     report["calendar_coverage_by_entity"] = coverage
     report["checks"]["continuous_calendar_spine"] = {
-        "status": "PASS" if missing_calendar_rows == 0 else "FAIL",
+        "status": "PASS" if missing_calendar_rows == 0 and outside_calendar_rows == 0 else "FAIL",
         "missing_calendar_rows": missing_calendar_rows,
+        "outside_operating_window_rows": outside_calendar_rows,
         "calendar_rows_are_inserted_automatically": False,
+        "operating_window_is_source_approved": frequency != "1D" or "operation_start_date" in data,
     }
     if missing_calendar_rows:
         report["blocking_issues"].append("calendar_spine_has_missing_timestamps")
+    if outside_calendar_rows:
+        report["blocking_issues"].append("calendar_rows_outside_operating_window")
+    if any(
+        issue.startswith("invalid_operating_window_metadata:")
+        for issue in report["blocking_issues"]
+    ):
+        report["blocking_issues"].append("invalid_operating_window_metadata")
 
     # Target missingness is measured, not repaired. A missing target label is never zero.
     target_raw = data[target]
@@ -418,6 +472,8 @@ def quality_control_panel(
         "interval_or_forecast_origin_contract_violation",
         "daily_timestamps_not_local_midnight", "duplicate_entity_timestamp",
         "calendar_spine_has_missing_timestamps",
+        "calendar_rows_outside_operating_window",
+        "invalid_operating_window_metadata",
         "target_has_nonfinite_or_negative_values",
         "invalid_target_availability_timestamp",
         "target_availability_contract_violation",
