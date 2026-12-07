@@ -77,20 +77,6 @@ def es_csv(response: requests.Response) -> bool:
     )
 
 
-class COESPortalError(RuntimeError):
-    def __init__(self, step: str, response: requests.Response):
-        self.step = step
-        self.status_code = response.status_code
-        self.body = response.content
-        self.headers = dict(response.headers)
-        preview = response.text[:500].replace("\\r", " ").replace("\\n", " ")
-        super().__init__(
-            f"COES {step} failed: HTTP {response.status_code}; "
-            f"Content-Type={response.headers.get('Content-Type')!r}; "
-            f"response_preview={preview!r}"
-        )
-
-
 def download_month(
     session: requests.Session, year: int, month: int
 ) -> requests.Response:
@@ -107,22 +93,16 @@ def download_month(
         data=payload,
         timeout=120,
     )
-    # Gridvia's confirmed workflow does not abort on validation/export HTTP
-    # status codes: COES may return an error status while still preparing the
-    # downloadable export. Always complete the same-session sequence and judge
-    # the result from /descargar, exactly as the source workflow does.
-    if not 200 <= validation.status_code < 300:
-        raise COESPortalError("validarexportacion", validation)
-
+    # Preserve the original Gridvia sequence: both POST requests are issued
+    # even when COES responds with a non-2xx status. The portal may still prepare
+    # an export; validity is decided from the downloaded CSV period, not HTTP
+    # status alone.
     export = session.post(
         BASE + "/exportar",
         headers=form_headers,
         data=payload,
         timeout=120,
     )
-    if not 200 <= export.status_code < 300:
-        raise COESPortalError("exportar", export)
-
     response = session.get(
         BASE + "/descargar",
         params={"tipo": DOWNLOAD_TYPE},
@@ -195,7 +175,6 @@ def download_range(
 ) -> dict:
     raw_dir.mkdir(parents=True, exist_ok=True)
     manifest_path = raw_dir / "download_manifest.json"
-    diagnostics_dir = raw_dir / "diagnostics"
     manifest = {
         "source": "COES Portal / mediciones / medidoresgeneracion",
         "endpoint": BASE,
@@ -220,6 +199,7 @@ def download_range(
             print(f"{year}-{month:02d}: exists, skip")
             continue
 
+        response = None
         try:
             response = download_month(session, year, month)
             if not es_csv(response):
@@ -255,18 +235,13 @@ def download_range(
             failure = {
                 "year": year, "month": month, "status": "FAILED", "error": str(exc)
             }
-            if isinstance(exc, COESPortalError):
-                diagnostics_dir.mkdir(parents=True, exist_ok=True)
-                diagnostic_path = diagnostics_dir / (
-                    f"coes_{year}_{month:02d}_{exc.step}.html"
-                )
-                diagnostic_path.write_bytes(exc.body)
+            if response is not None:
                 failure.update({
-                    "failed_step": exc.step,
-                    "http_status": exc.status_code,
-                    "response_headers": exc.headers,
-                    "diagnostic_file": str(diagnostic_path.relative_to(ROOT)),
-                    "diagnostic_bytes": len(exc.body),
+                    "validation_http_status": getattr(response, "coes_validation_status", None),
+                    "export_http_status": getattr(response, "coes_export_status", None),
+                    "download_http_status": response.status_code,
+                    "content_type": response.headers.get("Content-Type", ""),
+                    "response_bytes": len(response.content),
                 })
             manifest["files"].append(failure)
             print(f"{year}-{month:02d}: FAILED — {exc}")
