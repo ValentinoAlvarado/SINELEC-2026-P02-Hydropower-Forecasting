@@ -73,7 +73,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: \${{ github.head_ref }}
+          ref: ${{ github.head_ref }}
       - uses: astral-sh/setup-uv@v5
       - name: Set up Python
         run: uv python install 3.13.2
@@ -83,7 +83,7 @@ jobs:
           uv sync --locked --extra dev --extra autogluon-timeseries
       - name: Commit regenerated uv.lock to this PR branch
         env:
-          PR_BRANCH: \${{ github.head_ref }}
+          PR_BRANCH: ${{ github.head_ref }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -120,7 +120,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-    runs-on: \${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
