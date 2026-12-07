@@ -159,11 +159,16 @@ def frame_daily() -> pd.DataFrame:
             "operation_end_date": ["2025-01-06"] * 6,
             "regulation_regime": ["seasonal_reservoir"] * 6,
             "regulation_regime_status": ["VERIFIED"] * 6,
+            "regulation_regime_source_ref": ["official_plant_technical_file"] * 6,
+            "regulation_regime_classification_rationale": [
+                "Reservoir operation provides seasonal carryover"
+            ] * 6,
             "effective_capacity_mw": [50.0] * 6,
             "gross_head_m": [100.0] * 6,
             "metadata_available_at": [
                 interval_start[0] - pd.Timedelta(days=1)
             ] * len(interval_start),
+            "metadata_source_ref": ["official_plant_registry"] * 6,
             "metadata_valid_from": ["2020-01-01"] * 6,
             "metadata_valid_to": ["2030-12-31"] * 6,
             "metadata_status": ["VERIFIED"] * 6,
