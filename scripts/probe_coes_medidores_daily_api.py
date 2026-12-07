@@ -11,6 +11,7 @@ import json
 import time
 from datetime import date, datetime, timezone
 from pathlib import Path
+from collections import Counter
 from typing import Any
 
 import requests
@@ -18,54 +19,108 @@ import requests
 API_URL = "https://appserver.coes.org.pe/waMediciones/api/MedidoresGeneracion"
 USER_AGENT = "Mozilla/5.0 (compatible; SINELEC-P02-research/1.0)"
 INTERVAL_FIELDS = tuple(f"H{i}" for i in range(1, 97))
+DATE_FIELDS = ("Medifecha", "DatePeriodo", "FechaFila", "IniPeriodo", "Hophorini")
+IDENTITY_FIELDS = ("Ptomedicodi", "Ptomedielenomb", "Emprcodi", "Emprnomb", "Central", "Equicodi", "Equinomb", "Fenergcodi", "Fenergnomb", "Tgenercodi", "Tgenernomb", "Tipoinfocodi", "Tipoinfocodidesc", "TptoMediCodi")
+SENTINEL_DATES = {"0001-01-01", "0001-01-01T00:00:00"}
+
+
+def _valid_value(value: Any) -> bool:
+    return value is not None and str(value).strip() != ""
+
+
+def _date_value(value: Any) -> str | None:
+    if not _valid_value(value):
+        return None
+    text = str(value).strip()
+    if text.startswith("0001-01-01"):
+        return None
+    return text[:10]
 
 
 def inspect_payload(payload: Any, requested_date: date) -> dict[str, Any]:
+    """Profile every returned row; do not infer date validity from one DTO field."""
     if not isinstance(payload, list):
         raise ValueError(f"Expected JSON array, received {type(payload).__name__}")
     rows = [row for row in payload if isinstance(row, dict)]
     keys = sorted({key for row in rows for key in row})
-    date_fields = [
-        key for key in keys
-        if any(token in key.casefold() for token in ("fecha", "date", "periodo"))
-    ]
+    date_fields = [key for key in DATE_FIELDS if key in keys]
     date_samples = {
-        key: sorted({str(row.get(key))[:40] for row in rows if row.get(key) is not None})[:8]
+        key: sorted({str(row.get(key))[:40] for row in rows if _valid_value(row.get(key))})[:8]
         for key in date_fields
     }
-    medifecha_key = next((key for key in keys if key.casefold() == "medifecha"), None)
-    dates = sorted({
-        str(row.get(medifecha_key))[:10]
-        for row in rows if medifecha_key and row.get(medifecha_key)
-    })
-    date_matches = [
+    dated_rows = [
         row for row in rows
-        if medifecha_key and str(row.get(medifecha_key, ""))[:10] == requested_date.isoformat()
+        if any(_date_value(row.get(field)) is not None for field in date_fields)
+    ]
+    matching_rows = [
+        row for row in rows
+        if any(_date_value(row.get(field)) == requested_date.isoformat() for field in date_fields)
     ]
     interval_rows = [row for row in rows if all(field in row for field in INTERVAL_FIELDS)]
+    complete_interval_rows = [
+        row for row in interval_rows
+        if all(_valid_value(row.get(field)) for field in INTERVAL_FIELDS)
+    ]
+    active_rows = [
+        row for row in rows
+        if "POTENCIA ACTIVA" in str(row.get("Tipoinfocodidesc", "")).strip().upper()
+    ]
+    reactive_rows = [
+        row for row in rows
+        if "POTENCIA REACT" in str(row.get("Tipoinfocodidesc", "")).strip().upper()
+    ]
+    def frequencies(field: str) -> dict[str, int]:
+        counts = Counter(str(row.get(field)) for row in rows)
+        return dict(counts.most_common(30))
+    def valid_counts(field: str) -> dict[str, int]:
+        return {
+            "present_non_null": sum(_valid_value(row.get(field)) for row in rows),
+            "null_or_blank": sum(not _valid_value(row.get(field)) for row in rows),
+            "zero_or_default": sum(row.get(field) in (0, "0", False) for row in rows),
+        }
+    identity_profile = {
+        field: valid_counts(field)
+        for field in IDENTITY_FIELDS if field in keys
+    }
+    date_profile = {}
+    for field in date_fields:
+        values = [row.get(field) for row in rows]
+        date_profile[field] = {
+            "valid_non_sentinel": sum(_date_value(value) is not None for value in values),
+            "null_or_blank": sum(not _valid_value(value) for value in values),
+            "sentinel": sum(_valid_value(value) and str(value).startswith("0001-01-01") for value in values),
+        }
     return {
         "requested_date": requested_date.isoformat(),
         "row_count": len(rows),
-        "response_dates": dates,
-        "matching_date_rows": len(date_matches),
+        "response_dates": sorted({
+            _date_value(row.get(field))
+            for row in rows for field in date_fields
+            if _date_value(row.get(field)) is not None
+        }),
+        "rows_with_any_valid_date": len(dated_rows),
+        "matching_date_rows": len(matching_rows),
+        "date_field_profile": date_profile,
         "rows_with_96_interval_fields": len(interval_rows),
-        "has_96_interval_schema": bool(date_matches) and all(
-            all(field in row for field in INTERVAL_FIELDS) for row in date_matches
+        "rows_with_96_non_null_interval_values": len(complete_interval_rows),
+        "has_96_interval_schema": bool(interval_rows),
+        "interval_value_completeness": (
+            len(complete_interval_rows) / len(rows) if rows else 0.0
         ),
-        "top_level_keys": keys[:100],
+        "measurement_type_frequencies": frequencies("Tipoinfocodidesc") if "Tipoinfocodidesc" in keys else {},
+        "measurement_code_frequencies": frequencies("TptoMediCodi") if "TptoMediCodi" in keys else {},
+        "active_power_rows_by_label": len(active_rows),
+        "reactive_power_rows_by_label": len(reactive_rows),
+        "identity_profile": identity_profile,
+        "top_level_keys": keys[:150],
         "date_field_names": date_fields,
         "date_field_samples": date_samples,
         "sample_rows": rows[:2],
         "sample_identity_fields": [
-            {key: row.get(key) for key in (
-                "Medifecha", "DatePeriodo", "FechaFila", "Ptomedicodi",
-                "Ptomedielenomb", "Emprcodi", "Emprnomb", "Central",
-                "Tipoinfocodidesc", "Indicador", "TptoMediCodi"
-            )}
-            for row in rows[:3]
+            {key: row.get(key) for key in IDENTITY_FIELDS if key in row}
+            for row in rows[:5]
         ],
     }
-
 
 def request_date(session: requests.Session, requested_date: date, timeout: int) -> tuple[bytes, Any]:
     response = session.post(
