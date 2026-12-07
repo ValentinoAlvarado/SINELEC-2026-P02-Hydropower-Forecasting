@@ -10,7 +10,7 @@ Horizontes primarios: D+1, D+3, D+7 y D+14 si existe cobertura suficiente. Todos
 
 ## Escenarios
 - A: rezagos de generación y variables calendario.
-- B: A más covariables hidrológicas causalmente disponibles y metadatos operativos/regulación verificables. El régimen de regulación (clasificado y auditado), la potencia efectiva y el salto bruto se codifican como covariables conocidas explícitas solo si sus metadatos estaban publicados antes de cada origen y su período de validez cubre la fecha pronosticada. Las variables diarias de embalse/operación se incorporan aparte como past covariates cuando haya cobertura y vintage causal suficientes.
+- B: A más covariables hidrológicas causalmente disponibles y metadatos operativos/regulación verificables. El régimen de regulación dominante se clasifica en run-of-river, intraday pondage, short-term reservoir, seasonal reservoir o multiannual reservoir, con referencia técnica y justificación. La categoría, la potencia efectiva y el salto bruto se codifican como known covariates explícitas solo si sus metadatos estaban publicados antes de cada origen y su período de validez cubre la fecha pronosticada. Las variables diarias de embalse/operación se incorporan aparte como past covariates cuando haya cobertura y vintage causal suficientes.
 La comparación usa exactamente los mismos timestamps, folds y target. Reportar también la pérdida de muestra por disponibilidad de covariables.
 
 ## Backtesting
