@@ -223,3 +223,28 @@ def test_builder_configuration_is_explicitly_held_until_all_sources_verified():
     assert config["target"]["measurement_boundary_status"] == "UNVERIFIED"
     assert config["scientific_gates"]
     assert all(value is False for value in config["scientific_gates"].values())
+
+
+def test_daily_panel_preserves_meter_point_and_measurement_boundary():
+    calendar = build_calendar_spine(cohort("2025-03-01", "2025-03-01"))
+    intervals = interval_rows(days=1, missing_last_interval_on_day_two=False)
+    intervals["ptomedicodi"] = "9001"
+    intervals["measurement_boundary"] = "generator_terminal"
+    intervals["source_file"] = "coes_2025.json"
+
+    panel = aggregate_15min_power_to_daily(intervals, calendar)
+
+    assert panel.loc[0, "target_ptomedicodi"] == "9001"
+    assert panel.loc[0, "target_measurement_boundary"] == "generator_terminal"
+    assert panel.loc[0, "target_source_files"] == "coes_2025.json"
+
+
+def test_daily_panel_rejects_multiple_meter_points_for_one_entity():
+    calendar = build_calendar_spine(cohort("2025-03-01", "2025-03-01"))
+    intervals = interval_rows(days=1, missing_last_interval_on_day_two=False)
+    intervals["ptomedicodi"] = "9001"
+    intervals.loc[0, "ptomedicodi"] = "9002"
+    intervals["measurement_boundary"] = "generator_terminal"
+
+    with pytest.raises(DailyPanelError, match="exactly one verified COES meter point"):
+        aggregate_15min_power_to_daily(intervals, calendar)
