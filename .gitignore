@@ -32,3 +32,5 @@ outputs/autogluon/*
 
 # AutoGluon generated artifacts
 outputs/autogluon/
+outputs/coes_generation_probe/
+outputs/multisource_inventory/
