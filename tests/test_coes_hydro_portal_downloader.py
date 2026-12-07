@@ -49,7 +49,7 @@ class FakeSession:
 
     def get(self, url, **kwargs):
         self.calls.append(("GET", url, kwargs))
-        content = b"fechahora ,plant\\n01/01/2025 00:15,1.0\\n31/01/2025 23:45,2.0\\n"
+        content = b"fechahora ,plant\n01/01/2025 00:15,1.0\n31/01/2025 23:45,2.0\n"
         response = FakeResponse(200, content)
         response.headers = {"Content-Type": "text/csv"}
         return response
@@ -90,9 +90,9 @@ def test_download_month_uses_requested_payload_when_validation_succeeds():
 
 def test_validate_csv_period_accepts_requested_month():
     content = (
-        b"fechahora ,plant\\n"
-        b"01/01/2025 00:15,1.0\\n"
-        b"31/01/2025 23:45,2.0\\n"
+        b"fechahora ,plant\n"
+        b"01/01/2025 00:15,1.0\n"
+        b"31/01/2025 23:45,2.0\n"
     )
     first, last, rows = MODULE.validate_csv_period(content, 2025, 1)
     assert first == "2025-01-01 00:15:00"
@@ -101,7 +101,7 @@ def test_validate_csv_period_accepts_requested_month():
 
 
 def test_validate_csv_period_rejects_stale_export():
-    content = b"fechahora ,plant\\n01/07/2026 00:15,1.0\\n"
+    content = b"fechahora ,plant\n01/07/2026 00:15,1.0\n"
     try:
         MODULE.validate_csv_period(content, 2025, 1)
     except RuntimeError as exc:
