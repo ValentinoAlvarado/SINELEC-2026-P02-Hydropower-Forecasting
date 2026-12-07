@@ -110,8 +110,9 @@ def aggregate_15min_power_to_daily(
         data,
         ("interval_start", "interval_end", "forecast_origin", "target_available_at"),
     )
-    if data[list(TARGET_REQUIRED - {"entity_id", "active_power_mw_15min"})].isna().any().any():
-        raise DailyPanelError("Interval target contains invalid temporal metadata.")
+    if data[["interval_start", "interval_end", "forecast_origin"]].isna().any().any():
+        raise DailyPanelError("Interval target contains invalid interval timestamps.")
+    # Missing target publication metadata is retained; it prevents historical label use later.
     duration = pd.Timedelta(minutes=interval_minutes)
     if not data["interval_end"].sub(data["interval_start"]).eq(duration).all():
         raise DailyPanelError("Interval target contains an interval with unexpected duration.")
