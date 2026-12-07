@@ -11,6 +11,31 @@ parameter IDs or solar plant aliases for the hydropower study.
 
 Portal: https://www.coes.org.pe/Portal/mediciones/medidoresgeneracion
 
+## Automated monthly acquisition (Gridvia protocol port)
+
+The downloader now reproduces the session/export sequence in
+`Gridvia_Analytics/src/sources/coes.py`, but makes the company, generation-type
+and central filter IDs explicit. It does not reuse Gridvia's solar company list
+or its plant aliases.
+
+```powershell
+python scripts/download_sicoes_hydro_monthly.py `
+  --date-from 2018-01-01 --date-to 2025-12-31 `
+  --companies "<COES COMPANY IDS>" `
+  --generation-type "<HYDRO GENERATION TYPE ID>" `
+  --central "<ALL OR SELECTED CENTRAL FILTER ID>"
+```
+
+The script downloads partial or complete calendar months, retries once with a
+new session, skips files only when their manifest SHA-256 still matches, and
+stores the original response bytes plus a per-window manifest. An optional
+session cookie can be supplied through the `COES_COOKIE` environment variable.
+The filter IDs must be copied from the live SICOES controls; do not guess them.
+A successful HTTP response is not enough: inspect the CSV header/content and
+manifest before using the data. The download process preserves blank dates
+unchanged; the validator records the requested window start as a separate
+provisional anchor for each undated row.
+
 ## Operator acquisition
 
 1. Select an explicit date window in the portal and choose the hydro company,
