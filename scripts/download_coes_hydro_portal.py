@@ -77,6 +77,20 @@ def es_csv(response: requests.Response) -> bool:
     )
 
 
+class COESValidationError(RuntimeError):
+    def __init__(self, status_code: int, detail: str):
+        self.status_code = status_code
+        self.detail = detail
+        super().__init__(f"COES validation failed: HTTP {status_code}; response={detail!r}")
+
+
+class COESExportError(RuntimeError):
+    def __init__(self, status_code: int, detail: str):
+        self.status_code = status_code
+        self.detail = detail
+        super().__init__(f"COES export failed: HTTP {status_code}; response={detail!r}")
+
+
 def download_month(
     session: requests.Session, year: int, month: int
 ) -> requests.Response:
@@ -93,16 +107,19 @@ def download_month(
         data=payload,
         timeout=120,
     )
-    # Preserve the original Gridvia sequence: both POST requests are issued
-    # even when COES responds with a non-2xx status. The portal may still prepare
-    # an export; validity is decided from the downloaded CSV period, not HTTP
-    # status alone.
+    if not 200 <= validation.status_code < 300:
+        detail = validation.text[:1000].replace("\\r", " ").replace("\\n", " ")
+        raise COESValidationError(validation.status_code, detail)
+
     export = session.post(
         BASE + "/exportar",
         headers=form_headers,
         data=payload,
         timeout=120,
     )
+    if not 200 <= export.status_code < 300:
+        detail = export.text[:1000].replace("\\r", " ").replace("\\n", " ")
+        raise COESExportError(export.status_code, detail)
     response = session.get(
         BASE + "/descargar",
         params={"tipo": DOWNLOAD_TYPE},
@@ -235,6 +252,17 @@ def download_range(
             failure = {
                 "year": year, "month": month, "status": "FAILED", "error": str(exc)
             }
+            if isinstance(exc, COESValidationError):
+                failure.update({
+                    "validation_http_status": exc.status_code,
+                    "validation_response": exc.detail,
+                })
+            elif isinstance(exc, COESExportError):
+                failure.update({
+                    "validation_http_status": 200,
+                    "export_http_status": exc.status_code,
+                    "export_response": exc.detail,
+                })
             if response is not None:
                 failure.update({
                     "validation_http_status": getattr(response, "coes_validation_status", None),
