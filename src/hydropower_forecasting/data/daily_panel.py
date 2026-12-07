@@ -19,6 +19,10 @@ COHORT_REQUIRED = {
     "operation_end_date",
     "approval_status",
     "identity_status",
+    "target_unit_status",
+    "power_statistic_status",
+    "measurement_boundary_status",
+    "target_availability_status",
 }
 TARGET_REQUIRED = {
     "entity_id",
@@ -63,6 +67,16 @@ def build_calendar_spine(cohort: pd.DataFrame, timezone: str = "America/Lima") -
         raise DailyPanelError("Every cohort entity must have approval_status=APPROVED.")
     if not data["identity_status"].astype(str).str.upper().eq("VERIFIED").all():
         raise DailyPanelError("Every cohort entity must have identity_status=VERIFIED.")
+    for status_column in (
+        "target_unit_status",
+        "power_statistic_status",
+        "measurement_boundary_status",
+        "target_availability_status",
+    ):
+        if not data[status_column].astype(str).str.upper().eq("VERIFIED").all():
+            raise DailyPanelError(
+                f"Every cohort entity must have {status_column}=VERIFIED."
+            )
 
     records: list[dict[str, Any]] = []
     for row in data.to_dict(orient="records"):
