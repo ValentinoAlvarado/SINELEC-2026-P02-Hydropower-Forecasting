@@ -101,6 +101,12 @@ def parse_sicoes_meter_html(source: str | Path, *, expected_intervals: int = 96)
         raise SICOESHTMLParseError(f"Required identity columns not found: {sorted(missing)}")
     records = []
     for row_number, row in enumerate(rows, start=1):
+        # SICOES appends aggregate footer rows (TOTAL ENERGÍA, TOTAL
+        # POTENCIA MÁXIMA/MÍNIMA) with colspan cells. They are not meter
+        # observations and therefore must be excluded before width checks.
+        first_cell = _norm(row[0]) if row else ""
+        if first_cell.startswith("total "):
+            continue
         if len(row) != len(headers):
             raise SICOESHTMLParseError(f"Data row {row_number} has {len(row)} cells; header has {len(headers)}")
         base = {field: row[index] for field, index in positions.items()}
