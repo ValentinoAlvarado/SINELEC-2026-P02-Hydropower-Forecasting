@@ -68,15 +68,18 @@ targets:
         categorical_source: regulation_regime
         allowed_levels:
           - run_of_river
-          - pondage
-          - daily_regulation
-          - weekly_regulation
-          - seasonal_regulation
-          - multi_day_regulation
+          - intraday_pondage
+          - short_term_reservoir
+          - seasonal_reservoir
+          - multiannual_reservoir
         numeric_source:
           - effective_capacity_mw
           - gross_head_m
         required_status: VERIFIED
+        required_evidence_columns:
+          - regulation_regime_source_ref
+          - regulation_regime_classification_rationale
+          - metadata_source_ref
         required_vintage_columns:
           - metadata_available_at
           - metadata_valid_from
