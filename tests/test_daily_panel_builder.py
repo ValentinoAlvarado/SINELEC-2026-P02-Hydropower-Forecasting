@@ -29,6 +29,14 @@ def cohort(start="2025-03-01", end="2025-03-02"):
         "power_statistic_status": "VERIFIED",
         "measurement_boundary_status": "VERIFIED",
         "target_availability_status": "VERIFIED",
+        "regulation_regime": "seasonal_regulation",
+        "regulation_regime_status": "VERIFIED",
+        "effective_capacity_mw": 50.0,
+        "gross_head_m": 100.0,
+        "metadata_available_at": "2025-02-28T12:00:00-05:00",
+        "metadata_valid_from": "2020-01-01",
+        "metadata_valid_to": "2030-12-31",
+        "metadata_status": "VERIFIED",
     }])
 
 
@@ -62,6 +70,10 @@ def test_calendar_spine_is_daily_and_uses_approved_operating_bounds():
     ]
     assert calendar["operation_start_date"].eq("2025-03-01").all()
     assert calendar["operation_end_date"].eq("2025-03-02").all()
+    assert calendar["regulation_regime"].eq("seasonal_regulation").all()
+    assert calendar["effective_capacity_mw"].eq(50.0).all()
+    assert calendar["gross_head_m"].eq(100.0).all()
+    assert calendar["metadata_status"].eq("VERIFIED").all()
     assert calendar["forecast_origin"].iloc[0] == (
         calendar["interval_start"].iloc[0] - pd.Timedelta(1, unit="ns")
     )
@@ -248,3 +260,27 @@ def test_daily_panel_rejects_multiple_meter_points_for_one_entity():
 
     with pytest.raises(DailyPanelError, match="exactly one verified COES meter point"):
         aggregate_15min_power_to_daily(intervals, calendar)
+
+
+def test_calendar_spine_rejects_unverified_regulation_regime_classification():
+    data = cohort()
+    data["regulation_regime_status"] = "UNVERIFIED"
+
+    with pytest.raises(DailyPanelError, match="regulation_regime_status=VERIFIED"):
+        build_calendar_spine(data)
+
+
+def test_calendar_spine_rejects_static_metadata_without_operating_window_validity():
+    data = cohort()
+    data["metadata_valid_to"] = "2025-03-01"
+
+    with pytest.raises(DailyPanelError, match="validity does not cover"):
+        build_calendar_spine(data)
+
+
+def test_calendar_spine_rejects_unverified_effective_capacity_or_head():
+    data = cohort()
+    data["metadata_status"] = "HOLD"
+
+    with pytest.raises(DailyPanelError, match="metadata_status=VERIFIED"):
+        build_calendar_spine(data)
