@@ -69,7 +69,7 @@ def test_acquire_year_preserves_raw_response_and_manifest(tmp_path):
 
 def test_acquire_year_refuses_to_overwrite_changed_raw_file(tmp_path):
     raw = tmp_path / "medidores_generacion_2025.json"
-    raw.parent.mkdir(parents=True)
+    raw.parent.mkdir(parents=True, exist_ok=True)
     raw.write_bytes(b"previous raw response")
     try:
         MODULE.acquire_year(2025, tmp_path, session=FakeSession())

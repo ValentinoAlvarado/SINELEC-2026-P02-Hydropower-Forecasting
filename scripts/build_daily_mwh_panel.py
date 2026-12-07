@@ -49,6 +49,19 @@ def main() -> int:
         config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
         if not isinstance(config, dict):
             raise DailyPanelError("Builder config must be a YAML mapping.")
+        if config.get("enabled", True) is False:
+            result = {
+                "status": "HOLD",
+                "reason": config.get("disabled_reason", "Legacy interval-power panel is disabled."),
+                "panel_written": False,
+                "training_authorized": False,
+                "canonical_builder": "scripts/build_coes_gold_daily.py",
+            }
+            result["status_path"] = str(
+                _write_status(ROOT / config.get("status_root", "outputs/daily_panel_build"), result).relative_to(ROOT)
+            )
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+            return 2
         gates = config.get("scientific_gates", {})
         failed = [name for name, approved in gates.items() if approved is not True]
         target_contract = config.get("target", {})

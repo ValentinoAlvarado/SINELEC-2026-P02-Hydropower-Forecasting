@@ -34,3 +34,8 @@ outputs/autogluon/*
 outputs/autogluon/
 outputs/coes_generation_probe/
 outputs/multisource_inventory/
+
+# P02 COES wide-source generated diagnostics and model runs
+outputs/coes_wide_audit/
+outputs/coes_gold_daily/
+outputs/autogluon_daily_tabular/

@@ -244,3 +244,19 @@ python scripts/extract_coes_hydro_active_power.py --start-year 2018 --start-mont
 Raw monthly CSVs and SHA-256 metadata are stored under `data/raw/coes/medidores_generacion_portal`. Existing files are period-validated before being skipped. This extraction does not authorize training until units, timestamps, plant identity, coverage and measurement semantics are validated.
 
 The broader multisource orchestrator `scripts/extract_all_historical_sources.py` is reserved for later complementary-source acquisition; do not use it to build the active-power target.
+
+
+## COES wide-export Bronze–Silver–Gold pipeline
+
+The five timestamp-indexed COES Portal exports are a source contract separate from the SICOES HTML listing and the waMediciones JSON endpoints. See `docs/COES_WIDE_BRONZE_SILVER_GOLD.md`.
+
+Run the structural Bronze audit and source-column catalog:
+
+```powershell
+python scripts/audit_coes_wide_exports.py --config configs/coes_wide_exports.yaml
+python scripts/build_coes_wide_silver.py --config configs/coes_wide_silver.yaml
+python scripts/build_coes_gold_daily.py --config configs/coes_gold.yaml
+python scripts/train_coes_daily_tabular.py --config configs/autogluon_daily_tabular.yaml
+```
+
+The wide 15-minute profiles are retained as source-native observations and daily quality diagnostics. Their unit/statistic, date convention, plant/unit crosswalk and measurement boundary are not inferred. The canonical Gold target is official daily COES energy in MWh/day only; the Gold builder returns HOLD until an official daily target and an exact verified identity crosswalk are provided. No 15-minute sum is substituted for that target. AutoGluon Tabular is gated separately for D+1/D+3/D+7 with chronological validation and a hard 1200-second limit per fit; the runner trains only when Gold has verified daily targets and sufficient history.

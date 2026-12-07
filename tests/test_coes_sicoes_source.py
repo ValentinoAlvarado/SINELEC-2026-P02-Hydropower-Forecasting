@@ -1,19 +1,57 @@
 from datetime import date
-import pytest
+
 from hydropower_forecasting.sources.base import AcquisitionWindow
-from hydropower_forecasting.sources.coes_sicoes import COESSICOESSource
+from hydropower_forecasting.sources import coes_sicoes
+
+
+class FakeSession:
+    def close(self):
+        pass
+
+
+class FakeDownloader:
+    calls = []
+
+    def __init__(self, *args, **kwargs):
+        self.raw_dir = args[0]
+
+    def _new_session(self):
+        return FakeSession()
+
+    def run(self, start, end, *, session=None, close_session=True):
+        self.calls.append((start, end))
+        return {
+            "status": "STOPPED_ON_REPEATED_PAGE",
+            "pages_received": 1,
+            "pages": [{"page": 1, "raw_file": "source.html"}],
+        }
+
 
 def test_monthly_windows_cover_range_without_gaps():
-    windows = COESSICOESSource.monthly_windows(AcquisitionWindow(date(2018,2,15), date(2018,4,2)))
-    assert [(w.start,w.end) for w in windows] == [(date(2018,2,15),date(2018,2,28)),(date(2018,3,1),date(2018,3,31)),(date(2018,4,1),date(2018,4,2))]
+    windows = coes_sicoes.COESSICOESSource.monthly_windows(
+        AcquisitionWindow(date(2018, 2, 15), date(2018, 4, 2))
+    )
+    assert [(w.start, w.end) for w in windows] == [
+        (date(2018, 2, 15), date(2018, 2, 28)),
+        (date(2018, 3, 1), date(2018, 3, 31)),
+        (date(2018, 4, 1), date(2018, 4, 2)),
+    ]
+
 
 def test_history_keeps_uncertified_pagination_and_hold(tmp_path, monkeypatch):
-    source=COESSICOESSource(tmp_path,companies="14260"); calls=[]
-    def fake(window): calls.append((window.start,window.end)); return {"status":"STOPPED_ON_REPEATED_PAGE","pages_received":1}
-    monkeypatch.setattr(source,"acquire",fake)
-    result=source.acquire_history(AcquisitionWindow(date(2026,1,1),date(2026,3,31)))
-    assert len(calls)==3 and result["acquisition_status"]=="INCOMPLETE_OR_UNCERTIFIED"
-    assert result["pagination_completeness_certified"] is False and result["training_authorized"] is False
+    FakeDownloader.calls = []
+    monkeypatch.setattr(coes_sicoes, "SICOESMeterListDownloader", FakeDownloader)
+    source = coes_sicoes.COESSICOESSource(tmp_path, companies="14260")
+    result = source.acquire_history(
+        AcquisitionWindow(date(2026, 1, 1), date(2026, 3, 31))
+    )
+    assert len(FakeDownloader.calls) == 3
+    assert result["acquisition_status"] == "INCOMPLETE_OR_UNCERTIFIED"
+    assert result["pagination_completeness_certified"] is False
+    assert result["training_authorized"] is False
+
 
 def test_company_ids_are_required(tmp_path):
-    with pytest.raises(ValueError,match="company IDs"): COESSICOESSource(tmp_path,companies=" ")
+    import pytest
+    with pytest.raises(ValueError, match="company IDs"):
+        coes_sicoes.COESSICOESSource(tmp_path, companies=" ")

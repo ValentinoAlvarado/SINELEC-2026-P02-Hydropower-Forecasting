@@ -81,6 +81,7 @@ def build_payload(start_ddmmyyyy: str, end_ddmmyyyy: str) -> dict[str, str]:
         "tiposGeneracion": GENERATION_TYPE_HYDRO,
         "central": COES_MEASUREMENT_GROUP,
         "parametros": ACTIVE_POWER_PARAMETER,
+        "tipo": DOWNLOAD_TYPE,
     }
 
 

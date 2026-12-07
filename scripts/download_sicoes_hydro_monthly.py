@@ -27,6 +27,15 @@ class SICOESMeterListDownloader:
         s=requests.Session(); s.headers.update({"User-Agent":USER_AGENT,"Origin":"https://www.coes.org.pe","Referer":BASE_URL,"X-Requested-With":"XMLHttpRequest","Accept":"*/*"})
         if self.cookie: s.headers["Cookie"]=self.cookie
         r=s.get(BASE_URL,timeout=self.timeout); r.raise_for_status(); return s
+    def _request_page(self,session:requests.Session,start:date,end:date,page:int)->requests.Response:
+        payload=build_payload(start,end,companies=self.companies,generation_type=self.generation_type,central=self.central,parameter=self.parameter,page=page)
+        r=session.post(LIST_URL,data=payload,headers={"Content-Type":"application/x-www-form-urlencoded; charset=UTF-8"},timeout=self.timeout)
+        if r.status_code>=400:
+            body=r.content[:1000].decode("utf-8",errors="replace")
+            raise RuntimeError(f"COES /lista HTTP {r.status_code}; {len(r.content)} bytes; body={body!r}")
+        if not is_html_table_response(r):
+            raise RuntimeError(f"Unexpected COES response HTTP {r.status_code}, {r.headers.get('Content-Type')!r}, {len(r.content)} bytes")
+        return r
     def run(self,start:date,end:date,*,max_pages:int|None=None,session:requests.Session|None=None,close_session:bool=True)->dict:
         if end<start: raise ValueError("end date must be on or after start date")
         limit=max_pages or self.max_pages
@@ -37,10 +46,7 @@ class SICOESMeterListDownloader:
         pages=[]; seen=set(); status="INCOMPLETE_PAGE_LIMIT"
         try:
             for page in range(1,limit+1):
-                payload=build_payload(start,end,companies=self.companies,generation_type=self.generation_type,central=self.central,parameter=self.parameter,page=page)
-                r=active.post(LIST_URL,data=payload,headers={"Content-Type":"application/x-www-form-urlencoded; charset=UTF-8"},timeout=self.timeout)
-                if r.status_code>=400: raise RuntimeError(f"COES /lista HTTP {r.status_code}; {len(r.content)} bytes; {r.text[:1000]!r}")
-                if not is_html_table_response(r): raise RuntimeError(f"Unexpected COES response HTTP {r.status_code}, {r.headers.get('Content-Type')!r}, {len(r.content)} bytes")
+                r=self._request_page(active,start,end,page)
                 raw=r.content; digest=hashlib.sha256(raw).hexdigest()
                 if digest in seen: status="STOPPED_ON_REPEATED_PAGE"; repeated=page; break
                 seen.add(digest)
