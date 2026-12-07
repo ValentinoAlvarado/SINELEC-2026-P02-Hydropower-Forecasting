@@ -56,15 +56,21 @@ def make_session(cookie: str | None = None) -> requests.Session:
 
 
 def build_payload(start_ddmmyyyy: str, end_ddmmyyyy: str) -> dict[str, str]:
+    """Exact COES form fields; parametro is singular."""
     return {
         "fechaInicial": start_ddmmyyyy,
         "fechaFinal": end_ddmmyyyy,
         "empresas": EMPRESAS,
         "tiposGeneracion": GENERATION_TYPE_HYDRO,
-        "parametros": COES_MEASUREMENT_GROUP,
-        "central": ACTIVE_POWER_PARAMETER,
-        "tipo": DOWNLOAD_TYPE,
+        "central": COES_MEASUREMENT_GROUP,
+        "parametro": ACTIVE_POWER_PARAMETER,
     }
+
+
+def build_export_payload(start_ddmmyyyy: str, end_ddmmyyyy: str) -> dict[str, str]:
+    payload = build_payload(start_ddmmyyyy, end_ddmmyyyy)
+    payload["tipo"] = DOWNLOAD_TYPE
+    return payload
 
 
 def es_csv(response: requests.Response) -> bool:
@@ -117,7 +123,7 @@ def download_month(
     export = session.post(
         BASE + "/exportar",
         headers=form_headers,
-        data=payload,
+        data=build_export_payload(start, end),
         timeout=120,
     )
     if not 200 <= export.status_code < 300:
@@ -296,8 +302,8 @@ def download_range(
                 })
             manifest["files"].append(failure)
             print(f"{year}-{month:02d}: FAILED — {exc}")
-            session.close()
-            session = make_session(cookie)
+            # Stop at the first failure instead of repeating a known-bad request.
+            break
         finally:
             time.sleep(pause_seconds)
 
