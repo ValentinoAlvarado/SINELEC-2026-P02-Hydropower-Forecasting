@@ -48,7 +48,7 @@ Se deben ejecutar las cadenas en **Advanced Search**, no en Smart Search. La eti
 Objetivo: recuperar pronóstico/predicción de generación/producción hidroeléctrica sin restringir por algoritmo, horizonte o tipo de planta.
 
 ```text
-TS=((hydropower OR "hydro power" OR hydroelectric OR "hydro-electric" OR hydroelectricity OR waterpower OR "hydroelectric power" OR "hydropower plant*" OR "hydroelectric plant*" OR "hydropower station*" OR "hydroelectric station*") AND (generat* OR production OR "energy output" OR "power output" OR "electricity production") AND (forecast* OR predict* OR nowcast* OR estimat*))
+TS=((hydropower OR "hydro power" OR hydroelectric OR "hydro-electric" OR hydroelectricity OR waterpower OR "hydroelectric power" OR ("hydropower plant" OR "hydropower plants") OR ("hydroelectric plant" OR "hydroelectric plants") OR ("hydropower station" OR "hydropower stations") OR ("hydroelectric station" OR "hydroelectric stations")) AND (generat* OR production OR "energy output" OR "power output" OR "electricity production") AND (forecast* OR predict* OR nowcast* OR estimat*))
 ```
 
 ### Q-B — Consulta metodológica de aprendizaje automático
@@ -56,7 +56,7 @@ TS=((hydropower OR "hydro power" OR hydroelectric OR "hydro-electric" OR hydroel
 Objetivo: recuperar métodos estadísticos, ML, deep learning, cuantiles e híbridos aplicados a hidrología o generación hidroeléctrica. No excluir métodos tradicionales.
 
 ```text
-TS=((hydropower OR hydroelectric OR "hydro power" OR streamflow OR reservoir OR hydrolog*) AND (forecast* OR predict* OR estimat*) AND ("machine learning" OR "deep learning" OR "artificial neural network*" OR ANN OR MLP OR "support vector machine*" OR SVR OR "random forest*" OR "extra trees" OR "gradient boost*" OR XGBoost OR LightGBM OR CatBoost OR LSTM OR GRU OR RNN OR CNN OR transformer* OR attention OR "quantile regression" OR "quantile regression forest*" OR AutoML OR AutoGluon OR Chronos OR "physics informed" OR "physics-informed" OR "hybrid model*" OR "Gaussian process*" OR Bayesian))
+TS=((hydropower OR hydroelectric OR "hydro power" OR streamflow OR reservoir OR hydrolog*) AND (forecast* OR predict* OR estimat*) AND ("machine learning" OR "deep learning" OR ("artificial neural network" OR "artificial neural networks") OR ANN OR MLP OR ("support vector machine" OR "support vector machines") OR SVR OR ("random forest" OR "random forests") OR "extra trees" OR ("gradient boosting" OR "gradient boosted") OR XGBoost OR LightGBM OR CatBoost OR LSTM OR GRU OR RNN OR CNN OR transformer* OR attention OR "quantile regression" OR ("quantile regression forest" OR "quantile regression forests") OR AutoML OR AutoGluon OR Chronos OR "physics informed" OR "physics-informed" OR ("hybrid model" OR "hybrid models") OR ("Gaussian process" OR "Gaussian processes") OR Bayesian))
 ```
 
 ### Q-C — Consulta de variables físicas, operación y contexto
@@ -64,7 +64,7 @@ TS=((hydropower OR hydroelectric OR "hydro power" OR streamflow OR reservoir OR 
 Objetivo: localizar literatura de caudales/afluencias, embalses, regulación y operación; permite identificar covariables hidrológicas incluso cuando el artículo no pronostica directamente generación.
 
 ```text
-TS=((hydropower OR hydroelectric OR "hydro power" OR "hydroelectric power") AND (streamflow OR "river flow" OR inflow OR "reservoir inflow" OR outflow OR discharge OR runoff OR "water level" OR "reservoir level" OR "reservoir storage" OR "useful storage" OR precipitation OR rainfall OR temperature OR "soil moisture" OR evapotranspiration OR "hydraulic head" OR "gross head" OR "turbine discharge" OR "water release" OR spill OR "run of river" OR "run-of-river" OR "cascade reservoir*" OR "reservoir operation" OR "reservoir regulation" OR "hydropower scheduling" OR "installed capacity" OR "effective capacity" OR "plant availability"))
+TS=((hydropower OR hydroelectric OR "hydro power" OR "hydroelectric power") AND (streamflow OR "river flow" OR inflow OR "reservoir inflow" OR outflow OR discharge OR runoff OR "water level" OR "reservoir level" OR "reservoir storage" OR "useful storage" OR precipitation OR rainfall OR temperature OR "soil moisture" OR evapotranspiration OR "hydraulic head" OR "gross head" OR "turbine discharge" OR "water release" OR spill OR "run of river" OR "run-of-river" OR ("cascade reservoir" OR "cascade reservoirs") OR "reservoir operation" OR "reservoir regulation" OR "hydropower scheduling" OR "installed capacity" OR "effective capacity" OR "plant availability"))
 ```
 
 ### Q-D — Consulta de evaluación, validación y métricas
@@ -72,7 +72,7 @@ TS=((hydropower OR hydroelectric OR "hydro power" OR "hydroelectric power") AND 
 Objetivo: recuperar validación temporal y evaluación probabilística; se mantiene el nexo hidroeléctrico/hidrológico para evitar una búsqueda genérica de métricas sin contexto.
 
 ```text
-TS=((hydropower OR hydroelectric OR "hydro power" OR hydrolog*) AND (forecast* OR predict*) AND ("rolling origin" OR "walk forward" OR "walk-forward" OR "expanding window" OR "time series cross validation" OR "temporal cross validation" OR "out-of-sample" OR backtest* OR prequential OR calibrat* OR "pinball loss" OR "continuous ranked probability score" OR CRPS OR "weighted quantile loss" OR WQL OR "prediction interval*" OR "interval coverage" OR sharpness OR reliability OR "quantile crossing" OR "Nash-Sutcliffe" OR "Kling-Gupta"))
+TS=((hydropower OR hydroelectric OR "hydro power" OR hydrolog*) AND (forecast* OR predict*) AND ("rolling origin" OR "walk forward" OR "walk-forward" OR "expanding window" OR "time series cross validation" OR "temporal cross validation" OR "out-of-sample" OR backtest* OR prequential OR calibrat* OR "pinball loss" OR "continuous ranked probability score" OR CRPS OR "weighted quantile loss" OR WQL OR ("prediction interval" OR "prediction intervals") OR "interval coverage" OR sharpness OR reliability OR "quantile crossing" OR "Nash-Sutcliffe" OR "Kling-Gupta"))
 ```
 
 ### Q-E — Refinamiento por proximidad para recuperación directa
@@ -88,7 +88,7 @@ TS=((hydropower OR hydroelectric OR "hydro power" OR "hydroelectric power") AND 
 Objetivo: delimitar trabajos que mencionan explícitamente generación/producción hidroeléctrica, periodicidad diaria o day-ahead y distribución probabilística. Esta consulta es intencionalmente más estricta y no sirve como búsqueda exhaustiva.
 
 ```text
-TS=(("hydropower generation" OR "hydroelectric generation" OR "hydropower production" OR "hydroelectric power generation") AND (forecast* OR predict*) AND (daily OR "day ahead" OR "day-ahead") AND (probabilistic OR quantile* OR "prediction interval*" OR "prediction interval" OR "deep learning" OR "machine learning"))
+TS=(("hydropower generation" OR "hydroelectric generation" OR "hydropower production" OR "hydroelectric power generation") AND (forecast* OR predict*) AND (daily OR "day ahead" OR "day-ahead") AND (probabilistic OR quantile* OR ("prediction interval" OR "prediction intervals") OR "prediction interval" OR "deep learning" OR "machine learning"))
 ```
 
 ## 5. Diseño de ejecución en WoS
