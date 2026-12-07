@@ -765,8 +765,11 @@ def validate_experiment_frame(
 
     covariates = config.get("covariates", {})
     past_features = list(covariates.get("past", {}).get("selected", []))
-    known_features = list(covariates.get("known", {}).get("deterministic", []))
-    external_known = list(covariates.get("known", {}).get("external_selected", []))
+    known_config = covariates.get("known", {})
+    known_features = list(known_config.get("deterministic", []))
+    static_spec = known_config.get("static_metadata", {})
+    static_source_columns = _static_known_source_columns(static_spec)
+    external_known = list(known_config.get("external_selected", []))
     if not past_features:
         raise TimeSeriesExperimentError("At least one selected past covariate is required.")
     if not known_features:
@@ -786,6 +789,7 @@ def validate_experiment_frame(
         target_available_column,
         target,
         *past_features,
+        *static_source_columns,
     }
     missing = required - set(frame.columns)
     if missing:
@@ -894,6 +898,14 @@ def validate_experiment_frame(
         timestamp_column,
         str(config.get("project", {}).get("timezone", "America/Lima")),
     )
+    data, static_feature_names = _expand_static_known_features(
+        data,
+        static_spec,
+        entity_column=ID_COLUMN,
+        timestamp_column=timestamp_column,
+        timezone=str(config.get("project", {}).get("timezone", "America/Lima")),
+    )
+    known_features.extend(static_feature_names)
     missing_known = set(known_features) - set(data.columns)
     if missing_known:
         raise TimeSeriesExperimentError(
