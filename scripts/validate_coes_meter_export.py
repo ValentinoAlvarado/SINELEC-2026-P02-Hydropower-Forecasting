@@ -1,7 +1,8 @@
-"""Validate and fingerprint an official COES generation-meter CSV export.
+"""Validate and fingerprint official COES SICOES generation-meter CSV exports.
 
-This gate preserves the source file unchanged. It does not infer units, integrate
-MWh, promote point-to-plant mappings, or authorize model training.
+Blank Medifecha values are retained as undated source rows. The requested
+window start is recorded only as a PROVISIONAL acquisition anchor; it is never
+written into the source CSV or represented as an observed timestamp.
 """
 from __future__ import annotations
 
@@ -28,7 +29,7 @@ def parse_date(value: str) -> date | None:
         return None
     for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%Y-%m-%d %H:%M:%S", "%d/%m/%Y %H:%M:%S"):
         try:
-            return datetime.strptime(value[:19], fmt).date()
+            return datetime.strptime(value, fmt).date()
         except ValueError:
             pass
     try:
@@ -58,21 +59,31 @@ def validate_export(csv_path: Path, *, date_from: date, date_to: date,
             raise ValueError("Missing required columns: " + ", ".join(missing + missing_slots))
 
         rows = 0
-        invalid_dates, out_of_range, blank_points = 0, 0, 0
+        blank_dates, malformed_dates, out_of_range, blank_points = 0, 0, 0, 0
         duplicate_keys = Counter()
         coverage = Counter()
         slot_non_null = Counter()
+        undated_rows = []
         identity_fields = ("central", "equinomb", "emprnomb", "emprcodi",
                            "equicodi", "tipoinfocodi", "tptomedicodi",
                            "tipoptomedicodi", "lectcodi", "lectocodi")
         identity_counts = Counter()
         point_ids = set()
-        for row in reader:
+        for row_number, row in enumerate(reader, start=2):
             rows += 1
-            day = parse_date(row.get(date_col, ""))
+            raw_date = (row.get(date_col) or "").strip()
+            day = parse_date(raw_date)
             point = (row.get(point_col) or "").strip()
-            if day is None:
-                invalid_dates += 1
+            if not raw_date:
+                blank_dates += 1
+                undated_rows.append({
+                    "source_csv_row": row_number,
+                    "ptomedicodi": point or None,
+                    "provisional_date": date_from.isoformat(),
+                    "provisional_date_role": "QUERY_WINDOW_START_NOT_OBSERVED",
+                })
+            elif day is None:
+                malformed_dates += 1
             else:
                 coverage[day.isoformat()] += 1
                 if not date_from <= day <= date_to:
@@ -92,14 +103,19 @@ def validate_export(csv_path: Path, *, date_from: date, date_to: date,
                     slot_non_null[f"H{i}"] += 1
 
     duplicate_groups = sum(n > 1 for n in duplicate_keys.values())
-    all_rows_have_valid_dates = rows > 0 and invalid_dates == 0
     identity_rate = {
         field: round(identity_counts[field] / rows, 6) if rows else 0.0
         for field in identity_fields if field in normalized
     }
     structural_pass = (
-        rows > 0 and all_rows_have_valid_dates and out_of_range == 0
+        rows > 0 and malformed_dates == 0 and out_of_range == 0
         and blank_points == 0 and duplicate_groups == 0
+    )
+    date_status = "COMPLETE" if blank_dates == 0 else "PARTIAL_UNRESOLVED"
+    structural_status = (
+        "PASS" if structural_pass and blank_dates == 0
+        else "PASS_WITH_UNDATED_ROWS" if structural_pass
+        else "FAIL"
     )
     return {
         "source": "COES SICOES generation-meter CSV export",
@@ -128,7 +144,11 @@ def validate_export(csv_path: Path, *, date_from: date, date_to: date,
             "first_date": min(coverage) if coverage else None,
             "last_date": max(coverage) if coverage else None,
             "distinct_dates": len(coverage),
-            "invalid_dates": invalid_dates,
+            "blank_dates": blank_dates,
+            "malformed_dates": malformed_dates,
+            "date_resolution_status": date_status,
+            "provisional_date_assignment_count": len(undated_rows),
+            "undated_row_anchors": undated_rows,
             "out_of_query_range_rows": out_of_range,
             "blank_point_ids": blank_points,
             "duplicate_point_date_groups": duplicate_groups,
@@ -136,7 +156,9 @@ def validate_export(csv_path: Path, *, date_from: date, date_to: date,
             "identity_field_non_null_rates": identity_rate,
         },
         "decision": {
-            "structural_validation": "PASS" if structural_pass else "FAIL",
+            "structural_validation": structural_status,
+            "date_resolution": date_status,
+            "provisional_dates_are_observations": False,
             "plant_crosswalk": "HOLD_UNVERIFIED",
             "measurement_unit_and_statistic": "HOLD_UNVERIFIED",
             "measurement_boundary": "HOLD_UNVERIFIED",
@@ -145,10 +167,11 @@ def validate_export(csv_path: Path, *, date_from: date, date_to: date,
         },
         "limitations": [
             "The original CSV is not modified.",
-            "A structurally valid export is not proof of unit, interval statistic, or measurement boundary.",
+            "Blank source dates are retained; query-window start is recorded separately as a provisional anchor only.",
+            "Provisional anchors must not be treated as observed dates or used for target construction.",
+            "A structural pass is not proof of unit, interval statistic, measurement boundary, plant identity, or licence.",
             "Point IDs are not promoted to plant identities without an official crosswalk.",
             "No missing values are imputed and no daily MWh values are calculated.",
-            "Source reuse terms must be reviewed separately.",
         ],
     }
 
@@ -175,7 +198,7 @@ def main() -> int:
     output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report["decision"], ensure_ascii=False))
     print(f"Manifest: {output}")
-    return 0 if report["decision"]["structural_validation"] == "PASS" else 2
+    return 0 if report["decision"]["structural_validation"].startswith("PASS") else 2
 
 
 if __name__ == "__main__":
