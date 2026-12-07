@@ -28,8 +28,9 @@ El perfil primario usa un target por central y día:
 - Target: `generation_energy_mwh`.
 - Unidad: MWh por día.
 - Timestamp de target: `interval_start` (inicio del día operativo en `America/Lima`).
-- Horizontes preespecificados: D+1, D+3, D+7 y D+14. Cada horizonte se ajusta con un `TimeSeriesPredictor` independiente.
-- Todos comparten el mismo origen: se reserva una ventana común de 14 días; D+1, D+3 y D+7 evalúan los primeros 1, 3 y 7 días de esa ventana, y D+14 evalúa los 14 días completos.
+- Horizontes principales: D+1, D+3 y D+7. Cada horizonte se ajusta con un `TimeSeriesPredictor` independiente.
+- Horizonte opcional: D+14, solo cuando existe una ventana terminal común de 14 días y el historial causal mínimo se mantiene en el mismo origen.
+- Si D+14 no está soportado, los tres horizontes principales se ejecutan desde el mismo origen y corte de entrenamiento usando una ventana común de 7 días. Si D+14 sí está soportado, todos comparten una ventana común de 14 días.
 - Past covariates seleccionadas para el escenario B:
 
 | Columna canónica | Variable | Fuente | Unidad |
