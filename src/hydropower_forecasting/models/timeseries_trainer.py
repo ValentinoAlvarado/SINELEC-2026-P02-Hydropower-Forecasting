@@ -131,12 +131,15 @@ def _expand_static_known_features(
     frame: pd.DataFrame,
     static_spec: dict[str, Any],
     entity_column: str = ID_COLUMN,
+    timestamp_column: str = "interval_start",
+    timezone: str = "America/Lima",
 ) -> tuple[pd.DataFrame, list[str]]:
-    """Time-expand verified plant metadata into future-known numeric covariates.
+    """Time-expand verified, vintage-valid plant metadata into known numeric covariates.
 
-    This does not pass AutoGluon's native static_features field to Chronos-2.
-    The approved metadata is represented explicitly as constant known covariates
-    over each entity's historical and forecast timestamps.
+    Chronos-2 is not passed AutoGluon's native static_features argument here.
+    Instead, the approved metadata is represented as explicitly time-expanded
+    known covariates. Historical availability and metadata validity are checked
+    at every historical/future timestamp.
     """
     if not static_spec:
         return frame.copy(), []
@@ -147,13 +150,21 @@ def _expand_static_known_features(
         raise TimeSeriesExperimentError(
             f"Static regulation metadata is missing columns: {sorted(missing)}"
         )
-    levels = [str(value) for value in static_spec.get("regulation_regime_levels", [])]
-    if not levels or len(set(levels)) != len(levels):
+    if entity_column not in result or timestamp_column not in result:
         raise TimeSeriesExperimentError(
-            "regulation_regime_levels must be non-empty and unique."
+            f"Static metadata expansion requires {entity_column!r} and {timestamp_column!r}."
+        )
+
+    levels = [
+        str(value).strip().casefold()
+        for value in static_spec.get("regulation_regime_levels", [])
+    ]
+    if not levels or len(set(levels)) != len(levels) or any(not level for level in levels):
+        raise TimeSeriesExperimentError(
+            "regulation_regime_levels must be non-empty, unique and normalized."
         )
     regime_column = str(static_spec.get("regulation_regime_column", "regulation_regime"))
-    regime = result[regime_column].astype("string").str.casefold()
+    regime = result[regime_column].astype("string").str.strip().str.casefold()
     if regime.isna().any() or not regime.isin(levels).all():
         invalid = sorted(regime.loc[~regime.isin(levels)].dropna().astype(str).unique())
         raise TimeSeriesExperimentError(
@@ -169,16 +180,59 @@ def _expand_static_known_features(
         raise TimeSeriesExperimentError("regulation_regime classification is not VERIFIED.")
     if not result[metadata_status_column].astype(str).str.upper().eq("VERIFIED").all():
         raise TimeSeriesExperimentError("Static plant metadata status is not VERIFIED.")
-
     if result[entity_column].isna().any():
         raise TimeSeriesExperimentError(f"{entity_column} contains null static metadata keys.")
-    for column in [regime_column, *static_spec.get("numeric_columns", [])]:
+
+    for column in [
+        regime_column,
+        *static_spec.get("numeric_columns", []),
+        str(static_spec.get("metadata_available_at_column", "metadata_available_at")),
+        str(static_spec.get("metadata_valid_from_column", "metadata_valid_from")),
+        str(static_spec.get("metadata_valid_to_column", "metadata_valid_to")),
+    ]:
         per_entity = result.groupby(entity_column, sort=False)[column].nunique(dropna=False)
         if per_entity.gt(1).any():
             raise TimeSeriesExperimentError(
                 f"Static metadata {column!r} changes within an entity. "
-                "Split the entity by approved metadata-validity periods before fitting."
+                "Split the entity into separately verified metadata-validity epochs."
             )
+
+    available_column = str(
+        static_spec.get("metadata_available_at_column", "metadata_available_at")
+    )
+    _require_aware_timestamps(result, [available_column])
+    metadata_available = pd.to_datetime(result[available_column], utc=True, errors="coerce")
+    timestamps = pd.to_datetime(result[timestamp_column], utc=True, errors="coerce")
+    if metadata_available.isna().any() or timestamps.isna().any():
+        raise TimeSeriesExperimentError("Static metadata or valid-time timestamps are invalid.")
+    if "forecast_origin" in result:
+        cutoffs = pd.to_datetime(result["forecast_origin"], utc=True, errors="coerce")
+    else:
+        # AutoGluon future frames use the daily target interval-start timestamp.
+        cutoffs = timestamps - pd.Timedelta(1, unit="ns")
+    if cutoffs.isna().any() or metadata_available.gt(cutoffs).any():
+        raise TimeSeriesExperimentError(
+            "Plant metadata was published after a historical/future forecast origin."
+        )
+
+    local_dates = timestamps.dt.tz_convert(timezone).dt.date
+    valid_from_column = str(
+        static_spec.get("metadata_valid_from_column", "metadata_valid_from")
+    )
+    valid_to_column = str(static_spec.get("metadata_valid_to_column", "metadata_valid_to"))
+    valid_from = pd.to_datetime(result[valid_from_column], errors="coerce").dt.date
+    valid_to = pd.to_datetime(result[valid_to_column], errors="coerce").dt.date
+    invalid_validity = (
+        valid_from.isna()
+        | valid_to.isna()
+        | valid_from.gt(local_dates)
+        | valid_to.lt(local_dates)
+        | valid_from.gt(valid_to)
+    )
+    if invalid_validity.any():
+        raise TimeSeriesExperimentError(
+            "Plant metadata validity does not cover every historical/future timestamp."
+        )
 
     for level in levels:
         result[f"plant_regulation_regime__{level}"] = regime.eq(level).astype(float)
