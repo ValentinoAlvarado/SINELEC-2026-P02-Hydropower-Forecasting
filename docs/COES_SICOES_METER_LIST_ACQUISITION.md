@@ -37,3 +37,14 @@ The preparation command now produces two distinct data products:
 The profile builder is implemented in `scripts/build_sicoes_hydro_daily_profiles.py`. It uses the original source-column order and preserves the interval labels in the manifest. It rejects unparseable/sentinel dates, blank point IDs, duplicate date/point/interval observations and profiles without 96 distinct source labels. Missing values remain missing. It does not infer interval timestamps or convert the slots to MW/MWh.
 
 The portal's reported daily total is retained as `reported_total_energy_active_mwh`, but its definition, measurement boundary and publication availability remain subject to independent verification. This is a dated historical source-profile dataset; it is not yet an approved `generation_energy_mwh` modelling target. The manifest explicitly keeps `training_authorized=false`.
+
+
+## Reproducible monthly acquisition command
+
+The orchestration script `scripts/prepare_sicoes_hydro_intervals.py` splits the requested date range into non-overlapping calendar-month windows, downloads each window, parses every retained page, and builds the daily source-native profiles. For the currently supplied P02 scope (company ID `14260`, 2026-01-01 through 2026-11-30), the command is:
+
+```powershell
+python scripts/prepare_sicoes_hydro_intervals.py --date-from 2026-01-01 --date-to 2026-11-30 --companies 14260
+```
+
+The notebook and `.env.example` carry those defaults. The per-window manifests remain the authority for pagination status. A repeated page stops a window operationally but does not certify full pagination; page-limit exhaustion returns a nonzero status. The top-level acquisition audit retains each monthly result and sets no scientific training authorization.
