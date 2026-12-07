@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - feature/coes-meter-export-ingestion-gate
       - feature/p02-coes-charcani-audit
       - feature/p02-multisource-data-ingestion
       - integration/p02-unified-research-pipeline
@@ -18,41 +19,34 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
           cache: pip
-
       - name: Runtime diagnostics
         run: |
           python --version
           python -m pip --version
-
       - name: Install package and development dependencies
         run: python -m pip install -e ".[dev]"
-
       - name: Dependency consistency
         run: python -m pip check
-
       - name: Import smoke test
         run: python -c "import hydropower_forecasting; from hydropower_forecasting.runtime import resolve_device; assert resolve_device('cpu') == 'cpu'"
-
       - name: Validate notebook format
         run: |
           python -c "import nbformat; from pathlib import Path; files=['notebooks/01_experimentation.ipynb','notebooks/02_coes_charcani_audit.ipynb']; [(nbformat.validate(nbformat.read(p, as_version=4))) for p in files if Path(p).exists()]; print('Notebook format PASS')"
-
-      - name: Compile SICOES acquisition client
-        run: python -m py_compile scripts/download_sicoes_hydro_monthly.py
-
+      - name: Compile COES SICOES acquisition and parser
+        run: |
+          python -m py_compile scripts/download_sicoes_hydro_monthly.py
+          python -m py_compile scripts/parse_coes_sicoes_meter_html.py
+          python -m py_compile scripts/prepare_sicoes_hydro_intervals.py
       - name: Run tests
         run: |
           mkdir -p outputs/test-results
           python -m pytest -vv --tb=long --junitxml=outputs/test-results/junit.xml
-
       - name: Validate data pipeline state
         run: python scripts/validate_data.py
-
       - name: Exercise experiment runner HOLD contract
         run: |
           if python scripts/run_experiment.py --config configs/experiment.yaml --plants configs/plants.yaml; then
@@ -62,7 +56,6 @@ jobs:
             test "$status" -eq 2
             echo "Expected HOLD because no real hydropower dataset/cohort is committed."
           fi
-
       - name: Upload test report
         if: always()
         uses: actions/upload-artifact@v4
@@ -70,7 +63,6 @@ jobs:
           name: p02-quality-results
           path: outputs/test-results/junit.xml
           if-no-files-found: ignore
-
 
   autogluon-timeseries-contract:
     if: github.event_name == 'pull_request' && github.head_ref == 'fix/p02-manifest-provenance-and-dispatch-cli'
@@ -81,21 +73,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.head_ref }}
-
+          ref: \${{ github.head_ref }}
       - uses: astral-sh/setup-uv@v5
-
       - name: Set up Python
         run: uv python install 3.13.2
-
       - name: Resolve and install AutoGluon-TimeSeries CUDA 12.8 stack
         run: |
           uv lock
           uv sync --locked --extra dev --extra autogluon-timeseries
-
       - name: Commit regenerated uv.lock to this PR branch
         env:
-          PR_BRANCH: ${{ github.head_ref }}
+          PR_BRANCH: \${{ github.head_ref }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -104,24 +92,20 @@ jobs:
             echo "uv.lock is already synchronized."
           else
             git commit -m "chore: lock AutoGluon-TimeSeries CUDA dependencies"
-            if git push origin "HEAD:${PR_BRANCH}"; then
+            if git push origin "HEAD:\${PR_BRANCH}"; then
               uv sync --locked --extra dev --extra autogluon-timeseries
             else
-              echo "::warning::Could not update the PR branch lockfile (likely a concurrent update or branch protection). The resolved uv.lock artifact is retained for manual review."
+              echo "::warning::Could not update the PR branch lockfile."
             fi
           fi
-
       - name: Dependency consistency
         run: uv pip check
-
       - name: AutoGluon-TimeSeries import and version contract
         run: |
           uv run python -c "import importlib.metadata as m; import torch; from autogluon.timeseries import TimeSeriesPredictor; assert m.version('autogluon.timeseries') == '1.6.3'; assert torch.__version__.startswith('2.10.0'); print({'autogluon_timeseries':m.version('autogluon.timeseries'),'torch':torch.__version__,'cuda_runtime':torch.version.cuda,'cuda_available':torch.cuda.is_available()})"
-
       - name: Test target, horizon and covariate contracts
         run: |
           uv run python -m pytest -q tests/test_autogluon_timeseries.py tests/test_multisource_features.py tests/test_coes_hydro_15min_dataset.py
-
       - name: Upload resolved uv lockfile for review
         if: always()
         uses: actions/upload-artifact@v4
@@ -136,21 +120,16 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: \${{ matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-
       - uses: astral-sh/setup-uv@v5
-
       - name: Set up Python
         run: uv python install 3.13.2
-
       - name: Install locked AutoGluon and PyTorch dependencies
         run: uv sync --locked --extra dev --extra autogluon
-
       - name: Dependency consistency
         run: uv pip check
-
       - name: Run AutoGluon integration tests
         run: uv run python -m pytest -vv --tb=long tests/test_autogluon.py
