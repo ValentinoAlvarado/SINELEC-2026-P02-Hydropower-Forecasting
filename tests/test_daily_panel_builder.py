@@ -29,11 +29,14 @@ def cohort(start="2025-03-01", end="2025-03-02"):
         "power_statistic_status": "VERIFIED",
         "measurement_boundary_status": "VERIFIED",
         "target_availability_status": "VERIFIED",
-        "regulation_regime": "seasonal_regulation",
+        "regulation_regime": "seasonal_reservoir",
         "regulation_regime_status": "VERIFIED",
+        "regulation_regime_source_ref": "https://example.invalid/plant-technical-file",
+        "regulation_regime_classification_rationale": "Reservoir operation supports wet-to-dry-season water transfer",
         "effective_capacity_mw": 50.0,
         "gross_head_m": 100.0,
         "metadata_available_at": "2025-02-28T12:00:00-05:00",
+        "metadata_source_ref": "https://example.invalid/plant-registry",
         "metadata_valid_from": "2020-01-01",
         "metadata_valid_to": "2030-12-31",
         "metadata_status": "VERIFIED",
@@ -70,7 +73,7 @@ def test_calendar_spine_is_daily_and_uses_approved_operating_bounds():
     ]
     assert calendar["operation_start_date"].eq("2025-03-01").all()
     assert calendar["operation_end_date"].eq("2025-03-02").all()
-    assert calendar["regulation_regime"].eq("seasonal_regulation").all()
+    assert calendar["regulation_regime"].eq("seasonal_reservoir").all()
     assert calendar["effective_capacity_mw"].eq(50.0).all()
     assert calendar["gross_head_m"].eq(100.0).all()
     assert calendar["metadata_status"].eq("VERIFIED").all()
