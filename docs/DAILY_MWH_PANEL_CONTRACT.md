@@ -31,11 +31,14 @@ La cohorte aprobada debe aportar una fila por entidad con:
 | power_statistic_status | Potencia media del intervalo confirmada |
 | measurement_boundary_status | Frontera de medida confirmada |
 | target_availability_status | Semántica de publicación de la etiqueta confirmada |
-| regulation_regime | Clasificación documentada de la capacidad de regulación de la central |
+| regulation_regime | Clase de regulación dominante documentada |
 | regulation_regime_status | Debe ser VERIFIED |
+| regulation_regime_source_ref | Referencia técnica primaria de la clasificación |
+| regulation_regime_classification_rationale | Justificación breve basada en almacenamiento/reglas de operación |
 | effective_capacity_mw | Potencia efectiva validada, en MW |
 | gross_head_m | Salto bruto validado, en m |
 | metadata_available_at | Publicación/vigencia informacional del registro de metadatos, timezone-aware |
+| metadata_source_ref | Fuente primaria de capacidad efectiva y salto bruto |
 | metadata_valid_from / metadata_valid_to | Período de validez física/administrativa del metadato |
 | metadata_status | Debe ser VERIFIED |
 
@@ -45,11 +48,18 @@ Una central fuera de su período operativo no genera una fila. Una central dentr
 
 ## Régimen de regulación y metadatos estáticos
 
-El título exige que el pronóstico esté condicionado no solo por hidrología, sino también por el régimen de regulación. El panel diario incorpora por entidad el régimen clasificado y verificado, la potencia efectiva y el salto bruto. Cada registro debe tener una vintage de publicación y un período de validez que cubra el día pronosticado. La clasificación debe apoyarse en documentación técnica de cada central; no se asigna por inferencia a partir de su nombre o tamaño.
+El título exige que el pronóstico esté condicionado no solo por hidrología, sino también por el régimen de regulación. El panel diario incorpora por entidad el régimen dominante clasificado y verificado, la potencia efectiva y el salto bruto. Cada registro debe incluir su referencia técnica, justificación de la clasificación, vintage de publicación y período de validez que cubra el día pronosticado. No se asigna una clase por el nombre o el tamaño de la central.
 
-Categorías inicialmente preespecificadas para la taxonomía del proyecto: run-of-river, pondage, daily regulation, weekly regulation, seasonal regulation y multi-day regulation. La cohorte solo admite una categoría que tenga evidencia y estado VERIFIED. Una clase no definida permanece sin resolver y bloquea el entrenamiento; no se crea una categoría residual automática.
+La taxonomía del proyecto utiliza el horizonte dominante de regulación y almacenamiento:
+- **run_of_river:** no existe almacenamiento útil significativo para desplazar generación entre períodos.
+- **intraday_pondage:** almacenamiento limitado para modular generación dentro del día.
+- **short_term_reservoir:** almacenamiento regulable principalmente en escalas diarias o semanales.
+- **seasonal_reservoir:** almacenamiento que permite trasladar disponibilidad de agua entre estaciones hidrológicas.
+- **multiannual_reservoir:** almacenamiento con capacidad de transferencia entre años hidrológicos.
 
-Chronos-2 no recibe aquí el argumento nativo de AutoGluon static_features. Las categorías se transforman en variables one-hot y la capacidad efectiva y el salto bruto se expanden explícitamente como known covariates constantes a lo largo de los tiempos históricos y futuros de cada entidad. La expansión solo se permite cuando metadata_available_at <= forecast_origin y metadata_valid_from <= target_date <= metadata_valid_to. Si un dato cambia, debe dividirse la entidad en épocas de validez separadas o construirse una historia versionada; no se replica un metadato futuro sobre años anteriores.
+Son categorías de trabajo del protocolo; la asignación concreta requiere documento técnico/operativo primario y justificación. La categoría describe el sistema hidráulico relevante para la entidad modelada. En centrales en cascada o con múltiples embalses se debe definir explícitamente la frontera hidráulica o dividir la entidad cuando un único régimen no represente adecuadamente la instalación. Una clasificación no demostrada o mixta no resuelta bloquea el entrenamiento.
+
+Chronos-2 no recibe aquí el argumento nativo de AutoGluon static_features. Las categorías se transforman en variables one-hot y la potencia efectiva y el salto bruto se expanden explícitamente como known covariates constantes a lo largo de los tiempos históricos y futuros de cada entidad. La expansión solo se permite cuando metadata_available_at <= forecast_origin y metadata_valid_from <= target_date <= metadata_valid_to. Si un dato cambia, debe dividirse la entidad en épocas de validez separadas o construirse una historia versionada; no se replica un metadato futuro sobre años anteriores.
 
 ## Agregación de energía diaria
 
