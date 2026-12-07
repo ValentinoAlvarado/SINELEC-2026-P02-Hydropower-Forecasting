@@ -109,11 +109,10 @@ covariates:
       metadata_status_column: metadata_status
       regulation_regime_levels:
         - run_of_river
-        - pondage
-        - daily_regulation
-        - weekly_regulation
-        - seasonal_regulation
-        - multi_day_regulation
+        - intraday_pondage
+        - short_term_reservoir
+        - seasonal_reservoir
+        - multiannual_reservoir
       numeric_columns:
         - effective_capacity_mw
         - gross_head_m
