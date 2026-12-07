@@ -95,6 +95,14 @@ jobs:
         run: |
           uv run python -m pytest -q tests/test_autogluon_timeseries.py tests/test_multisource_features.py tests/test_coes_hydro_15min_dataset.py
 
+      - name: Upload resolved uv lockfile for review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p02-resolved-uv-lock
+          path: uv.lock
+          if-no-files-found: error
+
   autogluon-quantile:
     if: (github.event_name == 'push' && github.ref == 'refs/heads/integration/p02-unified-research-pipeline') || (github.event_name == 'pull_request' && (github.head_ref == 'feature/p02-autogluon' || github.head_ref == 'integration/p02-unified-research-pipeline'))
     strategy:
