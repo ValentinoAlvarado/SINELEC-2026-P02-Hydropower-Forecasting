@@ -165,7 +165,7 @@ Primary paper target (daily energy, MWh), default D+1:
 .\.venv\Scripts\python.exe scripts/train_autogluon_timeseries.py
 ```
 
-Run the complete predeclared daily horizon set (D+1, D+3, D+7 and D+14) from the same forecast origin:
+Run the required daily horizons (D+1, D+3 and D+7). D+14 is included only when the verified panel supports a common 14-day window and the minimum causal training history; otherwise the required horizons run on a common 7-day window:
 
 ```powershell
 .\.venv\Scripts\python.exe scripts/train_autogluon_timeseries.py --all-horizons
