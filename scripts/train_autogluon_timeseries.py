@@ -22,8 +22,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--config",
-        default="configs/experiment_daily_mwh_autogluon.yaml",
-        help="One target profile YAML. Defaults to the primary daily-MWh paper target.",
+        default="configs/experiment_15min_multisource.yaml",
+        help="One target profile YAML. Defaults to the exploratory 15-minute active-power (MW) profile; scientific gates remain enforced.",
     )
     parser.add_argument(
         "--prediction-length-steps",
