@@ -13,6 +13,7 @@ from hydropower_forecasting.models.timeseries_trainer import (  # noqa: E402
     TimeSeriesExperimentError,
     is_common_horizon_support_error,
     load_config,
+    predeclared_horizons,
     run_experiment,
 )
 
@@ -45,21 +46,8 @@ def main() -> int:
         if args.all_horizons:
             config = load_config(config_path)
             project = config.get("project", {})
-            required_horizons = list(
-                project.get("forecast_horizon_steps")
-                or project.get("sensitivity_horizons_steps")
-                or [config.get("model", {}).get("prediction_length_steps", 1)]
-            )
-            optional_horizons = list(project.get("optional_forecast_horizon_steps", []))
+            required_horizons, optional_horizons = predeclared_horizons(config)
             all_horizons = required_horizons + optional_horizons
-            if (
-                not required_horizons
-                or any(not isinstance(value, int) or value < 1 for value in all_horizons)
-                or len(set(all_horizons)) != len(all_horizons)
-            ):
-                raise TimeSeriesExperimentError(
-                    "Required and optional predeclared horizons must be positive, unique integers."
-                )
 
             # Probe the longest common evaluation window using the first required horizon.
             # If 14 days are not supported, retry the required horizons on the 7-day core window.
