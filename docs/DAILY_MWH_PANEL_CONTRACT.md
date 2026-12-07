@@ -31,10 +31,25 @@ La cohorte aprobada debe aportar una fila por entidad con:
 | power_statistic_status | Potencia media del intervalo confirmada |
 | measurement_boundary_status | Frontera de medida confirmada |
 | target_availability_status | Semántica de publicación de la etiqueta confirmada |
+| regulation_regime | Clasificación documentada de la capacidad de regulación de la central |
+| regulation_regime_status | Debe ser VERIFIED |
+| effective_capacity_mw | Potencia efectiva validada, en MW |
+| gross_head_m | Salto bruto validado, en m |
+| metadata_available_at | Publicación/vigencia informacional del registro de metadatos, timezone-aware |
+| metadata_valid_from / metadata_valid_to | Período de validez física/administrativa del metadato |
+| metadata_status | Debe ser VERIFIED |
 
 El constructor genera una fila por cada fecha comprendida entre inicio y fin de operación. No infiere fechas desde los registros de medición. Las fuentes se incorporan mediante LEFT JOIN / unión temporal as-of. Así, la ausencia de un registro de medidor no elimina la fecha del panel.
 
 Una central fuera de su período operativo no genera una fila. Una central dentro del período pero sin medición sí conserva su fila, con target NaN. Una parada confirmada solo es cero cuando el medidor registra explícitamente los 96 intervalos en cero; ausencia de registros no es cero.
+
+## Régimen de regulación y metadatos estáticos
+
+El título exige que el pronóstico esté condicionado no solo por hidrología, sino también por el régimen de regulación. El panel diario incorpora por entidad el régimen clasificado y verificado, la potencia efectiva y el salto bruto. Cada registro debe tener una vintage de publicación y un período de validez que cubra el día pronosticado. La clasificación debe apoyarse en documentación técnica de cada central; no se asigna por inferencia a partir de su nombre o tamaño.
+
+Categorías inicialmente preespecificadas para la taxonomía del proyecto: run-of-river, pondage, daily regulation, weekly regulation, seasonal regulation y multi-day regulation. La cohorte solo admite una categoría que tenga evidencia y estado VERIFIED. Una clase no definida permanece sin resolver y bloquea el entrenamiento; no se crea una categoría residual automática.
+
+Chronos-2 no recibe aquí el argumento nativo de AutoGluon static_features. Las categorías se transforman en variables one-hot y la capacidad efectiva y el salto bruto se expanden explícitamente como known covariates constantes a lo largo de los tiempos históricos y futuros de cada entidad. La expansión solo se permite cuando metadata_available_at <= forecast_origin y metadata_valid_from <= target_date <= metadata_valid_to. Si un dato cambia, debe dividirse la entidad en épocas de validez separadas o construirse una historia versionada; no se replica un metadato futuro sobre años anteriores.
 
 ## Agregación de energía diaria
 
@@ -76,6 +91,7 @@ El QC se ejecuta obligatoriamente antes de cada ajuste. Produce quality_control_
 5. Unidades, estadístico, frontera de medición y disponibilidad de etiquetas.
 6. Faltantes y cobertura por central, variable y fuente.
 7. Trazabilidad de event_time y available_at y ausencia de información futura.
+8. Clasificación de régimen VERIFIED, unidades/rangos de capacidad efectiva y salto bruto, fecha de publicación y período de validez del metadato, y su disponibilidad antes de cada origen de pronóstico.
 
 Las filas del calendario no se eliminan. Los faltantes de medición permanecen como NaN. No se sustituyen por cero, no se interpolan y no se aplican los rellenos automáticos de la librería. Si falta el target o cualquier covariable seleccionada, el entrenamiento queda en HOLD hasta aprobar una política explícita, validada y preespecificada. Un error estructural del calendario es FAIL; una medición ausente en una fecha presente es HOLD. La autorización científica es una compuerta adicional, independiente del QC.
 
