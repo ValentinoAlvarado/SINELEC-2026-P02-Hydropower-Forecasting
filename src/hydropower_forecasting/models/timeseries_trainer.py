@@ -391,16 +391,22 @@ def quality_control_panel(
             | operation_ref.isna()
             | operation_ref.eq("")
         )
-        if invalid_operation_source.any():
+        changing_operation_source = any(
+            data.groupby(ID_COLUMN, sort=False)[column].nunique(dropna=False).gt(1).any()
+            for column in ("operation_window_status", "operation_window_source_ref")
+        )
+        if invalid_operation_source.any() or changing_operation_source:
             report["blocking_issues"].append("unverified_operating_window_source")
             report["checks"]["operating_window_source"] = {
                 "status": "FAIL",
                 "unverified_rows": int(invalid_operation_source.sum()),
+                "source_or_status_changes_within_entity": bool(changing_operation_source),
             }
         else:
             report["checks"]["operating_window_source"] = {
                 "status": "PASS",
                 "unique_source_refs": sorted(operation_ref.unique().tolist()),
+                "one_source_record_per_entity": True,
             }
 
     if static_spec:
