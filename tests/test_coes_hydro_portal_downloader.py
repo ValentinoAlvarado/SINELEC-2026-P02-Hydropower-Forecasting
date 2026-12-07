@@ -27,3 +27,46 @@ def test_month_sequence_crosses_year_boundary():
 def test_february_end_date_is_calendar_aware():
     assert MODULE.calendar.monthrange(2024, 2)[1] == 29
     assert MODULE.calendar.monthrange(2025, 2)[1] == 28
+
+
+class FakeResponse:
+    def __init__(self, status_code: int, content: bytes = b""):
+        self.status_code = status_code
+        self.content = content
+        self.headers = {"Content-Type": "text/html"}
+
+
+class FakeSession:
+    def __init__(self):
+        self.calls = []
+
+    def post(self, url, **kwargs):
+        self.calls.append(("POST", url, kwargs))
+        # Simulate COES returning HTTP 500 for validation while Gridvia's
+        # workflow still proceeds to export and download in the same session.
+        return FakeResponse(500 if url.endswith("/validarexportacion") else 200)
+
+    def get(self, url, **kwargs):
+        self.calls.append(("GET", url, kwargs))
+        response = FakeResponse(200, b"x" * 2501)
+        response.headers = {"Content-Type": "text/csv"}
+        return response
+
+
+def test_download_month_continues_after_validation_http_500():
+    session = FakeSession()
+
+    response = MODULE.download_month(session, 2025, 1)
+
+    assert [call[0] for call in session.calls] == ["POST", "POST", "GET"]
+    assert session.calls[0][1].endswith("/validarexportacion")
+    assert session.calls[1][1].endswith("/exportar")
+    assert session.calls[2][1].endswith("/descargar")
+    assert response.coes_validation_status == 500
+    assert response.coes_export_status == 200
+    assert MODULE.es_csv(response)
+    payload = session.calls[0][2]["data"]
+    assert payload["empresas"] == MODULE.EMPRESAS
+    assert payload["tiposGeneracion"] == "1"
+    assert payload["fechaInicial"] == "01/01/2025"
+    assert payload["fechaFinal"] == "31/01/2025"
