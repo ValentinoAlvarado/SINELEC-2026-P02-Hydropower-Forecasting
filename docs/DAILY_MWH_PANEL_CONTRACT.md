@@ -11,7 +11,9 @@ El objetivo principal del artículo y del modelo es energía eléctrica diaria p
 - Intervalo objetivo del día D: [D 00:00, D+1 00:00), hora local.
 - Timestamp canónico: inicio del día, D 00:00.
 - Origen de pronóstico day-ahead: un nanosegundo antes del inicio del día objetivo.
-- Horizontes preespecificados: D+1, D+3, D+7 y D+14.
+- Horizontes principales: D+1, D+3 y D+7.
+- Horizonte opcional: D+14, habilitado solo cuando todas las entidades cubren una ventana terminal común de 14 días y el historial de entrenamiento disponible en el mismo origen satisface el mínimo configurado.
+- Si D+14 no tiene cobertura suficiente, D+1/D+3/D+7 se mantienen comparables sobre una ventana común de 7 días; no se fuerza el horizonte de 14 días ni se bloquean los tres horizontes principales.
 
 Potencia MW, energía MWh y despacho CDispatch son variables distintas. El proxy diario de despacho nunca se convierte ni se renombra como energía de generación medida.
 
@@ -109,7 +111,7 @@ Las filas del calendario no se eliminan. Los faltantes de medición permanecen c
 
 ## Horizontes y evaluación
 
-D+1, D+3, D+7 y D+14 se ejecutan como predictores independientes porque cada TimeSeriesPredictor tiene un prediction_length único. Los cuatro horizontes deben compartir el mismo origen y el mismo corte de entrenamiento: se reserva una ventana común de 14 días y se evalúa el prefijo correspondiente a cada horizonte.
+D+1, D+3 y D+7 son los horizontes principales y se ejecutan como predictores independientes porque cada TimeSeriesPredictor tiene un prediction_length único. Comparten el mismo origen y una ventana terminal común de 7 días. D+14 es opcional: se incorpora únicamente cuando todas las entidades cubren una ventana de 14 días y existe historial de entrenamiento causal suficiente en ese mismo origen. Cuando se habilita, los cuatro horizontes comparten la ventana de 14 días. Si no se habilita, los tres horizontes principales mantienen su comparación sobre 7 días.
 
 La reserva de una sola ventana terminal es una comprobación inicial de alineación multi-horizonte; no constituye por sí sola un backtest publicable. Para las conclusiones del artículo se requiere walk-forward de múltiples orígenes, con folds cronológicos externos y ajuste/selección temporal dentro del train. Reportar pinball loss por cuantil, WQL, cobertura y anchura de intervalos, MAE/RMSE de la mediana, tasa de cruce de cuantiles y número de observaciones efectivamente evaluadas por horizonte y central.
 
