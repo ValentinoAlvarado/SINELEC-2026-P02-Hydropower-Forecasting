@@ -202,6 +202,7 @@ def _expand_static_known_features(
         str(static_spec.get("metadata_available_at_column", "metadata_available_at")),
         str(static_spec.get("metadata_valid_from_column", "metadata_valid_from")),
         str(static_spec.get("metadata_valid_to_column", "metadata_valid_to")),
+        *evidence_columns,
     ]:
         per_entity = result.groupby(entity_column, sort=False)[column].nunique(dropna=False)
         if per_entity.gt(1).any():
@@ -1314,6 +1315,8 @@ def run_experiment(
             .drop_duplicates(subset=[ID_COLUMN])
             .rename(columns={ID_COLUMN: AG_ID_COLUMN})
         )
+        static_lookup[AG_ID_COLUMN] = static_lookup[AG_ID_COLUMN].astype("string")
+        future_frame[AG_ID_COLUMN] = future_frame[AG_ID_COLUMN].astype("string")
         future_frame = future_frame.merge(
             static_lookup,
             on=AG_ID_COLUMN,
