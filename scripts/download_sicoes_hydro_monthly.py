@@ -52,7 +52,7 @@ def build_payload(start: date, end: date, *, companies: str,
 
 def is_csv_response(response: requests.Response) -> bool:
     content_type = response.headers.get("Content-Type", "").casefold()
-    body = response.content.lstrip()[:512].casefold()
+    body = response.content.lstrip()[:512].lower()
     looks_like_html = body.startswith(b"<!doctype html") or body.startswith(b"<html")
     return (
         response.status_code == 200
