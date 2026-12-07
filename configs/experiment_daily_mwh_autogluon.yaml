@@ -4,7 +4,8 @@ project:
   target_profile: primary_daily_energy_mwh
   timezone: America/Lima
   target_frequency: 1D
-  forecast_horizon_steps: [1, 3, 7, 14]
+  forecast_horizon_steps: [1, 3, 7]
+  optional_forecast_horizon_steps: [14]
   forecast_origin_rule: interval_start_minus_1ns
 
 target:
@@ -146,11 +147,11 @@ validation:
   no_future_covariates: true
   require_available_at_le_forecast_origin: true
   target_labels_must_be_available_at_forecast_origin: true
-  holdout_steps: 14
+  holdout_steps: 7
   same_forecast_origin_for_all_entities: true
   require_regular_complete_series: true
   minimum_training_steps: 365
-  common_origin_horizon_steps: 14
+  common_origin_horizon_steps: 7
 
 model:
   engine: AutoGluon-TimeSeries
