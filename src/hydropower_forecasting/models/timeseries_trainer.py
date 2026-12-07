@@ -1060,6 +1060,7 @@ def _interval_metrics(
 def run_experiment(
     config_path: str | Path,
     prediction_length_steps: int | None = None,
+    anchor_horizon_steps: int | None = None,
 ) -> dict[str, Any]:
     """Fit one Chronos-2 target profile with a common-origin chronological holdout."""
     started = time.monotonic()
@@ -1067,8 +1068,10 @@ def run_experiment(
     config = load_config(config_path)
     if prediction_length_steps is not None:
         allowed_horizons = (
+            list(config.get("project", {}).get("forecast_horizon_steps", []))
+            + list(config.get("project", {}).get("optional_forecast_horizon_steps", []))
+        ) or (
             config.get("project", {}).get("sensitivity_horizons_steps")
-            or config.get("project", {}).get("forecast_horizon_steps")
             or [config.get("model", {}).get("prediction_length_steps")]
         )
         if prediction_length_steps not in allowed_horizons:
@@ -1178,9 +1181,24 @@ def run_experiment(
         or config.get("project", {}).get("forecast_horizon_steps")
         or [horizon]
     )
-    anchor_horizon = int(config.get("validation", {}).get(
-        "common_origin_horizon_steps", max(allowed_horizons)
-    ))
+    required_horizons = list(
+        config.get("project", {}).get("forecast_horizon_steps", [])
+    )
+    configured_anchor = config.get("validation", {}).get(
+        "common_origin_horizon_steps"
+    )
+    default_anchor = max([horizon, *required_horizons]) if required_horizons else horizon
+    anchor_horizon = int(
+        anchor_horizon_steps
+        if anchor_horizon_steps is not None
+        else configured_anchor if configured_anchor is not None
+        else default_anchor
+    )
+    if anchor_horizon not in allowed_horizons and anchor_horizon != horizon:
+        raise TimeSeriesExperimentError(
+            f"anchor_horizon_steps={anchor_horizon} is not in the preconfigured horizon set "
+            f"{allowed_horizons!r}."
+        )
     if horizon > anchor_horizon:
         raise TimeSeriesExperimentError(
             f"prediction_length_steps={horizon} exceeds common_origin_horizon_steps={anchor_horizon}."
