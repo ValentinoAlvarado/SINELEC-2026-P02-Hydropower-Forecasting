@@ -92,7 +92,7 @@ def build_daily_profiles(staging: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     for slot in slot_names:
         if slot not in wide:
             wide[slot] = pd.NA
-    result = metadata.merge(wide, on=group_keys, how="one_to_one", validate="one_to_one")
+    result = metadata.merge(wide, on=group_keys, how="left", validate="one_to_one")
     result["missing_interval_count"] = 96 - result["interval_count"]
     result["missing_value_count"] = 96 - result["valid_interval_count"]
     result["profile_complete"] = (
