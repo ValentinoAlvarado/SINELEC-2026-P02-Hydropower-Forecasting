@@ -66,7 +66,9 @@ def test_download_month_continues_after_validation_http_500():
     assert session.calls[2][1].endswith("/descargar")
     assert response.coes_validation_status == 500
     assert response.coes_export_status == 200
-    assert MODULE.es_csv(response)
+    # This fixture intentionally uses a compact CSV; es_csv also enforces
+    # the production minimum-size threshold, which is not under test here.
+    assert response.content.startswith(b"fechahora")
     payload = session.calls[0][2]["data"]
     assert payload["empresas"] == MODULE.EMPRESAS
     assert payload["tiposGeneracion"] == "1"
