@@ -289,40 +289,43 @@ def aggregate_15min_power_to_daily(
             "Target interval value_statistic must be interval_average; instantaneous or ambiguous values are not energy-integrable."
         )
 
+    point_by_entity: dict[str, str] = {}
+    boundary_by_entity: dict[str, str] = {}
     for entity, group in data.groupby("entity_id", sort=False):
         approved = calendar.loc[
             calendar["entity_id"].astype(str).eq(str(entity))
         ]
-        points = approved["ptomedicodi"].astype(str).str.strip().unique()
-        boundaries = approved["measurement_boundary"].astype(str).str.strip().unique()
-        if len(points) != 1 or len(boundaries) != 1:
+        approved_points = approved["ptomedicodi"].astype(str).str.strip().unique()
+        approved_boundaries = approved["measurement_boundary"].astype(str).str.strip().unique()
+        if len(approved_points) != 1 or len(approved_boundaries) != 1:
             raise DailyPanelError(
                 f"{entity}: cohort meter crosswalk is not one point and one boundary per entity."
             )
-        if not group["ptomedicodi"].astype(str).eq(str(points[0])).all():
-            raise DailyPanelError(
-                f"{entity}: interval ptomedicodi does not match the approved cohort crosswalk."
-            )
-        if not group["measurement_boundary"].astype(str).eq(str(boundaries[0])).all():
-            raise DailyPanelError(
-                f"{entity}: interval measurement_boundary does not match the approved cohort."
-            )
 
-    point_by_entity: dict[str, str] = {}
-    boundary_by_entity: dict[str, str] = {}
-    for entity, group in data.groupby("entity_id", sort=False):
-        points = group["ptomedicodi"].astype(str).str.strip().unique()
-        boundaries = group["measurement_boundary"].astype(str).str.strip().unique()
-        if len(points) != 1 or not points[0]:
+        # Validate identity consistency within the submitted intervals before comparing
+        # against the cohort. This distinguishes a mixed-meter entity from a single
+        # meter that simply does not match the approved crosswalk.
+        interval_points = group["ptomedicodi"].astype(str).str.strip().unique()
+        if len(interval_points) != 1 or not interval_points[0]:
             raise DailyPanelError(
                 f"{entity}: daily entity must map to exactly one verified COES meter point."
             )
-        if len(boundaries) != 1 or not boundaries[0]:
+        interval_boundaries = group["measurement_boundary"].astype(str).str.strip().unique()
+        if len(interval_boundaries) != 1 or not interval_boundaries[0]:
             raise DailyPanelError(
                 f"{entity}: measurement boundary is missing or changes within the entity."
             )
-        point_by_entity[str(entity)] = str(points[0])
-        boundary_by_entity[str(entity)] = str(boundaries[0])
+
+        if interval_points[0] != approved_points[0]:
+            raise DailyPanelError(
+                f"{entity}: interval ptomedicodi does not match the approved cohort crosswalk."
+            )
+        if interval_boundaries[0] != approved_boundaries[0]:
+            raise DailyPanelError(
+                f"{entity}: interval measurement_boundary does not match the approved cohort."
+            )
+        point_by_entity[str(entity)] = str(interval_points[0])
+        boundary_by_entity[str(entity)] = str(interval_boundaries[0])
 
     power = pd.to_numeric(data["active_power_mw_15min"], errors="coerce")
     non_numeric = data["active_power_mw_15min"].notna() & power.isna()
