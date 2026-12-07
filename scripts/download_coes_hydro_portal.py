@@ -184,6 +184,9 @@ def download_range(
                 "year": year, "month": month, "file": str(output.relative_to(ROOT)),
                 "bytes": len(response.content), "sha256": sha256_file(output),
                 "content_type": response.headers.get("Content-Type", ""),
+                "validation_http_status": getattr(response, "coes_validation_status", None),
+                "export_http_status": getattr(response, "coes_export_status", None),
+                "download_http_status": response.status_code,
                 "status": "DOWNLOADED",
             }
             manifest["files"].append(item)
