@@ -162,7 +162,9 @@ def frame_daily() -> pd.DataFrame:
             "regulation_regime_status": ["VERIFIED"] * 6,
             "effective_capacity_mw": [50.0] * 6,
             "gross_head_m": [100.0] * 6,
-            "metadata_available_at": interval_start - pd.Timedelta(days=1),
+            "metadata_available_at": [
+                interval_start[0] - pd.Timedelta(days=1)
+            ] * len(interval_start),
             "metadata_valid_from": ["2020-01-01"] * 6,
             "metadata_valid_to": ["2030-12-31"] * 6,
             "metadata_status": ["VERIFIED"] * 6,
@@ -391,7 +393,7 @@ def test_quality_control_detects_missing_leading_or_trailing_operating_dates():
 
 def test_static_regulation_metadata_published_after_origin_is_rejected():
     data = frame_daily()
-    data.loc[3, "metadata_available_at"] = (
+    data["metadata_available_at"] = (
         data.loc[3, "forecast_origin"] + pd.Timedelta(minutes=1)
     )
 
@@ -417,8 +419,8 @@ def test_static_regulation_class_must_be_in_predeclared_levels():
 
 def test_qc_blocks_static_metadata_published_after_daily_forecast_origin():
     data = frame_daily()
-    data.loc[2, "metadata_available_at"] = (
-        data.loc[2, "forecast_origin"] + pd.Timedelta(minutes=1)
+    data["metadata_available_at"] = (
+        data.loc[0, "forecast_origin"] + pd.Timedelta(minutes=1)
     )
 
     report, _, _ = quality_control_panel(data, config_daily())
