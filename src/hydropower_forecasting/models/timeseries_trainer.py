@@ -1191,7 +1191,8 @@ def run_experiment(
     anchor_horizon = int(
         anchor_horizon_steps
         if anchor_horizon_steps is not None
-        else configured_anchor if configured_anchor is not None
+        else max(default_anchor, int(configured_anchor))
+        if configured_anchor is not None
         else default_anchor
     )
     if anchor_horizon not in allowed_horizons and anchor_horizon != horizon:
