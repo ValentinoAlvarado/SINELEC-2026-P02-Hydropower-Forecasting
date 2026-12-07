@@ -347,4 +347,4 @@ def test_quality_control_detects_missing_leading_or_trailing_operating_dates():
     assert report["status"] == "FAIL"
     assert report["checks"]["continuous_calendar_spine"]["missing_calendar_rows"] == 1
     assert gaps.iloc[0]["gap_type"] == "missing_calendar_row"
-    assert gaps.iloc[0]["timestamp"].startswith("2025-01-01")
+    assert gaps.iloc[0]["interval_start"].startswith("2025-01-01")
