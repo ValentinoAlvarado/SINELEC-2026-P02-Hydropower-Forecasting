@@ -134,7 +134,11 @@ class SICOESMeterListDownloader:
                 raw = response.content
                 digest = hashlib.sha256(raw).hexdigest()
                 if digest in seen_hashes:
-                    status = "PAGINATION_REPEAT_DETECTED"
+                    # COES may repeat the final available page when nroPagina
+                    # exceeds the result set. This is an operational stop,
+                    # not proof that the acquired dataset is complete.
+                    status = "STOPPED_ON_REPEATED_PAGE"
+                    repeated_page = page
                     break
                 seen_hashes.add(digest)
                 stem = f"sicoes_meter_list_{start:%Y%m%d}_{end:%Y%m%d}_p{page:04d}_{fingerprint}"
@@ -182,7 +186,12 @@ class SICOESMeterListDownloader:
             "requested_start": start.isoformat(), "requested_end": end.isoformat(),
             "filters": filters, "filter_fingerprint": fingerprint, "status": status,
             "pages_received": len(pages), "pages": pages,
-            "pagination_contract": "nroPagina observed; terminal-page signal not yet verified",
+            "repeated_page": locals().get("repeated_page"),
+            "pagination_stop_reason": (
+                "COES returned a byte-identical response to an earlier page"
+                if status == "STOPPED_ON_REPEATED_PAGE" else None
+            ),
+            "pagination_contract": "nroPagina observed; identical response used as stop signal, completeness not certified",
             "training_authorized": False,
             "measurement_semantics": "HOLD: interval statistic, unit, boundary and availability not verified",
         }
@@ -215,7 +224,10 @@ def main() -> int:
         timeout=args.timeout, cookie=os.getenv(args.cookie_env), max_pages=args.max_pages)
     result = downloader.run(args.date_from, args.date_to)
     print(json.dumps(result, ensure_ascii=False, indent=2))
-    return 0 if result["status"] == "COMPLETE_BY_SHORT_PAGE_HEURISTIC" else 2
+    # A repeated response is a normal stop condition, not proof of completeness.
+    return 0 if result["status"] in {
+        "COMPLETE_BY_SHORT_PAGE_HEURISTIC", "STOPPED_ON_REPEATED_PAGE"
+    } else 2
 
 
 if __name__ == "__main__":
