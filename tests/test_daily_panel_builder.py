@@ -1,0 +1,221 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+import yaml
+
+from hydropower_forecasting.data.daily_panel import (
+    DailyPanelError,
+    aggregate_15min_power_to_daily,
+    attach_daily_past_covariate,
+    build_calendar_spine,
+    build_daily_panel,
+)
+
+
+def cohort(start="2025-03-01", end="2025-03-02"):
+    return pd.DataFrame([{
+        "entity_id": "plant_1",
+        "plant_name": "Hydro Plant 1",
+        "operation_start_date": start,
+        "operation_end_date": end,
+        "approval_status": "APPROVED",
+        "identity_status": "VERIFIED",
+    }])
+
+
+def interval_rows(days=2, missing_last_interval_on_day_two=True, power=2.0):
+    records = []
+    for day_index in range(days):
+        day = pd.Timestamp("2025-03-01", tz="America/Lima") + pd.Timedelta(days=day_index)
+        times = pd.date_range(day, periods=96, freq="15min")
+        if day_index == 1 and missing_last_interval_on_day_two:
+            times = times[:-1]
+        for start in times:
+            end = start + pd.Timedelta(minutes=15)
+            records.append({
+                "entity_id": "plant_1",
+                "interval_start": start,
+                "interval_end": end,
+                "forecast_origin": start - pd.Timedelta(1, unit="ns"),
+                "target_available_at": end + pd.Timedelta(hours=2),
+                "active_power_mw_15min": power,
+            })
+    return pd.DataFrame(records)
+
+
+def test_calendar_spine_is_daily_and_uses_approved_operating_bounds():
+    calendar = build_calendar_spine(cohort())
+
+    assert len(calendar) == 2
+    assert calendar["interval_start"].tolist() == [
+        pd.Timestamp("2025-03-01 00:00", tz="America/Lima"),
+        pd.Timestamp("2025-03-02 00:00", tz="America/Lima"),
+    ]
+    assert calendar["operation_start_date"].eq("2025-03-01").all()
+    assert calendar["operation_end_date"].eq("2025-03-02").all()
+    assert calendar["forecast_origin"].iloc[0] == (
+        calendar["interval_start"].iloc[0] - pd.Timedelta(1, unit="ns")
+    )
+
+
+def test_daily_mwh_is_integrated_only_when_all_96_intervals_are_present():
+    calendar = build_calendar_spine(cohort())
+    panel = aggregate_15min_power_to_daily(
+        interval_rows(), calendar, interval_minutes=15
+    )
+
+    assert panel.loc[0, "generation_energy_mwh"] == pytest.approx(48.0)
+    assert panel.loc[0, "target_interval_count"] == 96
+    assert panel.loc[0, "target_coverage_fraction"] == 1.0
+    assert pd.isna(panel.loc[1, "generation_energy_mwh"])
+    assert panel.loc[1, "target_interval_count"] == 95
+    assert panel.loc[1, "target_missing_interval_count"] == 1
+    assert pd.isna(panel.loc[1, "target_available_at"])
+    assert len(panel) == 2
+
+
+def test_confirmed_zero_generation_requires_96_explicit_zero_intervals():
+    calendar = build_calendar_spine(cohort("2025-03-01", "2025-03-01"))
+    intervals = interval_rows(days=1, missing_last_interval_on_day_two=False, power=0.0)
+    panel = aggregate_15min_power_to_daily(intervals, calendar)
+
+    assert panel.loc[0, "generation_energy_mwh"] == 0.0
+    assert panel.loc[0, "target_valid_interval_count"] == 96
+
+
+def test_missing_interval_is_not_interpreted_as_zero_generation():
+    calendar = build_calendar_spine(cohort("2025-03-01", "2025-03-01"))
+    intervals = interval_rows(days=1, missing_last_interval_on_day_two=False).iloc[:-1]
+    panel = aggregate_15min_power_to_daily(intervals, calendar)
+
+    assert pd.isna(panel.loc[0, "generation_energy_mwh"])
+    assert panel.loc[0, "target_missing_interval_count"] == 1
+
+
+def test_duplicate_meter_intervals_are_rejected_not_implicitly_summed():
+    calendar = build_calendar_spine(cohort("2025-03-01", "2025-03-01"))
+    intervals = interval_rows(days=1, missing_last_interval_on_day_two=False)
+    intervals = pd.concat([intervals, intervals.iloc[[0]]], ignore_index=True)
+
+    with pytest.raises(DailyPanelError, match="Duplicate"):
+        aggregate_15min_power_to_daily(intervals, calendar)
+
+
+def test_past_covariates_are_joined_only_when_both_event_and_available_before_origin():
+    calendar = build_calendar_spine(cohort())
+    source = pd.DataFrame([
+        {
+            "entity_id": "plant_1",
+            "event_time": pd.Timestamp("2025-02-28 12:00", tz="America/Lima"),
+            "available_at": pd.Timestamp("2025-02-28 18:00", tz="America/Lima"),
+            "streamflow_m3_s": 8.0,
+        },
+        {
+            "entity_id": "plant_1",
+            "event_time": pd.Timestamp("2025-03-02 00:30", tz="America/Lima"),
+            "available_at": pd.Timestamp("2025-03-02 02:00", tz="America/Lima"),
+            "streamflow_m3_s": 99.0,
+        },
+    ])
+    result = attach_daily_past_covariate(
+        calendar,
+        source,
+        source_id="ana_hydrology_daily",
+        value_columns=["streamflow_m3_s"],
+        max_event_age="7D",
+    )
+
+    assert result["ana_hydrology_daily__streamflow_m3_s"].tolist() == [8.0, 8.0]
+    assert (
+        result["ana_hydrology_daily__available_at"].iloc[0]
+        <= result["forecast_origin"].iloc[0]
+    )
+
+
+def test_future_event_cannot_masquerade_as_a_past_hydrology_observation():
+    calendar = build_calendar_spine(cohort("2025-03-01", "2025-03-01"))
+    origin = calendar["forecast_origin"].iloc[0]
+    source = pd.DataFrame([{
+        "entity_id": "plant_1",
+        "event_time": origin + pd.Timedelta(minutes=1),
+        "available_at": origin - pd.Timedelta(minutes=1),
+        "streamflow_m3_s": 8.0,
+    }])
+
+    with pytest.raises(DailyPanelError, match="event_time is after forecast_origin"):
+        attach_daily_past_covariate(
+            calendar, source, source_id="ana_hydrology_daily",
+            value_columns=["streamflow_m3_s"], max_event_age="7D",
+        )
+
+
+def test_daily_panel_preserves_target_and_covariate_gaps():
+    calendar = build_calendar_spine(cohort())
+    intervals = interval_rows()
+    hydro = pd.DataFrame([{
+        "entity_id": "plant_1",
+        "event_time": pd.Timestamp("2025-02-28 12:00", tz="America/Lima"),
+        "available_at": pd.Timestamp("2025-02-28 18:00", tz="America/Lima"),
+        "streamflow_m3_s": 8.0,
+    }])
+    panel, report = build_daily_panel(
+        cohort(),
+        intervals,
+        {"ana_hydrology_daily": hydro},
+        [{
+            "source_id": "ana_hydrology_daily",
+            "value_columns": ["streamflow_m3_s"],
+            "max_event_age": "7D",
+            "crosswalk_status": "VERIFIED",
+            "required": True,
+        }],
+    )
+
+    assert len(panel) == 2
+    assert pd.isna(panel.loc[1, "generation_energy_mwh"])
+    assert panel["ana_hydrology_daily__streamflow_m3_s"].tolist() == [8.0, 8.0]
+    assert report["rows_dropped"] == 0
+    assert report["target_imputation_applied"] is False
+    assert report["covariate_imputation_applied"] is False
+
+
+def test_unverified_station_crosswalk_is_blocked():
+    calendar = build_calendar_spine(cohort("2025-03-01", "2025-03-01"))
+    intervals = interval_rows(days=1, missing_last_interval_on_day_two=False)
+    hydro = pd.DataFrame([{
+        "entity_id": "plant_1",
+        "event_time": pd.Timestamp("2025-02-28 12:00", tz="America/Lima"),
+        "available_at": pd.Timestamp("2025-02-28 18:00", tz="America/Lima"),
+        "streamflow_m3_s": 8.0,
+    }])
+
+    with pytest.raises(DailyPanelError, match="crosswalk is not VERIFIED"):
+        build_daily_panel(
+            cohort("2025-03-01", "2025-03-01"),
+            intervals,
+            {"ana_hydrology_daily": hydro},
+            [{
+                "source_id": "ana_hydrology_daily",
+                "value_columns": ["streamflow_m3_s"],
+                "max_event_age": "7D",
+                "crosswalk_status": "UNVERIFIED",
+                "required": True,
+            }],
+        )
+
+
+def test_builder_configuration_is_explicitly_held_until_all_sources_verified():
+    root = Path(__file__).resolve().parents[1]
+    config = yaml.safe_load(
+        (root / "configs" / "build_daily_mwh_panel.yaml").read_text(encoding="utf-8")
+    )
+
+    assert config["target"]["power_statistic_status"] == "UNVERIFIED"
+    assert config["target"]["measurement_boundary_status"] == "UNVERIFIED"
+    assert config["scientific_gates"]
+    assert all(value is False for value in config["scientific_gates"].values())
