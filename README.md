@@ -214,3 +214,20 @@ uv lock
 uv sync --python .\.venv\Scripts\python.exe --extra dev --extra autogluon-timeseries
 .\.venv\Scripts\python.exe -c "import torch, importlib.metadata as m; from autogluon.timeseries import TimeSeriesPredictor; print(m.version('autogluon.timeseries'), torch.__version__, torch.version.cuda, torch.cuda.is_available())"
 ```
+
+
+## COES documented waMediciones API — raw acquisition probe
+
+COES documents a separate JSON Web API for generation meters:
+
+- `POST https://appserver.coes.org.pe/waMediciones/api/MedidoresGeneracion?fechaInicio={fechaInicio}`
+- The documented response is a collection of `MeMedicion96DTO` records, including generator/company metadata and H1–H96 fields.
+- Endpoint documentation: https://appserver.coes.org.pe/waMediciones/Help/Api/POST-api-MedidoresGeneracion_fechaInicio
+
+Probe annual requests while preserving each response byte-for-byte:
+
+```powershell
+python scripts/download_coes_wa_mediciones.py --start-year 2025 --end-year 2025
+```
+
+The script deliberately does not convert H1–H96 into dated intervals, filter the official cohort, infer units, or authorize model training. It records candidate hydro labels for inspection only. A successful HTTP response is not evidence that the requested year is complete or that the fields represent the intended plant-level target. Training remains HOLD until the date mapping, measurement statistic, units, measurement boundary, point-to-plant crosswalk and API coverage are independently verified.
