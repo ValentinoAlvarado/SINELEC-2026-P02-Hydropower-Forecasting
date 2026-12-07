@@ -37,9 +37,9 @@ def build_daily_profiles(staging: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     frame["measurement_date"] = pd.to_datetime(
         frame["measurement_date"], dayfirst=True, errors="coerce"
     ).dt.strftime("%Y-%m-%d")
-    if frame["measurement_date"].isna().any():
+    if frame["measurement_date"].isna().any() or frame["measurement_date"].eq("0001-01-01").any():
         bad = frame.loc[frame["measurement_date"].isna(), "measurement_date"].index.tolist()[:10]
-        raise ValueError(f"Unparseable measurement dates at staging rows: {bad}")
+        raise ValueError(f"Unparseable or sentinel measurement dates at staging rows: {bad}")
     for column in IDENTITY[1:]:
         frame[column] = frame[column].fillna("").astype(str).str.strip()
     if frame["measurement_point"].eq("").any():
@@ -79,7 +79,7 @@ def build_daily_profiles(staging: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     metadata_columns = [
         "reported_total_energy_active_mwh", "source_file", "source_sha256",
     ]
-    metadata = frame.groupby(group_keys, dropna=False).agg(
+    total_counts = frame.groupby(group_keys, dropna=False)["reported_total_energy_active_mwh"].nunique(dropna=False)\n    if total_counts.gt(1).any():\n        raise ValueError("Portal-reported daily total changes within a date/point source row.")\n    metadata = frame.groupby(group_keys, dropna=False).agg(
         reported_total_energy_active_mwh=("reported_total_energy_active_mwh", "first"),
         source_files=("source_file", lambda s: "|".join(sorted(set(s.astype(str))))),
         source_sha256s=("source_sha256", lambda s: "|".join(sorted(set(s.astype(str))))),
@@ -109,7 +109,7 @@ def build_daily_profiles(staging: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
         "date_min": result["measurement_date"].min(),
         "date_max": result["measurement_date"].max(),
         "profile_complete_rows": int(result["profile_complete"].sum()),
-        "profile_incomplete_rows": int((~result["profile_complete"]).sum()),
+        "profile_incomplete_rows": int((~result["profile_complete"]).sum()),\n        "reported_daily_total_missing_rows": int(result["reported_total_energy_active_mwh"].isna().sum()),
         "interval_labels_in_source_order": labels,
         "slot_mapping": slot_map,
         "target_semantics": "UNVERIFIED_SOURCE_NATIVE_VALUES",
