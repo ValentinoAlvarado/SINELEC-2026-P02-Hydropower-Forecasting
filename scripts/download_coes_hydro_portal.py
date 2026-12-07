@@ -28,16 +28,9 @@ DEFAULT_RAW_DIR = ROOT / "data" / "raw" / "coes" / "medidores_generacion_portal"
 
 # Company identifiers retained from the working Gridvia export configuration.
 # They are a query scope, not a plant crosswalk or a claim of complete coverage.
-EMPRESAS = (
-    "14260,69,15214,11772,12439,11777,10481,12056,12362,13196,12896,10628,15707,"
-    "10420,12708,13165,10901,15571,12584,11095,17,11153,58,19,10684,30,27,40,11228,23,24,2,"
-    "11389,11129,14173,11412,206,11544,11058,12097,10552,11429,12884,15624,15392,10725,11527,"
-    "10647,14973,11981,11840,11841,12974,10974,11258,11644,11444,11940,12364,11149,11528,12634,"
-    "12624,13726,12479,14807,11185,13,10916,13965,67,108,11217,12480,15259,11102,13120,11218,"
-    "11063,149,11323,13966,15009,61,10913,10587,8,138,12758,11103,15080,10,15683,14342,13984,"
-    "167,10422,180,11146,15014,4,5,9,76,11563,10636,11509,12096,11395,13783,18,48,10582,11064,"
-    "47,11100,10755,12190,11053,10984,11101,11486,6,11567,10767,11894"
-)
+# Exact company-ID selection exposed by the COES portal with Empresa = TODOS
+# Captured from the portal's selected hidden field; not a hand-maintained legacy list.
+EMPRESAS = "14260,69,15214,11772,12439,11777,10481,12056,12362,13196,15478,12896,10628,15707,10420,12708,13165,10901,15571,12584,11480,11095,17,11153,58,19,10684,22,30,27,40,11228,23,24,2,11389,14173,11412,206,11544,11058,12097,10552,11429,12884,15624,15392,10725,11527,10647,15331,14973,11981,11840,11841,12974,10974,11258,11644,11444,11940,12364,11149,11528,12634,15849,12624,13726,12479,14807,11185,13,10916,13965,14537,67,108,11217,12480,15259,11102,13120,11218,11063,149,11323,10784,13966,15009,61,10913,10587,8,138,12758,11103,15080,10,15683,11410,14342,13984,167,10422,180,11146,15014,4,5,9,76,11563,10636,11129,11509,12096,11395,13783,18,48,10582,11064,47,11100,10755,12190,11053,10984,11101,11486,6,11567,10767,11894"
 
 
 def make_session(cookie: str | None = None) -> requests.Session:
@@ -216,12 +209,21 @@ def download_range(
     for year, month in month_sequence(start_year, start_month, end_year, end_month):
         output = raw_dir / f"hydro_{year}_{month:02d}.csv"
         if output.exists() and output.stat().st_size > 2000:
+            try:
+                first_timestamp, last_timestamp, row_count = validate_csv_period(
+                    output.read_bytes(), year, month
+                )
+            except Exception as exc:
+                raise RuntimeError(
+                    f"Existing raw file is not valid for requested period {year}-{month:02d}: {output}: {exc}"
+                ) from exc
             manifest["files"].append({
                 "year": year, "month": month, "file": str(output.relative_to(ROOT)),
                 "bytes": output.stat().st_size, "sha256": sha256_file(output),
-                "status": "EXISTING_UNMODIFIED",
+                "first_timestamp": first_timestamp, "last_timestamp": last_timestamp,
+                "rows": row_count, "status": "EXISTING_UNMODIFIED",
             })
-            print(f"{year}-{month:02d}: exists, skip")
+            print(f"{year}-{month:02d}: existing and period-validated, skip")
             continue
 
         response = None
