@@ -1,11 +1,23 @@
 # P02 — extracción histórica multisource (2018–último mes completo)
 
-## Ejecución coordinada
+## Extracción prioritaria: potencia activa hidroeléctrica
+
+Para construir la serie objetivo de generación, ejecutar únicamente el descargador específico:
+
+```powershell
+python scripts/extract_coes_hydro_active_power.py --start-year 2018 --start-month 1 --end-year 2026 --end-month 11
+```
+
+Este comando replica la selección observada en el portal COES: tipo HIDROELÉCTRICA, empresa TODOS y parámetro Potencia Activa (MW). No solicita potencia reactiva, despacho ni inventarios. Conserva los CSV raw y el manifiesto SHA-256. La lista de empresas se actualizó con los identificadores que el portal expuso en la selección TODOS.
+
+El antiguo orquestador multisource queda reservado para una fase posterior y no debe usarse para generar la serie objetivo.
+
+## Ejecución coordinada (adquisición complementaria)
 
 Desde la raíz del repositorio:
 
 ```powershell
-python scripts/extract_all_historical_sources.py --start-year 2018 --end-year 2026 --end-month 11 --include-dispatch --include-context
+python scripts/extract_coes_hydro_active_power.py --start-year 2018 --start-month 1 --end-year 2026 --end-month 11
 ```
 
 El runner ejecuta de forma independiente:
