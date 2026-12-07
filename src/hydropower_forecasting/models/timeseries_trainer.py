@@ -100,6 +100,102 @@ def _calendar_features(
 
 
 
+
+def _static_known_source_columns(static_spec: dict[str, Any]) -> list[str]:
+    if not static_spec:
+        return []
+    columns = [
+        str(static_spec.get("regulation_regime_column", "regulation_regime")),
+        str(static_spec.get("regulation_regime_status_column", "regulation_regime_status")),
+        str(static_spec.get("metadata_available_at_column", "metadata_available_at")),
+        str(static_spec.get("metadata_valid_from_column", "metadata_valid_from")),
+        str(static_spec.get("metadata_valid_to_column", "metadata_valid_to")),
+        str(static_spec.get("metadata_status_column", "metadata_status")),
+        *[str(value) for value in static_spec.get("numeric_columns", [])],
+    ]
+    return list(dict.fromkeys(columns))
+
+
+def _static_known_feature_names(static_spec: dict[str, Any]) -> list[str]:
+    if not static_spec:
+        return []
+    levels = [str(value) for value in static_spec.get("regulation_regime_levels", [])]
+    numeric = [str(value) for value in static_spec.get("numeric_columns", [])]
+    return (
+        [f"plant_regulation_regime__{level}" for level in levels]
+        + [f"plant_static__{column}" for column in numeric]
+    )
+
+
+def _expand_static_known_features(
+    frame: pd.DataFrame,
+    static_spec: dict[str, Any],
+    entity_column: str = ID_COLUMN,
+) -> tuple[pd.DataFrame, list[str]]:
+    """Time-expand verified plant metadata into future-known numeric covariates.
+
+    This does not pass AutoGluon's native static_features field to Chronos-2.
+    The approved metadata is represented explicitly as constant known covariates
+    over each entity's historical and forecast timestamps.
+    """
+    if not static_spec:
+        return frame.copy(), []
+    result = frame.copy()
+    source_columns = _static_known_source_columns(static_spec)
+    missing = set(source_columns) - set(result.columns)
+    if missing:
+        raise TimeSeriesExperimentError(
+            f"Static regulation metadata is missing columns: {sorted(missing)}"
+        )
+    levels = [str(value) for value in static_spec.get("regulation_regime_levels", [])]
+    if not levels or len(set(levels)) != len(levels):
+        raise TimeSeriesExperimentError(
+            "regulation_regime_levels must be non-empty and unique."
+        )
+    regime_column = str(static_spec.get("regulation_regime_column", "regulation_regime"))
+    regime = result[regime_column].astype("string").str.casefold()
+    if regime.isna().any() or not regime.isin(levels).all():
+        invalid = sorted(regime.loc[~regime.isin(levels)].dropna().astype(str).unique())
+        raise TimeSeriesExperimentError(
+            f"Unclassified regulation_regime values: {invalid}"
+        )
+    status_column = str(
+        static_spec.get("regulation_regime_status_column", "regulation_regime_status")
+    )
+    metadata_status_column = str(
+        static_spec.get("metadata_status_column", "metadata_status")
+    )
+    if not result[status_column].astype(str).str.upper().eq("VERIFIED").all():
+        raise TimeSeriesExperimentError("regulation_regime classification is not VERIFIED.")
+    if not result[metadata_status_column].astype(str).str.upper().eq("VERIFIED").all():
+        raise TimeSeriesExperimentError("Static plant metadata status is not VERIFIED.")
+
+    if result[entity_column].isna().any():
+        raise TimeSeriesExperimentError(f"{entity_column} contains null static metadata keys.")
+    for column in [regime_column, *static_spec.get("numeric_columns", [])]:
+        per_entity = result.groupby(entity_column, sort=False)[column].nunique(dropna=False)
+        if per_entity.gt(1).any():
+            raise TimeSeriesExperimentError(
+                f"Static metadata {column!r} changes within an entity. "
+                "Split the entity by approved metadata-validity periods before fitting."
+            )
+
+    for level in levels:
+        result[f"plant_regulation_regime__{level}"] = regime.eq(level).astype(float)
+    for column in static_spec.get("numeric_columns", []):
+        numeric = pd.to_numeric(result[column], errors="coerce")
+        if numeric.isna().any() or not np.isfinite(numeric.to_numpy(dtype=float)).all():
+            raise TimeSeriesExperimentError(
+                f"Static numeric metadata {column!r} must be complete and finite."
+            )
+        if (numeric <= 0).any():
+            raise TimeSeriesExperimentError(
+                f"Static numeric metadata {column!r} must be strictly positive."
+            )
+        result[f"plant_static__{column}"] = numeric.astype(float)
+    return result, _static_known_feature_names(static_spec)
+
+
 def quality_control_panel(
     frame: pd.DataFrame,
     config: dict[str, Any],
