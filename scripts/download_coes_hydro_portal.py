@@ -1,7 +1,7 @@
 """Download monthly COES Portal generation exports for hydroelectric generation.
 
 This adapts the proven Gridvia Analytics Portal workflow:
-GET landing page -> POST validarexportacion -> POST exportar -> GET descargar.
+GET landing page -> POST ValidarParametro -> POST exportar -> GET descargar.
 Raw CSV responses are preserved unchanged with SHA-256 manifests. The script does
 not infer plant identity, units, interval timestamps, or measurement boundaries.
 """
@@ -127,7 +127,7 @@ def download_month(
     }
     payload = build_payload(start, end)
     validation = session.post(
-        BASE + "/validarexportacion",
+        BASE + "/ValidarParametro",
         headers=form_headers,
         data=payload,
         timeout=120,
