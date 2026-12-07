@@ -745,6 +745,56 @@ def _persist_quality_control(
     return report["artifacts"]
 
 
+def predeclared_horizons(config: dict[str, Any]) -> tuple[list[int], list[int]]:
+    """Return required and optional horizons after validating the profile contract."""
+    project = config.get("project", {})
+    required = list(
+        project.get("forecast_horizon_steps")
+        or project.get("sensitivity_horizons_steps")
+        or [config.get("model", {}).get("prediction_length_steps", 1)]
+    )
+    optional = list(project.get("optional_forecast_horizon_steps", []))
+    combined = required + optional
+    if (
+        not required
+        or any(not isinstance(value, int) or isinstance(value, bool) or value < 1
+               for value in combined)
+        or len(set(combined)) != len(combined)
+    ):
+        raise TimeSeriesExperimentError(
+            "Required and optional predeclared horizons must be positive, unique integers."
+        )
+    return required, optional
+
+
+def resolve_anchor_horizon(
+    config: dict[str, Any],
+    prediction_length_steps: int,
+    anchor_horizon_steps: int | None = None,
+) -> int:
+    """Resolve the shared holdout window for one prediction horizon."""
+    required, optional = predeclared_horizons(config)
+    allowed = required + optional
+    configured = config.get("validation", {}).get("common_origin_horizon_steps")
+    default = max([prediction_length_steps, *required])
+    anchor = int(
+        anchor_horizon_steps
+        if anchor_horizon_steps is not None
+        else max(default, int(configured)) if configured is not None
+        else default
+    )
+    if anchor not in allowed and anchor != prediction_length_steps:
+        raise TimeSeriesExperimentError(
+            f"anchor_horizon_steps={anchor} is not in the preconfigured horizon set {allowed!r}."
+        )
+    if prediction_length_steps > anchor:
+        raise TimeSeriesExperimentError(
+            f"prediction_length_steps={prediction_length_steps} exceeds "
+            f"common_origin_horizon_steps={anchor}."
+        )
+    return anchor
+
+
 OPTIONAL_HORIZON_SUPPORT_ERROR_TOKENS = (
     "do not cover the common",
     "eligible training steps; minimum_training_steps=",
@@ -1083,13 +1133,8 @@ def run_experiment(
     config_path = Path(config_path).resolve()
     config = load_config(config_path)
     if prediction_length_steps is not None:
-        allowed_horizons = (
-            list(config.get("project", {}).get("forecast_horizon_steps", []))
-            + list(config.get("project", {}).get("optional_forecast_horizon_steps", []))
-        ) or (
-            config.get("project", {}).get("sensitivity_horizons_steps")
-            or [config.get("model", {}).get("prediction_length_steps")]
-        )
+        required_horizons, optional_horizons = predeclared_horizons(config)
+        allowed_horizons = required_horizons + optional_horizons
         if prediction_length_steps not in allowed_horizons:
             raise TimeSeriesExperimentError(
                 f"prediction_length_steps={prediction_length_steps} is not in the "
@@ -1197,29 +1242,11 @@ def run_experiment(
         or config.get("project", {}).get("forecast_horizon_steps")
         or [horizon]
     )
-    required_horizons = list(
-        config.get("project", {}).get("forecast_horizon_steps", [])
+    anchor_horizon = resolve_anchor_horizon(
+        config,
+        prediction_length_steps=horizon,
+        anchor_horizon_steps=anchor_horizon_steps,
     )
-    configured_anchor = config.get("validation", {}).get(
-        "common_origin_horizon_steps"
-    )
-    default_anchor = max([horizon, *required_horizons]) if required_horizons else horizon
-    anchor_horizon = int(
-        anchor_horizon_steps
-        if anchor_horizon_steps is not None
-        else max(default_anchor, int(configured_anchor))
-        if configured_anchor is not None
-        else default_anchor
-    )
-    if anchor_horizon not in allowed_horizons and anchor_horizon != horizon:
-        raise TimeSeriesExperimentError(
-            f"anchor_horizon_steps={anchor_horizon} is not in the preconfigured horizon set "
-            f"{allowed_horizons!r}."
-        )
-    if horizon > anchor_horizon:
-        raise TimeSeriesExperimentError(
-            f"prediction_length_steps={horizon} exceeds common_origin_horizon_steps={anchor_horizon}."
-        )
     test = _select_common_origin_holdout(
         data, horizon, anchor_horizon, timestamp_column
     )
