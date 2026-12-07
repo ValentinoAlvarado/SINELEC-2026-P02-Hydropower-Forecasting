@@ -10,6 +10,7 @@ import yaml
 from hydropower_forecasting.models.timeseries_trainer import (
     TimeSeriesExperimentError,
     _select_common_origin_holdout,
+    is_common_horizon_support_error,
     quality_control_panel,
     run_experiment,
     validate_experiment_frame,
@@ -379,8 +380,9 @@ def test_daily_profile_declares_all_primary_horizons_and_mandatory_qc():
         )
     )
 
-    assert config["project"]["forecast_horizon_steps"] == [1, 3, 7, 14]
-    assert config["validation"]["common_origin_horizon_steps"] == 14
+    assert config["project"]["forecast_horizon_steps"] == [1, 3, 7]
+    assert config["project"]["optional_forecast_horizon_steps"] == [14]
+    assert config["validation"]["common_origin_horizon_steps"] == 7
     assert config["quality_control"]["required_before_every_model_run"] is True
     assert config["quality_control"]["target_imputation"] == "disabled"
     assert config["quality_control"]["drop_rows_to_hide_missingness"] is False
@@ -436,3 +438,35 @@ def test_qc_blocks_static_metadata_published_after_daily_forecast_origin():
         issue.startswith("invalid_static_regulation_metadata:")
         for issue in report["blocking_issues"]
     )
+
+
+def test_d14_support_blockers_are_distinguished_from_unrelated_model_failures():
+    assert is_common_horizon_support_error(
+        TimeSeriesExperimentError("Entities do not cover the common 14-step evaluation window.")
+    )
+    assert is_common_horizon_support_error(
+        TimeSeriesExperimentError("Entity plant_A has 360 eligible training steps; minimum_training_steps=365.")
+    )
+    assert is_common_horizon_support_error(
+        TimeSeriesExperimentError("No causally available training history for test entities: ['plant_A'].")
+    )
+    assert not is_common_horizon_support_error(
+        TimeSeriesExperimentError("CUDA-only Chronos2 experiment blocked: no CUDA GPU is visible.")
+    )
+
+
+def test_daily_optional_d14_is_not_required_to_run_core_horizons():
+    project_root = Path(__file__).resolve().parents[1]
+    config = yaml.safe_load(
+        (project_root / "configs" / "experiment_daily_mwh_autogluon.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+
+    required = config["project"]["forecast_horizon_steps"]
+    optional = config["project"]["optional_forecast_horizon_steps"]
+
+    assert required == [1, 3, 7]
+    assert optional == [14]
+    assert max(required) == config["validation"]["common_origin_horizon_steps"]
+    assert max(optional) > max(required)
