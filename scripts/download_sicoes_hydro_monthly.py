@@ -35,6 +35,12 @@ def build_payload(start: date, end: date, *, companies: str, generation_type: st
     ids = [item.strip() for item in companies.split(",") if item.strip()]
     if not ids:
         raise ValueError("companies must contain at least one ID")
+    invalid_ids = [item for item in ids if not item.isdigit()]
+    if invalid_ids:
+        raise ValueError(
+            "companies must contain numeric COES company IDs; invalid values: "
+            + ", ".join(invalid_ids)
+        )
     return {
         "fechaInicial": start.strftime("%d/%m/%Y"),
         "fechaFinal": end.strftime("%d/%m/%Y"),
@@ -88,7 +94,15 @@ class SICOESMeterListDownloader:
         response = session.post(LIST_URL, data=payload, headers={
             "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8"
         }, timeout=self.timeout)
-        response.raise_for_status()
+        if response.status_code >= 400:
+            # Preserve server diagnostics; never include request headers or cookies.
+            body = response.text[:3000]
+            raise RuntimeError(
+                f"COES /lista request failed: HTTP {response.status_code}; "
+                f"Content-Type={response.headers.get('Content-Type')!r}; "
+                f"response_bytes={len(response.content)}; "
+                f"response_body_first_3000_chars={body!r}"
+            )
         if not is_html_table_response(response):
             raise RuntimeError(
                 "Unexpected /lista response; expected HTML table, got "
