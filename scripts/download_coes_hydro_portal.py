@@ -272,9 +272,10 @@ def download_range(
                     "validation_url": exc.response.url,
                     "validation_content_type": exc.response.headers.get("Content-Type", ""),
                     "validation_response_bytes": len(exc.response.content),
-                    "validation_response_file": str(diagnostic_path.relative_to(ROOT)),
+                    "validation_response_file": str(diagnostic_path),
                     "validation_response_headers": safe_headers,
                 })
+                print(f"Validation diagnostic saved: {diagnostic_path}")
             elif isinstance(exc, COESExportError):
                 failure.update({
                     "validation_http_status": 200,
