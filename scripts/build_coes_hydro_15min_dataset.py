@@ -52,8 +52,11 @@ def load_approved_crosswalk(path: Path, require_verified_unit: bool) -> dict[str
     if require_verified_unit:
         approved = approved.loc[approved["unit_status"].str.upper().eq("VERIFIED")]
     approved = approved.loc[approved["technology"].str.casefold().str.contains("hydro")]
+    approved = approved.loc[approved["measurement_boundary"].str.strip().ne("")]
     if approved.empty:
-        raise ValueError("No approved hydro point mappings with verified measurement units.")
+        raise ValueError(
+            "No approved hydro point mappings with verified units and non-empty measurement boundaries."
+        )
     if approved["ptomedicodi"].duplicated().any():
         raise ValueError("Crosswalk has duplicate approved point codes.")
     return {r["ptomedicodi"]: r.to_dict() for _, r in approved.iterrows()}
@@ -141,6 +144,7 @@ def build_target(
                     "entity_id": mapping["entity_id"],
                     "plant_name": mapping["plant_name"],
                     "ptomedicodi": point,
+                    "measurement_boundary": mapping["measurement_boundary"],
                     "interval_start": interval_start,
                     "interval_end": interval_end,
                     "forecast_origin": interval_start - pd.Timedelta(1, unit="ns"),
@@ -178,6 +182,10 @@ def build_target(
         },
         "row_count": len(frame),
         "entity_count": int(frame["entity_id"].nunique()),
+        "point_codes": sorted(frame["ptomedicodi"].astype(str).unique().tolist()),
+        "measurement_boundaries": sorted(
+            frame["measurement_boundary"].astype(str).unique().tolist()
+        ),
         "date_min": str(frame["observed_at"].min()),
         "date_max": str(frame["observed_at"].max()),
         "sources": source_audit,
