@@ -23,6 +23,8 @@ def cohort(start="2025-03-01", end="2025-03-02"):
         "plant_name": "Hydro Plant 1",
         "operation_start_date": start,
         "operation_end_date": end,
+        "operation_window_status": "VERIFIED",
+        "operation_window_source_ref": "https://example.invalid/official-operating-record",
         "approval_status": "APPROVED",
         "identity_status": "VERIFIED",
         "target_unit_status": "VERIFIED",
@@ -73,6 +75,10 @@ def test_calendar_spine_is_daily_and_uses_approved_operating_bounds():
     ]
     assert calendar["operation_start_date"].eq("2025-03-01").all()
     assert calendar["operation_end_date"].eq("2025-03-02").all()
+    assert calendar["operation_window_status"].eq("VERIFIED").all()
+    assert calendar["operation_window_source_ref"].eq(
+        "https://example.invalid/official-operating-record"
+    ).all()
     assert calendar["regulation_regime"].eq("seasonal_reservoir").all()
     assert calendar["effective_capacity_mw"].eq(50.0).all()
     assert calendar["gross_head_m"].eq(100.0).all()
