@@ -25,6 +25,10 @@ def cohort(start="2025-03-01", end="2025-03-02"):
         "operation_end_date": end,
         "approval_status": "APPROVED",
         "identity_status": "VERIFIED",
+        "target_unit_status": "VERIFIED",
+        "power_statistic_status": "VERIFIED",
+        "measurement_boundary_status": "VERIFIED",
+        "target_availability_status": "VERIFIED",
     }])
 
 
