@@ -21,7 +21,8 @@ def test_month_windows_respect_partial_first_and_last_month():
 def test_payload_uses_explicit_hydro_filters_and_gridvia_form_contract():
     payload = build_payload(
         date(2025, 1, 1), date(2025, 1, 31), companies="12,34",
-        generation_type="HYDRO_ID", central="ALL", export_type="3",
+        generation_type="HYDRO_ID", central="ALL",
+        parameter_id="ACTIVE_PARAMETER_ID", export_type="3",
     )
     assert payload == {
         "fechaInicial": "01/01/2025",
@@ -29,7 +30,7 @@ def test_payload_uses_explicit_hydro_filters_and_gridvia_form_contract():
         "empresas": "12,34",
         "tiposGeneracion": "HYDRO_ID",
         "central": "ALL",
-        "parametros": "1",
+        "parametros": "ACTIVE_PARAMETER_ID",
         "tipo": "3",
     }
 
@@ -83,7 +84,7 @@ class FakeSession:
 def test_downloader_preserves_raw_response_and_manifest(tmp_path, monkeypatch):
     downloader = SICOESHydroDownloader(
         tmp_path, companies="12", generation_type="HYDRO", central="ALL",
-        pause_seconds=0,
+        parameter_id="ACTIVE_PARAMETER_ID", pause_seconds=0,
     )
     session = FakeSession()
     monkeypatch.setattr(downloader, "_new_session", lambda: session)
@@ -95,9 +96,51 @@ def test_downloader_preserves_raw_response_and_manifest(tmp_path, monkeypatch):
     manifest = tmp_path / "sicoes_hydro_20250101_20250131.manifest.json"
     assert raw.read_bytes() == b"Medifecha,Ptomedicodi,H1\n,123,10.2\n"
     assert manifest.exists()
+    manifest_json = __import__("json").loads(manifest.read_text(encoding="utf-8"))
+    assert manifest_json["filters"]["parameter_id"] == "ACTIVE_PARAMETER_ID"
+    assert manifest_json["filters"]["company_ids"] == "12"
     manifest_bytes = manifest.read_bytes()
     assert manifest_bytes.endswith(bytes([10]))
     import json
     json.loads(manifest_bytes)
     assert any(call[0] == "POST" and call[1].endswith("/validarexportacion") for call in session.calls)
     assert any(call[0] == "POST" and call[1].endswith("/exportar") for call in session.calls)
+
+
+
+def test_cache_is_invalidated_when_filter_ids_change(tmp_path, monkeypatch):
+    import hashlib
+    import json
+
+    old_raw = b"old raw export"
+    raw_path = tmp_path / "sicoes_hydro_20250101_20250131.csv"
+    manifest_path = tmp_path / "sicoes_hydro_20250101_20250131.manifest.json"
+    raw_path.write_bytes(old_raw)
+    manifest_path.write_text(json.dumps({
+        "window_start": "2025-01-01",
+        "window_end": "2025-01-31",
+        "filters": {
+            "company_ids": "OLD_COMPANY",
+            "generation_type_id": "HYDRO",
+            "central_filter_id": "ALL",
+            "parameter_id": "OLD_PARAMETER",
+            "export_type": "3",
+        },
+        "raw_sha256": hashlib.sha256(old_raw).hexdigest(),
+    }), encoding="utf-8")
+
+    downloader = SICOESHydroDownloader(
+        tmp_path, companies="12", generation_type="HYDRO", central="ALL",
+        parameter_id="ACTIVE_PARAMETER_ID", pause_seconds=0,
+    )
+    session = FakeSession()
+    monkeypatch.setattr(downloader, "_new_session", lambda: session)
+    monkeypatch.setattr("scripts.download_sicoes_hydro_monthly.time.sleep", lambda _: None)
+
+    result = downloader.run(date(2025, 1, 1), date(2025, 1, 31))
+
+    assert result[0]["cache"] == "MISS"
+    assert any(call[0] == "POST" and call[1].endswith("/exportar") for call in session.calls)
+    refreshed = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert refreshed["filters"]["company_ids"] == "12"
+    assert refreshed["filters"]["parameter_id"] == "ACTIVE_PARAMETER_ID"

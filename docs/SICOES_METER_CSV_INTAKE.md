@@ -23,14 +23,20 @@ python scripts/download_sicoes_hydro_monthly.py `
   --date-from 2018-01-01 --date-to 2025-12-31 `
   --companies "<COES COMPANY IDS>" `
   --generation-type "<HYDRO GENERATION TYPE ID>" `
-  --central "<ALL OR SELECTED CENTRAL FILTER ID>"
+  --central "<ALL OR SELECTED CENTRAL FILTER ID>" `
+  --parameter "<EXACT ACTIVE-POWER PARAMETER ID>"
 ```
 
 The script downloads partial or complete calendar months, retries once with a
 new session, skips files only when their manifest SHA-256 still matches, and
 stores the original response bytes plus a per-window manifest. An optional
 session cookie can be supplied through the `COES_COOKIE` environment variable.
-The filter IDs must be copied from the live SICOES controls; do not guess them.
+All four filter inputs must be copied from the live SICOES controls; do not guess
+or borrow IDs from the dispatch API or another COES screen. The parameter ID
+is mandatory and is recorded per file; there is no implicit default parameter.
+A successful HTTP response is not enough: inspect the CSV header/content and
+manifest before using the data. The cache is reusable only when the date window,
+all selected filter IDs and the CSV SHA-256 match.
 A successful HTTP response is not enough: inspect the CSV header/content and
 manifest before using the data. The download process preserves blank dates
 unchanged; the validator records the requested window start as a separate
@@ -40,6 +46,7 @@ provisional anchor for each undated row.
 
 1. Select an explicit date window in the portal and choose the hydro company,
    generation type, central (where available) and active-generation parameter.
+   Record the exact option values (not only their visible labels) for all four filters.
 2. Export CSV and store each original response under
    `data/raw/coes/sicoes_generation_meter/` without editing it.
 3. Keep the exact submitted filters, endpoint, retrieval timestamp, HTTP status,

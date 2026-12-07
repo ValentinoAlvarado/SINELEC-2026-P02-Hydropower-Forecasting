@@ -38,14 +38,15 @@ def month_windows(start: date, end: date):
 
 
 def build_payload(start: date, end: date, *, companies: str,
-                  generation_type: str, central: str, export_type: str) -> dict[str, str]:
+                  generation_type: str, central: str, parameter_id: str,
+                  export_type: str) -> dict[str, str]:
     return {
         "fechaInicial": start.strftime("%d/%m/%Y"),
         "fechaFinal": end.strftime("%d/%m/%Y"),
         "empresas": companies,
         "tiposGeneracion": generation_type,
         "central": central,
-        "parametros": "1",
+        "parametros": parameter_id,
         "tipo": export_type,
     }
 
@@ -64,13 +65,15 @@ def is_csv_response(response: requests.Response) -> bool:
 
 class SICOESHydroDownloader:
     def __init__(self, output_dir: Path, *, companies: str,
-                 generation_type: str, central: str, export_type: str = "3",
+                 generation_type: str, central: str, parameter_id: str,
+                 export_type: str = "3",
                  pause_seconds: float = 2.5, timeout: int = 120,
                  cookie: str | None = None):
         self.output_dir = Path(output_dir)
         self.companies = companies
         self.generation_type = generation_type
         self.central = central
+        self.parameter_id = parameter_id
         self.export_type = export_type
         self.pause_seconds = pause_seconds
         self.timeout = timeout
@@ -125,10 +128,27 @@ class SICOESHydroDownloader:
             stem = f"sicoes_hydro_{window_start:%Y%m%d}_{window_end:%Y%m%d}"
             raw_path = self.output_dir / f"{stem}.csv"
             manifest_path = self.output_dir / f"{stem}.manifest.json"
+            expected_filters = {
+                "company_ids": self.companies,
+                "generation_type_id": self.generation_type,
+                "central_filter_id": self.central,
+                "parameter_id": self.parameter_id,
+                "export_type": self.export_type,
+            }
             if raw_path.is_file() and manifest_path.is_file():
-                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-                if manifest.get("raw_sha256") == hashlib.sha256(raw_path.read_bytes()).hexdigest():
-                    results.append({**manifest, "cache": "HIT"})
+                try:
+                    cached_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                    cache_matches = (
+                        cached_manifest.get("window_start") == window_start.isoformat()
+                        and cached_manifest.get("window_end") == window_end.isoformat()
+                        and cached_manifest.get("filters") == expected_filters
+                        and cached_manifest.get("raw_sha256")
+                        == hashlib.sha256(raw_path.read_bytes()).hexdigest()
+                    )
+                except (OSError, json.JSONDecodeError, TypeError):
+                    cache_matches = False
+                if cache_matches:
+                    results.append({**cached_manifest, "cache": "HIT"})
                     continue
 
             last_error = None
@@ -151,13 +171,7 @@ class SICOESHydroDownloader:
                         "retrieved_at_utc": datetime.now(timezone.utc).isoformat(),
                         "window_start": window_start.isoformat(),
                         "window_end": window_end.isoformat(),
-                        "filters": {
-                            "company_ids": self.companies,
-                            "generation_type_id": self.generation_type,
-                            "central_filter_id": self.central,
-                            "parameter_id": "1",
-                            "export_type": self.export_type,
-                        },
+                        "filters": expected_filters,
                         "http": {
                             "download_status": response.status_code,
                             "validation_status": validation_status,
@@ -223,6 +237,8 @@ def main() -> int:
                         help="Exact COES generation-type ID selected in SICOES")
     parser.add_argument("--central", required=True,
                         help="Exact COES central-filter value selected in SICOES")
+    parser.add_argument("--parameter", required=True,
+                        help="Exact COES meter parameter ID selected in the SICOES parameter filter")
     parser.add_argument("--export-type", default="3",
                         help="COES export format ID; Gridvia uses 3 for CSV")
     parser.add_argument("--output-dir", type=Path,
@@ -237,7 +253,8 @@ def main() -> int:
     downloader = SICOESHydroDownloader(
         args.output_dir, companies=args.companies,
         generation_type=args.generation_type, central=args.central,
-        export_type=args.export_type, pause_seconds=args.pause_seconds,
+        parameter_id=args.parameter, export_type=args.export_type,
+        pause_seconds=args.pause_seconds,
         timeout=args.timeout, cookie=os.getenv(args.cookie_env),
     )
     results = downloader.run(args.date_from, args.date_to)
