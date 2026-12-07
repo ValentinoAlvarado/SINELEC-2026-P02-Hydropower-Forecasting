@@ -37,11 +37,10 @@ MW_KNOWN = [
 DAILY_PAST = ["ana_hydrology_daily__streamflow_m3_s"]
 DAILY_REGULATION_LEVELS = [
     "run_of_river",
-    "pondage",
-    "daily_regulation",
-    "weekly_regulation",
-    "seasonal_regulation",
-    "multi_day_regulation",
+    "intraday_pondage",
+    "short_term_reservoir",
+    "seasonal_reservoir",
+    "multiannual_reservoir",
 ]
 DAILY_STATIC_FEATURES = [
     *(f"plant_regulation_regime__{level}" for level in DAILY_REGULATION_LEVELS),
@@ -158,7 +157,7 @@ def frame_daily() -> pd.DataFrame:
             "plant_name": ["Plant A"] * 6,
             "operation_start_date": ["2025-01-01"] * 6,
             "operation_end_date": ["2025-01-06"] * 6,
-            "regulation_regime": ["seasonal_regulation"] * 6,
+            "regulation_regime": ["seasonal_reservoir"] * 6,
             "regulation_regime_status": ["VERIFIED"] * 6,
             "effective_capacity_mw": [50.0] * 6,
             "gross_head_m": [100.0] * 6,
@@ -196,7 +195,7 @@ def test_accepts_daily_energy_target_as_separate_predictor_profile():
     assert known == DAILY_KNOWN
     assert result["generation_energy_mwh"].dtype.kind in "fi"
     assert known == DAILY_KNOWN
-    assert result["plant_regulation_regime__seasonal_regulation"].eq(1.0).all()
+    assert result["plant_regulation_regime__seasonal_reservoir"].eq(1.0).all()
     assert result["plant_static__effective_capacity_mw"].eq(50.0).all()
     assert result["plant_static__gross_head_m"].eq(100.0).all()
 
