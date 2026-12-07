@@ -53,6 +53,13 @@ Known covariates determinísticas activas del perfil diario:
 - `calendar__month_cos`
 - `calendar__is_weekend`
 
+Known covariates de regulación estática, activas solo tras verificación de la cohorte:
+- Régimen de regulación `regulation_regime`, codificado one-hot en `plant_regulation_regime__*` con niveles preespecificados.
+- Potencia efectiva `effective_capacity_mw` y salto bruto `gross_head_m`, representados como `plant_static__effective_capacity_mw` y `plant_static__gross_head_m`.
+- Requieren estado `VERIFIED`, `metadata_available_at`, `metadata_valid_from` y `metadata_valid_to`; se verifica disponibilidad antes del origen y vigencia para cada fecha.
+
+Esta implementación expande los metadatos como known covariates en cada timestamp; no afirma que Chronos-2 consuma AutoGluon native static_features. Si el régimen/capacidad/salto cambian en el tiempo, la entidad debe dividirse en épocas de validez o construirse un registro versionado antes de entrenar. Los niveles no clasificados bloquean el ajuste.
+
 Known covariates externas candidatas, pero deshabilitadas: pronósticos NWP de precipitación/temperatura, pronósticos operativos de caudal, despacho programado, indisponibilidad programada y liberación programada. Requieren forecast vintage con `issue_time`/ `available_at <= forecast_origin` y `valid_time` igual al día objetivo.
 
 **Condición del target:** el daily MWh debe ser energía integrada sobre un día completo y una frontera de medida constante. Si se deriva de 96 intervalos de potencia en MW, cada valor debe ser la potencia media de su intervalo, la unidad debe estar verificada y no debe faltar ningún intervalo: `MWh_day = sum(P_avg_MW × 0.25 h)`. No se convierten valores instantáneos ni se imputan huecos para cerrar la suma. Para las fuentes COES actualmente auditadas no existe todavía fecha de disponibilidad de etiqueta validada ni reconciliación central–medidor aprobada; este perfil está configurado, pero permanece en HOLD.
