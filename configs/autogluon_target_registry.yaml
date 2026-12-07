@@ -9,9 +9,10 @@ autogluon:
   item_id_column: entity_id
   target_history_policy: AutoGluon consumes the target's own history; do not duplicate its lags as exogenous covariates.
   horizon_policy: one prediction_length per fitted predictor; every additional horizon requires a separate run/model.
-  primary_daily_horizons_steps: [1, 3, 7, 14]
-  primary_daily_horizon_semantics: D+1, D+3, D+7, D+14 calendar days
-  common_origin_policy: all daily horizons share the origin immediately before the first day of a reserved 14-day evaluation window.
+  primary_daily_horizons_steps: [1, 3, 7]
+  optional_daily_horizons_steps: [14]
+  primary_daily_horizon_semantics: D+1, D+3 and D+7 calendar days; D+14 is added only when the approved panel supports a 14-day common evaluation window.
+  common_origin_policy: D+1/D+3/D+7 share a 7-day terminal window; if D+14 coverage and training history are sufficient, all four horizons share the same 14-day terminal window.
   timezone: America/Lima
   default_target_profile: primary_daily_energy_mwh
   forecast_origin_policy: interval_start_minus_1ns
