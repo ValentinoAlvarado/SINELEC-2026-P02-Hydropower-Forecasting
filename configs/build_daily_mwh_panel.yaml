@@ -44,6 +44,8 @@ quality_control:
 
 scientific_gates:
   approved_plant_cohort: false
+  verified_operational_window_dates: false
+  verified_operational_window_source_reference: false
   verified_meter_point_to_plant_identity: false
   verified_target_unit_mw: false
   verified_interval_power_statistic: false
