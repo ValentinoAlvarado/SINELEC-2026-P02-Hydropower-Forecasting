@@ -1,0 +1,54 @@
+project_id: SINELEC-2026-P02
+timezone: America/Lima
+status_root: outputs/daily_panel_build
+
+data:
+  cohort_file: data/interim/cohort/approved_hydro_daily_cohort.csv
+  interval_target_file: data/interim/coes_hydro_15min/coes_hydro_active_power_15min.csv
+  output_file: data/processed/coes_hydro_daily/multisource_training_table.csv
+
+target:
+  variable: generation_energy_mwh
+  unit: MWh/day
+  interval_minutes: 15
+  source_target_column: active_power_mw_15min
+  source_target_unit: MW
+  source_value_statistic: interval_average_power
+  power_statistic_status: UNVERIFIED
+  unit_status: UNVERIFIED
+  measurement_boundary_status: UNVERIFIED
+  target_availability_semantics_status: UNVERIFIED
+  aggregation_rule: sum(interval_average_MW * interval_duration_hours)
+  complete_day_required: true
+  expected_intervals_per_day: 96
+  missing_interval_policy: preserve_nan
+  zero_generation_policy: accept_only_96_explicit_measured_zero_intervals
+
+covariates:
+  - source_id: ana_hydrology_daily
+    path: data/interim/covariates/ana_hydrology_daily.csv
+    value_columns: [streamflow_m3_s]
+    max_event_age: 7D
+    crosswalk_status: UNVERIFIED
+    required: true
+  - source_id: senamhi_station_daily
+    path: data/interim/covariates/senamhi_station_daily.csv
+    value_columns: [precipitation_mm, air_temperature_mean_c]
+    max_event_age: 7D
+    crosswalk_status: UNVERIFIED
+    required: true
+
+quality_control:
+  experiment_config: configs/experiment_daily_mwh_autogluon.yaml
+  report_root: outputs/quality_control_daily
+
+scientific_gates:
+  approved_plant_cohort: false
+  verified_meter_point_to_plant_identity: false
+  verified_target_unit_mw: false
+  verified_interval_power_statistic: false
+  verified_meter_measurement_boundary: false
+  verified_target_publication_availability: false
+  verified_ana_station_to_basin_to_plant_crosswalk: false
+  verified_senamhi_station_to_basin_to_plant_crosswalk: false
+  source_reuse_and_licensing_approved: false
