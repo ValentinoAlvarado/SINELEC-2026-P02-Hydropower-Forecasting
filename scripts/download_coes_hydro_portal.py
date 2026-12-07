@@ -23,7 +23,9 @@ import requests
 ROOT = Path(__file__).resolve().parents[1]
 BASE = "https://www.coes.org.pe/Portal/mediciones/medidoresgeneracion"
 GENERATION_TYPE_HYDRO = "1"
-DOWNLOAD_TYPE = "3"
+COES_MEASUREMENT_GROUP = "1"
+ACTIVE_POWER_PARAMETER = "1"  # COES portal option: Potencia Activa (MW)
+DOWNLOAD_TYPE = "3"  # CSV export
 DEFAULT_RAW_DIR = ROOT / "data" / "raw" / "coes" / "medidores_generacion_portal"
 
 # Company identifiers retained from the working Gridvia export configuration.
@@ -60,7 +62,8 @@ def build_payload(start_ddmmyyyy: str, end_ddmmyyyy: str) -> dict[str, str]:
         "empresas": EMPRESAS,
         "tiposGeneracion": GENERATION_TYPE_HYDRO,
         "central": "1",
-        "parametros": "1",
+        "parametros": COES_MEASUREMENT_GROUP,
+        "central": ACTIVE_POWER_PARAMETER,
         "tipo": DOWNLOAD_TYPE,
     }
 
