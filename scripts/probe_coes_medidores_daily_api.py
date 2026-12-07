@@ -24,22 +24,45 @@ def inspect_payload(payload: Any, requested_date: date) -> dict[str, Any]:
     if not isinstance(payload, list):
         raise ValueError(f"Expected JSON array, received {type(payload).__name__}")
     rows = [row for row in payload if isinstance(row, dict)]
-    dates = sorted({str(row.get("Medifecha", ""))[:10] for row in rows if row.get("Medifecha")})
-    date_matches = [row for row in rows if str(row.get("Medifecha", ""))[:10] == requested_date.isoformat()]
+    keys = sorted({key for row in rows for key in row})
+    date_fields = [
+        key for key in keys
+        if any(token in key.casefold() for token in ("fecha", "date", "periodo"))
+    ]
+    date_samples = {
+        key: sorted({str(row.get(key))[:40] for row in rows if row.get(key) is not None})[:8]
+        for key in date_fields
+    }
+    medifecha_key = next((key for key in keys if key.casefold() == "medifecha"), None)
+    dates = sorted({
+        str(row.get(medifecha_key))[:10]
+        for row in rows if medifecha_key and row.get(medifecha_key)
+    })
+    date_matches = [
+        row for row in rows
+        if medifecha_key and str(row.get(medifecha_key, ""))[:10] == requested_date.isoformat()
+    ]
+    interval_rows = [row for row in rows if all(field in row for field in INTERVAL_FIELDS)]
     return {
         "requested_date": requested_date.isoformat(),
         "row_count": len(rows),
         "response_dates": dates,
         "matching_date_rows": len(date_matches),
+        "rows_with_96_interval_fields": len(interval_rows),
         "has_96_interval_schema": bool(date_matches) and all(
             all(field in row for field in INTERVAL_FIELDS) for row in date_matches
         ),
+        "top_level_keys": keys[:100],
+        "date_field_names": date_fields,
+        "date_field_samples": date_samples,
+        "sample_rows": rows[:2],
         "sample_identity_fields": [
             {key: row.get(key) for key in (
-                "Medifecha", "Ptomedicodi", "Ptomedielenomb", "Emprcodi",
-                "Emprnomb", "Central", "Tipoinfocodidesc", "Indicador"
+                "Medifecha", "DatePeriodo", "FechaFila", "Ptomedicodi",
+                "Ptomedielenomb", "Emprcodi", "Emprnomb", "Central",
+                "Tipoinfocodidesc", "Indicador", "TptoMediCodi"
             )}
-            for row in date_matches[:3]
+            for row in rows[:3]
         ],
     }
 
