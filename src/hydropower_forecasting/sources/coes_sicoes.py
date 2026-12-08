@@ -4,7 +4,7 @@ import calendar
 from datetime import date
 from pathlib import Path
 from hydropower_forecasting.sources.base import AcquisitionWindow, DataSource
-from scripts.download_sicoes_hydro_monthly import SICOESMeterListDownloader
+from hydropower_forecasting.sources.coes_sicoes_downloader import SICOESMeterListDownloader
 
 class COESSICOESSource(DataSource):
     source_id = "coes_sicoes_generation_meters"

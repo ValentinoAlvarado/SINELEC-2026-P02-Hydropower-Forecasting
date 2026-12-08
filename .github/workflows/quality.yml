@@ -39,16 +39,22 @@ jobs:
         run: python scripts/audit_repository_secrets.py
       - name: Check patch whitespace
         run: git diff --check
-      - name: Compile COES SICOES acquisition and parser
+      - name: Verify independent source-adapter imports
         run: |
+          python -c "from hydropower_forecasting.sources.ana import ANAExportAdapter; print('ANA_IMPORT_OK')"
+          python -c "from hydropower_forecasting.sources.senamhi import SENAMHIExportAdapter; print('SENAMHI_IMPORT_OK')"
+          python -c "from hydropower_forecasting.sources.coes_sicoes import COESSICOESSource; print('SICOES_IMPORT_OK')"
+          python -c "from hydropower_forecasting.sources import ANAExportAdapter, COESSICOESSource, SENAMHIExportAdapter; print('PUBLIC_SOURCE_API_OK')"
+      - name: Compile COES SICOES library and compatibility entry points
+        run: |
+          python -m py_compile src/hydropower_forecasting/sources/coes_sicoes_downloader.py
+          python -m py_compile src/hydropower_forecasting/sources/coes_sicoes_html.py
           python -m py_compile scripts/download_sicoes_hydro_monthly.py
           python -m py_compile scripts/parse_coes_sicoes_meter_html.py
           python -m py_compile scripts/build_sicoes_hydro_daily_profiles.py
           python -m py_compile scripts/prepare_sicoes_hydro_intervals.py
-      - name: Run tests
-        run: |
-          mkdir -p outputs/test-results
-          python -m pytest -vv --tb=long --junitxml=outputs/test-results/junit.xml
+      - name: Run full test suite
+        run: python -m pytest -q
       - name: Validate data pipeline state
         run: python scripts/validate_data.py
       - name: Exercise experiment runner HOLD contract
