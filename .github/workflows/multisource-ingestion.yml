@@ -1,63 +1,11 @@
-name: p02-multisource-ingestion
-
+name: p02-multisource-ingestion-retired
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - feature/coes-meter-export-ingestion-gate
-      - feature/p02-multisource-data-ingestion
-      - integration/p02-unified-research-pipeline
-    paths:
-      - .github/workflows/multisource-ingestion.yml
-      - scripts/ingest_official_sources.py
-      - scripts/build_static_multisource_silver.py
-      - src/hydropower_forecasting/data/static_multisource_silver.py
-      - tests/test_static_multisource_silver.py
-
-permissions:
-  contents: read
-  actions: write
-
 jobs:
-  acquire-official-data:
+  retired:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - name: Download OSINERGMIN and MINEM official resources
-        id: ingest
-        continue-on-error: true
-        run: python scripts/ingest_official_sources.py --source all
-      - name: Install package before Silver processing
-        run: python -m pip install -e .
-      - name: Build Silver MINEM and OSINERGMIN tables with checksum and redaction gates
-        id: silver
-        run: |
-          if [ -f data/manifests/external/multisource_ingestion_summary.json ]; then
-            python scripts/build_static_multisource_silver.py \
-              --raw-dir data/raw/external \
-              --summary data/manifests/external/multisource_ingestion_summary.json \
-              --output-dir data/interim/external/silver
-          else
-            echo "No acquisition summary; Silver build not attempted."
-            exit 2
-          fi
-      - name: Upload raw data, Silver tables and provenance manifests
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: p02-official-multisource-data
-          path: |
-            data/raw/external/**
-            data/manifests/external/**
-            data/interim/external/silver/**
-          if-no-files-found: warn
-          retention-days: 30
-      - name: Report acquisition outcome
-        if: always()
-        run: |
-          echo "The artifact contains any successfully acquired raw source files and manifests."
-          echo "Review data/manifests/external/multisource_ingestion_summary.json before use."
+      - run: |
+          echo "This workflow no longer downloads MINEM or OSINERGMIN."
+          echo "Use p02-rebuild-existing-minem-osinergmin-silver to reuse artifact 16128402558."
+          exit 1
