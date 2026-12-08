@@ -200,6 +200,21 @@ def _compare_artifacts(
             f"faltantes={sorted(wide_keys - long_keys)}"
         )
 
+    if long_ids != wide_ids:
+        raise ValueError(
+            "El long-form no cubre las mismas centrales que el wide: "
+            f"faltantes={sorted(wide_ids - long_ids)}; "
+            f"no esperadas={sorted(long_ids - wide_ids)}"
+        )
+
+    long_record_counts: Counter[str] = Counter()
+    long_central_ids_by_key: dict[str, set[str]] = {}
+    for item in long_rows:
+        key = str(item.get("field_key") or "").strip()
+        central_id = str(item.get("central_id") or "").strip()
+        long_record_counts[key] += 1
+        long_central_ids_by_key.setdefault(key, set()).add(central_id)
+
     long_wide_disagreements: dict[str, int] = {}
     for key in sorted(wide_keys):
         count = 0
@@ -219,6 +234,10 @@ def _compare_artifacts(
         "long_wide_disagreement_centrals": long_wide_disagreements,
         "long_form_unique_centrals": len(long_ids),
         "long_form_rows": len(long_rows),
+        "long_records_by_key": dict(long_record_counts),
+        "long_centrals_by_key": {
+            key: len(long_central_ids_by_key.get(key, set())) for key in sorted(wide_keys)
+        },
         "dictionary_properties": len(dictionary_rows),
     }
 
@@ -527,6 +546,12 @@ def build_assessment(
                 if n_nonmissing else 0.0
             ),
             "long_wide_disagreement_centrals": long_disagreement,
+            "n_long_records": (
+                artifact_audit["long_records_by_key"].get(field_key, 0) if artifact_audit else ""
+            ),
+            "n_long_centrals": (
+                artifact_audit["long_centrals_by_key"].get(field_key, 0) if artifact_audit else ""
+            ),
             "numeric_min_candidate": row.get("numeric_min_candidate", ""),
             "numeric_max_candidate": row.get("numeric_max_candidate", ""),
             "physical_relevance": classified["physical_relevance"],
