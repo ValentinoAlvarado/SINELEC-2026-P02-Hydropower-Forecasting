@@ -44,16 +44,9 @@ uv sync --python .\.venv\Scripts\python.exe --extra dev --extra autogluon --extr
 ```
 Los tests de contrato pueden ejecutarse sin GPU; el entrenamiento real requiere una GPU NVIDIA CUDA visible.
 
-## Flujo Jupyter — RAW → Bronze → Silver
+## Procesamiento posterior (opcional)
 
-El flujo de preparación de datos se ejecuta desde **[notebooks/02_bronze_silver_processing.ipynb](notebooks/02_bronze_silver_processing.ipynb)**. Descarga el paquete `P02_DATA_DELIVERY_2026-12-08.zip` y guárdalo en `data/inbox/`. Al ejecutar el notebook:
-
-- preserva el paquete y los originales COES HTML, MINEM CSV/XLSX y OSINERGMIN GeoJSON en `data/raw/`, con verificación SHA-256 y sin sobrescrituras;
-- construye Bronze para perfiles COES y las fuentes institucionales;
-- genera Silver COES diario y Silver MINEM/OSINERGMIN, además de cobertura y manifiestos;
-- registra ANA y PISCO como fuentes sin observaciones cuando sus adquisiciones están bloqueadas.
-
-La ejecución verificada con el paquete de entrega produjo 489,600 filas Bronze COES, 5,100 perfiles Silver completos de noviembre de 2026, 482 registros MINEM de capacidad, 8,840 empresas y 125 registros OSINERGMIN. **Esto no habilita Gold ni entrenamiento**: el objetivo reportado, la frontera/unidad, los términos de reutilización y la agregación por central requieren aprobación. No se versionan datos de `data/raw/`, `data/bronze/` ni `data/interim/`.
+El notebook `notebooks/02_bronze_silver_processing.ipynb` se conserva únicamente como flujo de procesamiento opcional para cuando decidas construir Bronze/Silver. No forma parte de la adquisición RAW ni es requisito para conservar los originales. No ejecutarlo si el objetivo de la corrida es solo adquisición.
 
 ## Ejecución
 ```bash
