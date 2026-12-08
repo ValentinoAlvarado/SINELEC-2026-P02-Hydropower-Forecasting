@@ -90,8 +90,7 @@ El cliente obtiene el inventario de puntos de ANA_WMS/IDEP y la capa específica
 Después de descargar el catálogo nacional, reutiliza el CSV existente para clasificar estaciones por tipo y subtipo, sin volver a consultar ANA:
 
 ```powershell
-python scripts/profile_ana_station_catalog.py \
-  --input data/interim/ana/ana_station_candidates_20261208T082255.334171Z.csv
+python scripts/profile_ana_station_catalog.py --input data/interim/ana/ana_station_candidates_20261208T082255.334171Z.csv
 ```
 
 Genera una versión derivada y un perfil JSON en `data/interim/ana/catalog_audits/`; conserva intacto el CSV original. Distingue candidatos hidrométricos, pluviométricos y climáticos no confirmados como pluviométricos. No adquiere series históricas ni autoriza entrenamiento.
