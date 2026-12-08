@@ -356,7 +356,7 @@ La fase mantiene Gold y entrenamiento en HOLD hasta aprobar el target diario ofi
 
 ## Interfaz experimental — tres notebooks
 
-1. [01_raw_bronze_silver.ipynb](notebooks/01_raw_bronze_silver.ipynb) — adquisición/auditoría de fuentes COES: exportaciones históricas de 15 minutos (BRONZE/SILVER) y fichas técnicas SICOES (extracción, perfil de 44 atributos, clasificación de ingeniería, cruces de integridad y manifiesto SHA-256).
+1. [01_raw_bronze_silver.ipynb](notebooks/01_raw_bronze_silver.ipynb) — adquisición/auditoría de fuentes COES: exportaciones históricas de 15 minutos (BRONZE/SILVER), fichas técnicas SICOES (perfil y clasificación de 44 atributos) y auditoría CDispatch Charcani opt-in.
 2. [02_silver_gold.ipynb](notebooks/02_silver_gold.ipynb) — screening de series, auditoría de cohortes/crosswalk y compuerta metrológica GOLD.
 3. [03_gold_model_evaluation.ipynb](notebooks/03_gold_model_evaluation.ipynb) — baseline, readiness, entrenamiento y evaluación opt-in.
 
