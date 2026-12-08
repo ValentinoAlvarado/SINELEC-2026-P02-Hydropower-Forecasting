@@ -16,6 +16,30 @@ sources:
     blockers: [meter_to_unit_plant_identity, verified_quantity_unit_boundary, daily_official_energy_coverage]
     training_authorized: false
 
+  coes_portal_wide_15min_candidate:
+    institution: COES
+    role: candidate_15min_active_power_input_not_canonical_daily_target
+    portal: https://sicoes.coes.org.pe/Portal/mediciones/medidoresgeneracion
+    repository_exporter: scripts/download_coes_hydro_portal.py
+    exporter_generation_type_code: "1"
+    exporter_parameter_code: "1"
+    exporter_parameter_label: Potencia Activa (MW)
+    sample_file: 2018-2019.csv
+    sample_period: "2018-01-01/2019-12-31"
+    sample_rows: 70080
+    sample_measurement_columns: 173
+    sample_sha256: f17b30bc90097cb685e292a7f55026a5a03e73a49761891701397917be06af11
+    acquisition_status: USER_FILE_RECEIVED_STRUCTURAL_AUDIT_PASS
+    unit_status: VERIFY_FILE_PROVENANCE
+    interval_statistic_status: UNVERIFIED
+    timezone: America/Lima_candidate
+    interval_convention: interval_end_candidate
+    daily_energy_formula_if_interval_mean_mw: "MWh/day = 0.25 * sum(96 quarter-hour MW values)"
+    identity_status: UNVERIFIED_SOURCE_COLUMN_LABELS
+    parent_child_aggregation_status: HOLD_NO_DOUBLE_COUNT_AUDIT_REQUIRED
+    gold_authorized: false
+    training_authorized: false
+
   ana_snirh:
     institution: ANA
     portal: https://snirh.ana.gob.pe/observatoriosnirh/Index.aspx
@@ -27,8 +51,10 @@ sources:
     spatial_resolution: station_point_or_hydrographic_layer
     access_requirements: public_observatory; verify export conditions per layer
     license_status: review_per_resource
-    acquisition_status: IMPORT_INTERFACE_ONLY
+    acquisition_status: AUTOMATED_TIMEOUT_MANUAL_VIEWER_AND_ANDREA_FALLBACK
     current_raw_assets: false
+    candidate_station_layer: Mantaro_37_hydrometric_stations
+    contact: snirh@ana.gob.pe
     scientific_status: HOLD
     training_authorized: false
 
@@ -43,8 +69,9 @@ sources:
     units_and_frequency: source_declared_only
     spatial_resolution: station_point
     license_status: not_explicitly_found_review_required
-    acquisition_status: IMPORT_INTERFACE_ONLY
+    acquisition_status: USER_REGISTRATION_AND_STATION_DOWNLOAD_REQUIRED
     current_raw_assets: false
+    registration_url: https://www.senamhi.gob.pe/?p=registro
     scientific_status: HOLD
     training_authorized: false
 
