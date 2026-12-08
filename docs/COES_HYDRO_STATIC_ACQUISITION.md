@@ -1,0 +1,47 @@
+# COES hydroelectric plant and generating-unit static attributes
+
+## Scope
+
+The acquisition uses the existing seed inventory in configs/coes_hydro_technical_sheets.json (77 central element IDs, ficha 31). It does not assume that the seed inventory is the complete current COES fleet.
+
+Each central detail page is inspected for unit links of the form verDetalle('<unit ficha id>', '<unit element id>'). The Anashironi page supplied for this implementation exposes verDetalle('32', '24348'). Therefore, the unit ficha ID and unit element ID are read from each COES link; unit IDs are not guessed from central codes.
+
+## Run
+
+From the repository root, execute:
+
+    .\.venv\Scripts\python.exe scripts/acquire_coes_hydro_static.py
+
+A one-central smoke test is available:
+
+    .\.venv\Scripts\python.exe scripts/acquire_coes_hydro_static.py --max-centrals 1
+
+Rebuild tables without new web requests after acquisition:
+
+    .\.venv\Scripts\python.exe scripts/acquire_coes_hydro_static.py --extract-only
+
+The --overwrite option is deliberately opt-in. Existing JSON is reused only when its manifest identity and SHA-256 match. The script does not replace invalid or untracked RAW files automatically.
+
+## Output layout
+
+- data/raw/coes/technical_sheets/: central HTML pages and central JSON responses.
+- data/raw/coes/technical_sheets/json/: central JSON manifests.
+- data/raw/coes/technical_sheets/unit_pages/: generating-unit HTML pages.
+- data/raw/coes/technical_sheets/unit_json/: generating-unit JSON and manifests.
+- data/raw/coes/technical_sheets/acquisition_static_summary.json: acquisition log.
+- data/interim/coes/technical_sheets/coes_hydro_technical_items_long.csv: all central and unit properties in long form.
+- data/interim/coes/technical_sheets/coes_hydro_plant_static_candidates_wide.csv: one row per central.
+- data/interim/coes/technical_sheets/coes_hydro_unit_static_candidates_wide.csv: one row per unit.
+- data/interim/coes/technical_sheets/coes_hydro_static_candidate_dictionary.csv: property IDs, labels, declared units and coverage.
+- data/interim/coes/technical_sheets/coes_hydro_unit_catalog.csv: discovered unit IDs and central associations.
+- data/interim/coes/technical_sheets/coes_hydro_ficha_metadata.csv: ficha metadata and source hashes.
+- data/interim/coes/technical_sheets/coes_hydro_equipment_long.csv: equipment/group relations.
+- data/interim/coes/technical_sheets/coes_hydro_static_extraction_summary.json: final counts and status.
+
+## Interpretation contract
+
+Raw HTML/JSON is immutable evidence. Numeric parsing is only a candidate transformation; original text and units remain in the long-form table. A value such as 11 is not automatically interpreted as a valid date or engineering measurement. Repeated properties are retained as JSON arrays in the wide candidate table rather than silently overwritten.
+
+Central-level attributes and unit-level attributes remain separate. Do not sum or average unit ratings into central attributes without a documented engineering rule. Attributes with validity dates are versioned rather than timeless. The outputs are STATIC_CANDIDATE_REQUIRES_ENGINEERING_REVIEW; they do not by themselves authorize AutoGluon static features or model training.
+
+The script performs polite sequential acquisition with retry/backoff and a configurable pause. It stores only source data and generated metadata locally; no RAW responses or user-provided Excel workbook are committed to Git.
