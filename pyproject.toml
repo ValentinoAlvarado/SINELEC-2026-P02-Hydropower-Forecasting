@@ -18,6 +18,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+acquisition = [
+  "cdsapi>=0.7.7",
+  "netCDF4>=1.7.2",
+]
+
 dev = ["pytest>=8.3", "ruff>=0.9", "nbformat>=5.10", "ipykernel>=6.29"]
 autogluon = ["autogluon.tabular==1.6.3", "torch==2.10.0", "torchvision==0.25.0"]
 autogluon-timeseries = ["autogluon.timeseries==1.6.3", "torch==2.10.0", "torchvision==0.25.0"]
