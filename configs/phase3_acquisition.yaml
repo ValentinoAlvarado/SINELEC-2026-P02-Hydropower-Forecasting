@@ -33,8 +33,14 @@ sources:
     spatial_resolution_catalog: 0.1_degree
     expected_bytes_catalog: 1527191910
     expected_md5_catalog: 01a7259f4a4fa38158496e3670bb1794
-    acquisition_status: run_dependent_license_and_sha_verification
+    acquisition_status: blocked_figshare_file_license_not_exposed
     license_gate: explicit_CC_BY_4_or_CC0_from_Figshare_file_record
+    latest_attempt_run_id: 47983785287
+    latest_status_artifact_id: 16133671559
+    latest_status_artifact_sha256: 660444110eb2a424e725071fca47ed8ae85599ec7d5e5a163869cbff2eca077a
+    latest_status_artifact_bytes: 496
+    raw_file_generated: false
+    next_action: obtain_explicit_dataset_license_from_SENAMHI_or_Figshare
     workflow: .github/workflows/pisco-v3-acquisition.yml
     artifact_prefix: p02-pisco-v3
     silver_status: HOLD_until_AOI_and_hydrographic_crosswalk
