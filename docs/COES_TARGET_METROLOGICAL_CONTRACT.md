@@ -94,3 +94,22 @@ Historical backtests must use the version that would have been available at each
 5. A reproducible full-period audit and evidence of the exact parameter/unit/statistic used for each partition.
 
 Until these items are available and independently validated, do not compute canonical MWh from the wide MW export and do not train the scientific daily-energy model.
+
+
+## 2D. Official COES documentation cross-check (2026-12-08)
+
+A fresh read of the public COES service documentation and portal page confirms the following source-contract facts:
+
+- The current Medidores de Generación portal exposes date filters, company, generation type and parameter selectors, and advertises Excel horizontal, Excel vertical and CSV export formats. This confirms an official export route exists; it does not provide a downloadable historical file or define the semantics of each exported field by itself.
+- The documented GET route `GET api/MedidoresGeneracion?fechaInicio={fechaInicio}` describes a `Demanda96DTO` response and labels H1 as 00:15, H2 as 00:30, continuing through H96 as 00:00. Its schema describes H values as decimal numbers but does not declare their physical unit or statistic.
+- The documented POST route `POST api/MedidoresGeneracion?fechaInicio={fechaInicio}` describes a different `MeMedicion96DTO` response. It exposes metadata fields including `Medifecha`, `Mediestado`, `Ptomedicodi`, `Meditotal`, `Equipadre`, `Central`, `Equicodi`, `Equinomb`, `Emprcodi`, `Emprnomb`, `Fuente`, `FechaPrimerEnvio`, `FechaUltimoEnvio`, `NroEnvios`, `OrigenMedidorH1..H96`, `TotalEnergiaImportada`, `TotalEnergiaExportada`, and other fields.
+- The POST schema also describes H1–H96 and several aggregate/total fields only as decimal numbers. The documentation does not assign units or define whether these fields are interval-average power, interval energy, daily energy, import/export, or another statistic. Names such as `Meditotal`, `Total`, `TotalEnergiaImportada` and `TotalEnergiaExportada` are not sufficient to infer units or measurement boundary.
+- The GET and POST routes therefore must remain distinct contracts. The POST schema provides useful identity, submission, source and per-slot-origin metadata for a future forensic crosswalk, but does not itself approve the target.
+- The API documentation's H-slot time labels are not evidence that the wide Portal CSV uses the same timestamp convention. Keep that source boundary explicit.
+
+Official references consulted:
+1. COES Portal — Medidores de Generación: https://sicoes.coes.org.pe/Portal/mediciones/medidoresgeneracion
+2. COES WebAPI — GET MedidoresGeneracion: https://appserver.coes.org.pe/waMediciones/Help/Api/GET-api-MedidoresGeneracion_fechaInicio
+3. COES WebAPI — POST MedidoresGeneracion: https://appserver.coes.org.pe/waMediciones/Help/Api/POST-api-MedidoresGeneracion_fechaInicio
+
+These are primary documentation/interface sources for endpoint shape and visible controls, not a metrological definition of the measured values. Gate A remains HOLD.
