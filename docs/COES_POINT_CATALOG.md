@@ -12,13 +12,19 @@ GET https://appserver.coes.org.pe/waMediciones/api/Mediciones returns a point ca
 
 A local probe on 2026-12-06 returned 177 rows. Examples included CH_SAN GABAN III (Ptomedicodi=65333, Equicodi=22468) and CARHUAQUERO_CS (Ptomedicodi=61800, Equicodi=23437). This is evidence of a point-to-equipment catalogue, not a complete generating-plant registry.
 
-## Reproducible command
+## Reproduce the recorded crosswalk
 
-After the generation-meter responses are present locally, run:
+The exact historical meter inputs are not present in the current Git tree. The original POST snapshots can be restored locally, byte-for-byte, from commit 7fb407a9aa8925b47a0492360cd8d74c4b1830a6 using the Python recovery procedure in COES_MEDIDORES_GENERACION_RUNBOOK.md.
 
-    uv run python scripts/probe_coes_measurement_catalog.py --meter-file outputs/coes_generation_probe/coes_medidores_generacion_2024.json --meter-file outputs/coes_generation_probe/coes_medidores_generacion_2025.json
+The recorded result is retained in docs/evidence/COES_POINT_CATALOG_CROSSWALK_2026-12-06.md: 177 catalogue records, 432 unique meter point IDs, zero exact matches and 432 unmatched IDs. The note contains SHA-256 values for the original payloads and the historical recovery commit.
 
-The script preserves the raw catalogue under data/raw/coes/measurement_points/ and writes a point-ID crosswalk, summary and SHA-256 manifest under data/interim/coes_point_catalog/.
+To execute the probe after recovering those files into data/raw/coes/medidores_generation/:
+
+~~~powershell
+uv run python scripts/probe_coes_measurement_catalog.py --meter-file data/raw/coes/medidores_generation/coes_medidores_generacion_post_2024.json --meter-file data/raw/coes/medidores_generation/coes_medidores_generacion_post_2025.json
+~~~
+
+The script preserves the raw catalogue under data/raw/coes/measurement_points/ and writes a point-ID crosswalk, summary and SHA-256 manifest under data/interim/coes_point_catalog/. Keep these generated/raw objects local; do not commit the large JSON files.
 
 ## Interpretation limits
 
@@ -43,4 +49,4 @@ Those external datasets must be archived with retrieval date, source URL, licenc
 
 ## Current gate
 
-The 177-row catalogue response and ten sample records were observed in the project owner's terminal. The full response has not yet been committed as an artifact in this branch. The CLI and tests make the complete retrieval reproducible. No plant cohort is approved and no empirical training is authorized by this catalogue alone.
+The current branch deliberately does not contain the full 177-record catalogue response or the large meter payloads. The compact historical note preserves the audit counts, no-match outcome and raw payload hashes; the original files remain recoverable from the cited Git history. No plant cohort is approved and no empirical training is authorized by this catalogue alone.
