@@ -53,7 +53,11 @@ def test_builds_one_wide_master_table_and_flags_zero_runs_without_deleting(tmp_p
     assert daily.loc[daily["complete_zero_day"], "operating_date_candidate"].tolist() == [
         "2025-01-02"
     ]
-    assert daily["pre_first_positive_candidate"].eq(False).all()
+    first_day = daily.loc[daily["operating_date_candidate"].eq("2025-01-01")].iloc[0]
+    second_day = daily.loc[daily["operating_date_candidate"].eq("2025-01-02")].iloc[0]
+    assert first_day["intervals_before_first_positive_candidate"] == 4
+    assert first_day["pre_first_positive_candidate"]
+    assert not second_day["pre_first_positive_candidate"]
     assert catalog.loc[0, "operating_start_status"] == "PROXY_ONLY_NOT_OFFICIAL"
     mappings = json.loads(catalog.loc[0, "source_column_mappings"])
     assert {item["source_file"] for item in mappings} == {
