@@ -91,9 +91,9 @@ def test_missing_nonnumeric_nonfinite_and_negative_values_are_distinguished(tmp_
     series_id = catalog.loc[0, "source_series_id"]
     issues = pd.read_csv(output / "silver_coes_cell_issues.csv.gz")
 
-    assert pd.to_numeric(panel[series_id], errors="coerce").tolist() == [
-        float("nan"), float("nan"), float("nan"), -1.0, 0.0
-    ]
+    parsed = pd.to_numeric(panel[series_id], errors="coerce")
+    assert parsed.iloc[:3].isna().all()
+    assert parsed.iloc[3:].tolist() == [-1.0, 0.0]
     assert issues["quality_flag"].tolist() == [
         "MISSING", "NON_NUMERIC", "NON_FINITE", "NEGATIVE_REVIEW"
     ]
