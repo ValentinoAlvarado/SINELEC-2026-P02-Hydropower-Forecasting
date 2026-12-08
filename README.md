@@ -16,7 +16,7 @@ python scripts/acquire_raw_sources.py --source all --date-from 2018-01-01 --date
 
 El orquestador utiliza los clientes COES SICOES y COES Portal existentes, conserva archivos originales y manifiestos en `data/raw/`, y genera un inventario SHA-256 por corrida. No sobrescribe originales. **No construye Bronze, Silver, Gold, features ni entrena modelos.**
 
-Runbook: [docs/RAW_ACQUISITION_RUNBOOK.md](docs/RAW_ACQUISITION_RUNBOOK.md). El notebook anterior [02_bronze_silver_processing.ipynb](notebooks/02_silver_gold.ipynb) queda como herramienta de procesamiento opcional y fuera del flujo RAW recomendado.
+Runbook: [docs/RAW_ACQUISITION_RUNBOOK.md](docs/RAW_ACQUISITION_RUNBOOK.md). El notebook de procesamiento [02_silver_gold.ipynb](notebooks/02_silver_gold.ipynb) queda como herramienta de procesamiento opcional y fuera del flujo RAW recomendado.
 
 Fuentes con credenciales, autorización o licencia pendiente se mantienen como bloqueadas hasta habilitar su acceso. No se declara adquisición de ANA/SNIRH, SENAMHI, PISCO, ERA5-Land, GSMaP, IMERG o SEAS5 cuando no existen archivos fuente locales verificados. Los artefactos MINEM/OSINERGMIN de Actions son temporales y deben archivarse localmente; no son almacenamiento permanente.
 
