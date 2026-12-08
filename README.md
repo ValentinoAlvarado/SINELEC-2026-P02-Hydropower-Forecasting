@@ -157,7 +157,7 @@ La validación interna es cronológica y queda dentro del train externo; se desh
 - `src/`: lógica reusable.
 - `scripts/`: puntos de entrada.
 - `configs/`: configuración YAML.
-- `notebooks/01_raw_bronze_silver.ipynb`: inventario RAW, auditoría BRONZE y tabla maestra SILVER COES 15 min.
+- `notebooks/01_raw_bronze_silver.ipynb`: adquisición/auditoría COES: fichas técnicas SICOES, Charcani CDispatch opt-in y pipeline BRONZE/SILVER de 15 minutos.
 - `notebooks/02_silver_gold.ipynb`: screening de cobertura/calidad y auditoría de series COES, más la compuerta y construcción GOLD condicionada a evidencia.
 - `notebooks/03_gold_model_evaluation.ipynb`: readiness, experimentos y evaluación, gated por Gold.
 - `tests/`: pruebas.
