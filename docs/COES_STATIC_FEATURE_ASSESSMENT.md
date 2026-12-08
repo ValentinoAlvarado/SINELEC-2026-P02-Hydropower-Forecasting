@@ -12,7 +12,8 @@
 
 ```powershell
 python -m pip install -e ".[dev]"
-python -m pip install ipykernel
+# Opcional: solo si vas a iniciar JupyterLab desde la terminal
+python -m pip install jupyterlab
 jupyter lab
 ```
 
