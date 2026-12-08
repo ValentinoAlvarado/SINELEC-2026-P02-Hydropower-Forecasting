@@ -171,7 +171,10 @@ def classify_variable(
         })
         return _apply_observed_type(result, n_numeric, n_text, n_nonmissing)
 
-    if _has(label, "potencia efectiva", "potencia garantizada", "potencia minima", "servicios auxiliares"):
+    if (
+        _has(label, "potencia efectiva", "potencia garantizada", "potencia minima", "servicios auxiliares")
+        and not _has(label, "caudal")
+    ):
         is_aux = _has(label, "servicios auxiliares")
         result.update({
             "physical_group": "CENTRAL_ELECTRICAL_CAPABILITY" if not is_aux else "OPERATIONAL_ELECTRICAL_PARAMETER",
