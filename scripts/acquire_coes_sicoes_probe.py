@@ -8,7 +8,7 @@ sys.path.insert(0,str(ROOT/"scripts"))
 from build_sicoes_hydro_daily_profiles import build_daily_profiles
 from download_coes_hydro_portal import EMPRESAS
 from download_sicoes_hydro_monthly import SICOESMeterListDownloader
-from parse_coes_sicoes_meter_html import parse_sicoes_meter_html
+from parse_coes_sicoes_meter_html import is_empty_measurement_page, parse_sicoes_meter_html
 
 def sha(path):
     h=hashlib.sha256()
@@ -35,6 +35,8 @@ def main():
     frames=[]; parse_errors=[]
     for page in acquisition.get("pages",[]):
         path=raw/page["raw_file"]
+        if acquisition.get("empty_terminating_page") == page["page"] or is_empty_measurement_page(path):
+            continue
         try:
             frame=parse_sicoes_meter_html(path)
             frame.insert(0,"source_page_number",int(page["page"]))

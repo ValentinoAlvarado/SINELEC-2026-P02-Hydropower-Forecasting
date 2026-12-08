@@ -69,12 +69,31 @@ def main() -> int:
                 f"No SICOES pages returned for {window_start} through {window_end}."
             )
         for page in summary["pages"]:
+            if summary.get("empty_terminating_page") == page["page"]:
+                continue
             raw_path = args.output_dir / page["raw_file"]
             parsed = parse_sicoes_meter_html(raw_path)
             parsed.insert(0, "source_page_number", page["page"])
             parsed.insert(1, "source_file", raw_path.name)
             parsed.insert(2, "source_sha256", hashlib.sha256(raw_path.read_bytes()).hexdigest())
             frames.append(parsed)
+
+    if not frames:
+        audit = {
+            "status": "NO_SOURCE_MEASUREMENT_ROWS",
+            "requested_start": args.date_from.isoformat(),
+            "requested_end": args.date_to.isoformat(),
+            "monthly_windows": window_summaries,
+            "window_count": len(window_summaries),
+            "records": 0,
+            "daily_profile_rows": 0,
+            "training_authorized": False,
+        }
+        audit_path = args.staging_file.with_suffix(".audit.json")
+        audit_path.parent.mkdir(parents=True, exist_ok=True)
+        audit_path.write_text(json.dumps(audit, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+        print(json.dumps(audit, ensure_ascii=False, indent=2))
+        return 2
 
     staging = pd.concat(frames, ignore_index=True)
     staging_path = args.staging_file
@@ -132,10 +151,13 @@ def main() -> int:
     )
     print(json.dumps(audit, ensure_ascii=False, indent=2))
 
-    # A repeated page is a stop signal, not completeness certification.
-    # Page-limit exhaustion is explicitly nonzero so the caller cannot mistake
-    # a truncated acquisition for a completed requested date range.
-    return 2 if incomplete_windows else 0
+    # Empty aggregate-only terminal pages are retained as evidence; repeated
+    # pages and page-limit exhaustion remain uncertified stop conditions.
+    uncertified_windows = [
+        item for item in window_summaries
+        if item["status"] in {"STOPPED_ON_REPEATED_PAGE", "INCOMPLETE_PAGE_LIMIT"}
+    ]
+    return 2 if uncertified_windows else 0
 
 
 if __name__ == "__main__":

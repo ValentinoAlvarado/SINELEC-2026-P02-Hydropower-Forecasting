@@ -4,6 +4,10 @@ import argparse,hashlib,json,os,time
 from datetime import date,datetime,timezone
 from pathlib import Path
 import requests
+try:
+    from .parse_coes_sicoes_meter_html import is_empty_measurement_page
+except ImportError:
+    from parse_coes_sicoes_meter_html import is_empty_measurement_page
 BASE_URL="https://www.coes.org.pe/Portal/mediciones/medidoresgeneracion"
 LIST_URL=BASE_URL+"/lista"
 USER_AGENT="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/158.0.0.0 Safari/537.36"
@@ -61,12 +65,20 @@ class SICOESMeterListDownloader:
                     if old.get("raw_sha256")!=digest: raise ValueError(f"Raw manifest mismatch: {meta_path}")
                 else: meta_path.write_text(json.dumps(meta,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
                 pages.append({"page":page,"raw_file":raw_path.name,"manifest_file":meta_path.name,"bytes":len(raw),"sha256":digest})
-                if page>1 and len(raw)<512: status="COMPLETE_BY_SHORT_PAGE_HEURISTIC"; break
-                if page==limit: status="INCOMPLETE_PAGE_LIMIT"; break
+                if page > 1 and is_empty_measurement_page(raw):
+                    status = "COMPLETE_BY_EMPTY_MEASUREMENT_PAGE"
+                    empty_terminating_page = page
+                    break
+                if page > 1 and len(raw) < 512:
+                    status = "COMPLETE_BY_SHORT_PAGE_HEURISTIC"
+                    break
+                if page == limit:
+                    status = "INCOMPLETE_PAGE_LIMIT"
+                    break
                 if self.pause_seconds: time.sleep(self.pause_seconds)
         finally:
             if close_session and own: active.close()
-        summary={"source":"COES SICOES Medidores de Generación /lista","endpoint":LIST_URL,"created_at_utc":datetime.now(timezone.utc).isoformat(),"requested_start":start.isoformat(),"requested_end":end.isoformat(),"filters":filters,"filter_fingerprint":fp,"status":status,"pages_received":len(pages),"pages":pages,"repeated_page":locals().get("repeated"),"pagination_stop_reason":"COES returned a byte-identical response to an earlier page" if status=="STOPPED_ON_REPEATED_PAGE" else None,"pagination_contract":"nroPagina observed; identical response used as stop signal, completeness not certified","training_authorized":False,"measurement_semantics":"HOLD: interval statistic, unit, boundary and availability not verified"}
+        summary={"source":"COES SICOES Medidores de Generación /lista","endpoint":LIST_URL,"created_at_utc":datetime.now(timezone.utc).isoformat(),"requested_start":start.isoformat(),"requested_end":end.isoformat(),"filters":filters,"filter_fingerprint":fp,"status":status,"pages_received":len(pages),"pages":pages,"repeated_page":locals().get("repeated"),"empty_terminating_page":locals().get("empty_terminating_page"),"pagination_stop_reason":("COES returned a recognized 96-slot page containing aggregate footer rows but no meter observations" if status=="COMPLETE_BY_EMPTY_MEASUREMENT_PAGE" else ("COES returned a byte-identical response to an earlier page" if status=="STOPPED_ON_REPEATED_PAGE" else None)),"pagination_contract":"nroPagina observed; an aggregate-only 96-slot page is retained as an explicit terminal-page signal; this is not independent total-count verification","pagination_completeness":("EMPTY_TERMINAL_PAGE_OBSERVED" if status=="COMPLETE_BY_EMPTY_MEASUREMENT_PAGE" else ("NOT_CERTIFIED" if status in {"STOPPED_ON_REPEATED_PAGE","INCOMPLETE_PAGE_LIMIT"} else "SHORT_PAGE_HEURISTIC")),"training_authorized":False,"measurement_semantics":"HOLD: interval statistic, unit, boundary and availability not verified"}
         (self.output_dir/f"sicoes_meter_list_{start:%Y%m%d}_{end:%Y%m%d}_{fp}.summary.json").write_text(json.dumps(summary,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
         return summary
 def main()->int:
@@ -75,5 +87,5 @@ def main()->int:
     if a.date_to<a.date_from: p.error("--date-to must be on or after --date-from")
     d=SICOESMeterListDownloader(a.output_dir,companies=a.companies,generation_type=a.generation_type,central=a.central,parameter=a.parameter,pause_seconds=a.pause_seconds,timeout=a.timeout,cookie=os.getenv(a.cookie_env),max_pages=a.max_pages)
     result=d.run(a.date_from,a.date_to); print(json.dumps(result,ensure_ascii=False,indent=2))
-    return 0 if result["status"] in {"COMPLETE_BY_SHORT_PAGE_HEURISTIC","STOPPED_ON_REPEATED_PAGE"} else 2
+    return 0 if result["status"] in {"COMPLETE_BY_EMPTY_MEASUREMENT_PAGE","COMPLETE_BY_SHORT_PAGE_HEURISTIC","STOPPED_ON_REPEATED_PAGE"} else 2
 if __name__=="__main__": raise SystemExit(main())

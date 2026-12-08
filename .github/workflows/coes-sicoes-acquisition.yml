@@ -22,6 +22,8 @@ on:
       - scripts/download_sicoes_hydro_monthly.py
       - scripts/parse_coes_sicoes_meter_html.py
       - scripts/build_sicoes_hydro_daily_profiles.py
+      - scripts/prepare_sicoes_hydro_intervals.py
+      - src/hydropower_forecasting/sources/coes_sicoes.py
 
 permissions:
   contents: read

@@ -36,5 +36,11 @@ class COESSICOESSource(DataSource):
                 print(f"    {result['status']} | {result['pages_received']} páginas",flush=True)
         finally: session.close()
         statuses=[x.get("status","UNKNOWN") for x in monthly]
-        all_heuristic=bool(monthly) and all(x=="COMPLETE_BY_SHORT_PAGE_HEURISTIC" for x in statuses)
-        return {"source_id":self.source_id,"requested_start":window.start.isoformat(),"requested_end":window.end.isoformat(),"partition":"calendar_month","company_ids":self.companies,"filters":self.filters,"months_requested":len(monthly),"months":monthly,"acquisition_status":"ALL_MONTHS_SHORT_PAGE_HEURISTIC" if all_heuristic else "INCOMPLETE_OR_UNCERTIFIED","pagination_completeness_certified":False,"date_resolved_payload_required":True,"measurement_semantics":"HOLD","training_authorized":False}
+        all_empty_terminated=bool(monthly) and all(x=="COMPLETE_BY_EMPTY_MEASUREMENT_PAGE" for x in statuses)
+        all_short_heuristic=bool(monthly) and all(x=="COMPLETE_BY_SHORT_PAGE_HEURISTIC" for x in statuses)
+        acquisition_status=(
+            "ALL_MONTHS_EMPTY_TERMINATED" if all_empty_terminated
+            else "ALL_MONTHS_SHORT_PAGE_HEURISTIC" if all_short_heuristic
+            else "INCOMPLETE_OR_UNCERTIFIED"
+        )
+        return {"source_id":self.source_id,"requested_start":window.start.isoformat(),"requested_end":window.end.isoformat(),"partition":"calendar_month","company_ids":self.companies,"filters":self.filters,"months_requested":len(monthly),"months":monthly,"acquisition_status":acquisition_status,"pagination_completeness_certified":False,"terminal_page_evidence":"EMPTY_AGGREGATE_ONLY_96_SLOT_PAGE" if all_empty_terminated else None,"date_resolved_payload_required":True,"measurement_semantics":"HOLD","training_authorized":False}

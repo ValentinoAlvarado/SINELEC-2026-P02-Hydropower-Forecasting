@@ -5,6 +5,7 @@ from scripts.download_sicoes_hydro_monthly import (
     LIST_URL, SICOESMeterListDownloader, build_payload, filter_fingerprint,
     is_html_table_response,
 )
+from scripts.parse_coes_sicoes_meter_html import is_empty_measurement_page
 
 
 def test_browser_observed_payload():
@@ -108,3 +109,32 @@ def test_http_error_preserves_server_body_without_leaking_headers(tmp_path):
     with pytest.raises(RuntimeError, match="HTTP 500") as exc:
         dl._request_page(Session(), date(2026, 11, 1), date(2026, 11, 1), 1)
     assert "session or parameter error" in str(exc.value)
+
+
+def _empty_aggregate_only_page():
+    intervals = "".join(f"<th>{hour:02d}:{minute:02d}</th>" for hour in range(24) for minute in (0, 15, 30, 45))
+    header = "<tr>" + "".join(
+        f"<th>{value}</th>"
+        for value in ["Fecha", "Punto Medición", "Empresa", "Central", "Unidad", "Total Energía Activa (MWh)"]
+    ) + intervals + "</tr>"
+    footer = '<tr><td colspan="5">TOTAL ENERGÍA (MWh)</td>' + "".join("<td>0,000</td>" for _ in range(97)) + "</tr>"
+    return ("<table>" + header + footer + "</table>").encode("utf-8")
+
+
+def test_recognizes_aggregate_only_terminal_page():
+    assert is_empty_measurement_page(_empty_aggregate_only_page())
+    assert not is_empty_measurement_page("<html>login required</html>")
+    
+
+def test_empty_aggregate_page_terminates_pagination_and_is_preserved(tmp_path, monkeypatch):
+    data_page = b'<table id="tabla"><tr><th>Fecha</th><th>Punto</th></tr><tr><td>2026</td><td>1</td></tr></table>' + b" " * 600
+    empty_page = _empty_aggregate_only_page()
+    dl = SICOESMeterListDownloader(tmp_path, companies="14260", pause_seconds=0, max_pages=5)
+    session = FakeSession([data_page, empty_page, data_page])
+    monkeypatch.setattr(dl, "_new_session", lambda: session)
+    monkeypatch.setattr("scripts.download_sicoes_hydro_monthly.time.sleep", lambda _: None)
+    summary = dl.run(date(2026, 11, 1), date(2026, 11, 1))
+    assert summary["status"] == "COMPLETE_BY_EMPTY_MEASUREMENT_PAGE"
+    assert summary["empty_terminating_page"] == 2
+    assert summary["pages_received"] == 2
+    assert len(list(tmp_path.glob("*.html"))) == 2

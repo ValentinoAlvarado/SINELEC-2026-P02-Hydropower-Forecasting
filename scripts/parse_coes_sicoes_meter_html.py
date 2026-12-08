@@ -88,6 +88,43 @@ def _read_text(source):
         return Path(candidate).read_text(encoding="utf-8", errors="replace")
     return candidate
 
+def is_empty_measurement_page(source: str | Path, *, expected_intervals: int = 96) -> bool:
+    """Return True only for a recognized 96-slot table with aggregate footer but no meter rows.
+
+    A login/error page or unknown table is not considered an empty terminal page.
+    This is a portal pagination terminator observation, not a row-count proof.
+    """
+    parser = _TableParser()
+    parser.feed(_read_text(source))
+    candidates = []
+    for table in parser.tables:
+        header_index = next(
+            (i for i, row in enumerate(table) if any(tag == "th" for tag, _ in row)),
+            None,
+        )
+        if header_index is None:
+            continue
+        headers = [value for _, value in table[header_index]]
+        interval_indexes = [i for i, name in enumerate(headers) if _TIME.match(name)]
+        if len(interval_indexes) != expected_intervals:
+            continue
+        rows = [
+            [value for _, value in row]
+            for row in table[header_index + 1:]
+            if any(tag == "td" for tag, _ in row)
+        ]
+        has_meter_data = False
+        for row in rows:
+            first_cell = _norm(row[0]) if row else ""
+            if first_cell.startswith("total "):
+                continue
+            if any(str(value).strip() for value in row):
+                has_meter_data = True
+                break
+        candidates.append(not has_meter_data)
+    return len(candidates) == 1 and candidates[0]
+
+
 def parse_sicoes_meter_html(source: str | Path, *, expected_intervals: int = 96) -> pd.DataFrame:
     """Return one record per displayed interval; values remain semantically raw."""
     parser = _TableParser()
