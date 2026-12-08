@@ -1,7 +1,7 @@
-"""Build one auditable long-format 15-minute Silver table from COES wide exports.
+"""Build one auditable, wide 15-minute Silver table from COES CSV partitions.
 
-The builder preserves source-native values, explicitly flags quality conditions and
-never deletes zeros, imputes missing values, assigns plant identities, or derives MWh.
+RAW bytes remain untouched. Values are parsed to numeric candidates, but zeros and
+negatives are preserved; missing data is never imputed and MWh is never derived.
 """
 from __future__ import annotations
 
@@ -22,16 +22,6 @@ from hydropower_forecasting.data.coes_wide_exports import (
     _timestamp,
     sha256_file,
 )
-
-
-QUALITY_FLAGS = {
-    "MISSING",
-    "NON_NUMERIC",
-    "NON_FINITE",
-    "NEGATIVE_REVIEW",
-    "EXACT_ZERO",
-    "POSITIVE",
-}
 
 
 def _normalise_label(value: str) -> str:
@@ -86,16 +76,12 @@ def build_coes_interval_silver(
     daily_zero_ratio_review_threshold: float = 0.25,
     decimal_separator: str = ".",
 ) -> dict[str, Any]:
-    """Stream five-or-fewer COES partitions into one gzip CSV plus quality audits.
-
-    Exact normalized header matches (and duplicate-column occurrence) create only
-    candidate series keys. They are not approved company/plant/unit identities.
-    """
+    """Append all partition rows into one wide table and produce auditable QC."""
     paths = [Path(item).expanduser().resolve() for item in files]
     if not paths:
         raise ValueError("At least one COES wide CSV input is required.")
     if interval_minutes <= 0 or diagnostic_shift_minutes < 0:
-        raise ValueError("Interval and diagnostic shift must be non-negative; interval > 0.")
+        raise ValueError("Interval must be > 0 and diagnostic shift must be >= 0.")
     if zero_run_review_intervals < 1:
         raise ValueError("zero_run_review_intervals must be >= 1.")
     if not 0 <= daily_zero_ratio_review_threshold <= 1:
@@ -108,7 +94,7 @@ def build_coes_interval_silver(
     series_meta: dict[str, dict[str, Any]] = {}
     all_series_ids: set[str] = set()
 
-    # Build a stable candidate catalogue without collapsing duplicate header columns.
+    # Header + duplicate occurrence gives a stable candidate key, not a plant identity.
     for source in paths:
         if not source.is_file():
             raise FileNotFoundError(source)
@@ -167,21 +153,20 @@ def build_coes_interval_silver(
         })
 
     series_ids = sorted(all_series_ids)
+    series_index = {series_id: position for position, series_id in enumerate(series_ids)}
     daily_counts: dict[tuple[str, str], dict[str, int]] = defaultdict(_new_daily_counts)
-    daily_first_timestamp: dict[tuple[str, str], str] = {}
-    daily_last_timestamp: dict[tuple[str, str], str] = {}
-    daily_min_timestamp: dict[str, str] = {}
-    daily_max_timestamp: dict[str, str] = {}
     zero_state: dict[str, dict[str, Any]] = {}
     series_previous_timestamp: dict[str, pd.Timestamp] = {}
     global_previous_timestamp: pd.Timestamp | None = None
+
     timestamp_row_count = 0
     duplicate_timestamp_count = 0
     cadence_error_count = 0
-    long_record_count = 0
+    issue_record_count = 0
     quality_counts: Counter[str] = Counter()
 
     panel_path = output / "silver_coes_15min_panel.csv.gz"
+    issues_path = output / "silver_coes_cell_issues.csv.gz"
     zero_runs_path = output / "silver_coes_zero_runs_ge_threshold.csv"
 
     def emit_zero_run(writer: csv.writer, series_id: str, state: dict[str, Any]) -> None:
@@ -201,28 +186,28 @@ def build_coes_interval_silver(
         ])
 
     with gzip.open(panel_path, "wt", encoding="utf-8", newline="") as panel_stream, \
+            gzip.open(issues_path, "wt", encoding="utf-8", newline="") as issue_stream, \
             zero_runs_path.open("w", encoding="utf-8", newline="") as zero_stream:
         panel_writer = csv.writer(panel_stream)
+        issue_writer = csv.writer(issue_stream)
         zero_writer = csv.writer(zero_stream)
         panel_writer.writerow([
             "interval_end_timestamp_source",
             "interval_start_timestamp_candidate",
             "operating_date_candidate",
+            "source_file",
+            "timestamp_sequence_flag",
+            *series_ids,
+        ])
+        issue_writer.writerow([
+            "interval_end_timestamp_source",
+            "operating_date_candidate",
+            "source_file",
             "source_series_id",
             "source_series_label_candidate",
-            "duplicate_label_occurrence",
-            "source_file",
             "source_column_position",
             "source_value_raw",
-            "value_numeric_candidate",
             "quality_flag",
-            "zero_run_length_intervals",
-            "zero_run_ge_review_threshold",
-            "timestamp_sequence_flag",
-            "timezone_status",
-            "unit_status",
-            "interval_statistic_status",
-            "identity_status",
         ])
         zero_writer.writerow([
             "source_series_id",
@@ -238,7 +223,6 @@ def build_coes_interval_silver(
         for file_spec in file_specs:
             source = file_spec["path"]
             current_ids = {item["source_series_id"] for item in file_spec["columns"]}
-            # A column absent from this partition breaks its previous zero sequence.
             for series_id in list(zero_state):
                 if series_id not in current_ids:
                     emit_zero_run(zero_writer, series_id, zero_state.pop(series_id))
@@ -279,8 +263,7 @@ def build_coes_interval_silver(
 
                     interval_start = stamp - pd.Timedelta(minutes=diagnostic_shift_minutes)
                     operating_date = interval_start.date().isoformat()
-                    interval_end_text = _iso(stamp)
-                    interval_start_text = _iso(interval_start)
+                    panel_values = [""] * len(series_ids)
 
                     for spec in file_spec["columns"]:
                         series_id = spec["source_series_id"]
@@ -291,6 +274,7 @@ def build_coes_interval_silver(
                         except ValueError:
                             number = None
                             parse_failed = True
+
                         key = (series_id, operating_date)
                         counts = daily_counts[key]
                         previous_series_timestamp = series_previous_timestamp.get(series_id)
@@ -301,31 +285,31 @@ def build_coes_interval_silver(
                             elif series_delta != pd.Timedelta(minutes=interval_minutes):
                                 counts["nonstandard_cadence_intervals"] += 1
                         series_previous_timestamp[series_id] = stamp
+
+                        meta = series_meta[series_id]
                         if raw_value == "":
                             quality = "MISSING"
-                            value_text = ""
-                            series_meta[series_id]["missing_count"] += 1
+                            meta["missing_count"] += 1
                         elif parse_failed:
                             quality = "NON_NUMERIC"
-                            value_text = ""
+                            meta["non_numeric_count"] += 1
                         elif number is None:
                             quality = "MISSING"
-                            value_text = ""
-                            series_meta[series_id]["missing_count"] += 1
+                            meta["missing_count"] += 1
                         elif not math.isfinite(number):
-                            quality = "NON_FINITE" if raw_value else "MISSING"
-                            value_text = ""
-                            if quality == "NON_FINITE":
-                                series_meta[series_id]["non_finite_count"] += 1
-                            else:
-                                series_meta[series_id]["missing_count"] += 1
+                            quality = "NON_FINITE"
+                            meta["non_finite_count"] += 1
                         else:
-                            value_text = format(float(number), ".15g")
-                            series_meta[series_id]["numeric_count"] += 1
-                            meta = series_meta[series_id]
+                            quality = (
+                                "EXACT_ZERO" if number == 0
+                                else "NEGATIVE_REVIEW" if number < 0
+                                else "POSITIVE"
+                            )
+                            panel_values[series_index[series_id]] = format(float(number), ".15g")
+                            meta["numeric_count"] += 1
                             if meta["first_numeric_timestamp"] is None:
-                                meta["first_numeric_timestamp"] = interval_end_text
-                            meta["last_numeric_timestamp"] = interval_end_text
+                                meta["first_numeric_timestamp"] = _iso(stamp)
+                            meta["last_numeric_timestamp"] = _iso(stamp)
                             meta["minimum_numeric_candidate"] = (
                                 number if meta["minimum_numeric_candidate"] is None
                                 else min(meta["minimum_numeric_candidate"], number)
@@ -334,21 +318,16 @@ def build_coes_interval_silver(
                                 number if meta["maximum_numeric_candidate"] is None
                                 else max(meta["maximum_numeric_candidate"], number)
                             )
-                            if number == 0:
-                                quality = "EXACT_ZERO"
+                            if quality == "EXACT_ZERO":
                                 meta["zero_count"] += 1
-                            elif number < 0:
-                                quality = "NEGATIVE_REVIEW"
+                            elif quality == "NEGATIVE_REVIEW":
                                 meta["negative_count"] += 1
                             else:
-                                quality = "POSITIVE"
                                 meta["positive_count"] += 1
                                 if meta["first_positive_timestamp"] is None:
-                                    meta["first_positive_timestamp"] = interval_end_text
-                        if quality == "NON_NUMERIC":
-                            series_meta[series_id]["non_numeric_count"] += 1
-                        quality_counts[quality] += 1
+                                    meta["first_positive_timestamp"] = _iso(stamp)
 
+                        quality_counts[quality] += 1
                         state = zero_state.get(series_id)
                         run_length = 0
                         run_flag = False
@@ -363,14 +342,11 @@ def build_coes_interval_silver(
                                 zero_state[series_id] = state
                             run_length = state["length"]
                             run_flag = run_length >= zero_run_review_intervals
-                        else:
-                            if state:
-                                emit_zero_run(zero_writer, series_id, state)
-                                zero_state.pop(series_id, None)
+                        elif state:
+                            emit_zero_run(zero_writer, series_id, state)
+                            zero_state.pop(series_id, None)
 
                         counts["interval_rows_present"] += 1
-                        daily_first_timestamp.setdefault(key, interval_end_text)
-                        daily_last_timestamp[key] = interval_end_text
                         if quality == "MISSING":
                             counts["missing_intervals"] += 1
                         elif quality == "NON_NUMERIC":
@@ -387,85 +363,83 @@ def build_coes_interval_silver(
                                     counts["zero_run_threshold_events"] += 1
                             elif quality == "POSITIVE":
                                 counts["positive_intervals"] += 1
-                            elif quality == "NEGATIVE_REVIEW":
+                            else:
                                 counts["negative_intervals"] += 1
 
-                        meta = series_meta[series_id]
-                        panel_writer.writerow([
-                            row[0],
-                            interval_start_text,
-                            operating_date,
-                            series_id,
-                            spec["source_series_label"],
-                            spec["duplicate_label_occurrence"],
-                            source.name,
-                            spec["column_position"],
-                            raw_value,
-                            value_text,
-                            quality,
-                            run_length,
-                            run_flag,
-                            timestamp_flag,
-                            "CANDIDATE_NOT_VERIFIED",
-                            "UNVERIFIED",
-                            "UNVERIFIED",
-                            meta["identity_status"],
-                        ])
-                        long_record_count += 1
+                        if quality in {
+                            "MISSING", "NON_NUMERIC", "NON_FINITE", "NEGATIVE_REVIEW"
+                        }:
+                            issue_writer.writerow([
+                                row[0],
+                                operating_date,
+                                source.name,
+                                series_id,
+                                spec["source_series_label"],
+                                spec["column_position"],
+                                raw_value,
+                                quality,
+                            ])
+                            issue_record_count += 1
+
+                    panel_writer.writerow([
+                        row[0],
+                        _iso(interval_start),
+                        operating_date,
+                        source.name,
+                        timestamp_flag,
+                        *panel_values,
+                    ])
 
         for series_id, state in zero_state.items():
             emit_zero_run(zero_writer, series_id, state)
 
-    # Include missing calendar dates between each series' first and last source date.
     daily_rows = []
     for series_id, meta in series_meta.items():
-        start = daily_min_timestamp.get(series_id)
-        end = daily_max_timestamp.get(series_id)
         dates = sorted(day for sid, day in daily_counts if sid == series_id)
-        if dates:
-            date_range = pd.date_range(dates[0], dates[-1], freq="D")
-            for day_stamp in date_range:
-                day = day_stamp.date().isoformat()
-                counts = daily_counts.get((series_id, day), _new_daily_counts())
-                valid = counts["valid_numeric_intervals"]
-                zeros = counts["zero_intervals"]
-                ratio = zeros / valid if valid else None
-                numeric_complete = (
-                    counts["interval_rows_present"] == 96
-                    and counts["duplicate_interval_timestamps"] == 0
-                    and counts["nonstandard_cadence_intervals"] == 0
-                    and valid == 96
-                )
-                first_positive = meta["first_positive_timestamp"]
-                first_positive_date = (
-                    pd.Timestamp(first_positive).date().isoformat() if first_positive else None
-                )
-                daily_rows.append({
-                    "source_series_id": series_id,
-                    "source_series_label_candidate": meta["source_series_label_candidate"],
-                    "operating_date_candidate": day,
-                    **counts,
-                    "valid_interval_coverage_ratio": valid / 96.0,
-                    "exact_zero_ratio_of_valid_intervals": ratio,
-                    "complete_96_unique_regular_valid_intervals": numeric_complete,
-                    "complete_zero_day": numeric_complete and zeros == 96,
-                    "zero_share_review_flag": (
-                        numeric_complete and ratio is not None
-                        and ratio >= daily_zero_ratio_review_threshold
-                    ),
-                    "zero_run_review_flag": counts["zero_run_threshold_events"] > 0,
-                    "first_positive_timestamp_candidate": first_positive,
-                    "first_positive_date_candidate": first_positive_date,
-                    "pre_first_positive_candidate": (
-                        first_positive_date is not None and day < first_positive_date
-                    ),
-                    "operating_start_status": "PROXY_ONLY_NOT_OFFICIAL",
-                    "daily_energy_mwh": None,
-                    "daily_energy_status": "NOT_DERIVED_UNIT_AND_STATISTIC_UNVERIFIED",
-                })
-    daily_frame = pd.DataFrame(daily_rows)
+        if not dates:
+            continue
+        first_positive = meta["first_positive_timestamp"]
+        first_positive_date = (
+            pd.Timestamp(first_positive).date().isoformat() if first_positive else None
+        )
+        for day_stamp in pd.date_range(dates[0], dates[-1], freq="D"):
+            day = day_stamp.date().isoformat()
+            counts = daily_counts.get((series_id, day), _new_daily_counts())
+            valid = counts["valid_numeric_intervals"]
+            zeros = counts["zero_intervals"]
+            ratio = zeros / valid if valid else None
+            complete = (
+                counts["interval_rows_present"] == 96
+                and counts["duplicate_interval_timestamps"] == 0
+                and counts["nonstandard_cadence_intervals"] == 0
+                and valid == 96
+            )
+            daily_rows.append({
+                "source_series_id": series_id,
+                "source_series_label_candidate": meta["source_series_label_candidate"],
+                "operating_date_candidate": day,
+                **counts,
+                "valid_interval_coverage_ratio": valid / 96.0,
+                "exact_zero_ratio_of_valid_intervals": ratio,
+                "complete_96_unique_regular_valid_intervals": complete,
+                "complete_zero_day": complete and zeros == 96,
+                "zero_share_review_flag": (
+                    complete and ratio is not None
+                    and ratio >= daily_zero_ratio_review_threshold
+                ),
+                "zero_run_review_flag": counts["zero_run_threshold_events"] > 0,
+                "first_positive_timestamp_candidate": first_positive,
+                "first_positive_date_candidate": first_positive_date,
+                "pre_first_positive_candidate": (
+                    first_positive_date is not None and day < first_positive_date
+                ),
+                "operating_start_status": "PROXY_ONLY_NOT_OFFICIAL",
+                "daily_energy_mwh": None,
+                "daily_energy_status": "NOT_DERIVED_UNIT_AND_STATISTIC_UNVERIFIED",
+            })
+
     daily_path = output / "silver_coes_daily_quality.csv"
-    daily_frame.to_csv(daily_path, index=False)
+    pd.DataFrame(daily_rows).to_csv(daily_path, index=False)
 
     catalog_rows = []
     for series_id, meta in sorted(series_meta.items()):
@@ -487,17 +461,15 @@ def build_coes_interval_silver(
     catalog_path = output / "silver_coes_series_catalog.csv"
     pd.DataFrame(catalog_rows).to_csv(catalog_path, index=False)
 
-    zero_runs_count = 0
     with zero_runs_path.open("r", encoding="utf-8", newline="") as stream:
         zero_runs_count = max(0, sum(1 for _ in csv.reader(stream)) - 1)
 
-    output_files = [panel_path, daily_path, catalog_path, zero_runs_path]
+    output_files = [panel_path, issues_path, daily_path, catalog_path, zero_runs_path]
     manifest = {
         "dataset_id": "COES_PORTAL_WIDE_SILVER_15MIN",
         "created_at_utc": datetime.now(UTC).isoformat(),
         "input_files": [
             {
-                "path": str(spec["path"]),
                 "file": spec["path"].name,
                 "bytes": spec["bytes"],
                 "sha256": spec["sha256"],
@@ -507,11 +479,12 @@ def build_coes_interval_silver(
         ],
         "input_file_count": len(file_specs),
         "timestamp_rows": timestamp_row_count,
-        "long_records": long_record_count,
         "candidate_series_count": len(series_meta),
+        "panel_columns": len(series_ids) + 5,
+        "cell_quality_counts": dict(sorted(quality_counts.items())),
+        "cell_issue_records": issue_record_count,
         "duplicate_timestamp_count": duplicate_timestamp_count,
         "cadence_error_count": cadence_error_count,
-        "quality_flag_counts": dict(sorted(quality_counts.items())),
         "zero_run_review_threshold_intervals": zero_run_review_intervals,
         "zero_run_review_threshold_minutes": zero_run_review_intervals * interval_minutes,
         "daily_zero_ratio_review_threshold": daily_zero_ratio_review_threshold,
@@ -540,6 +513,7 @@ def build_coes_interval_silver(
         ],
         "output_paths": {
             "interval_panel": panel_path.name,
+            "cell_issues": issues_path.name,
             "daily_quality": daily_path.name,
             "series_catalog": catalog_path.name,
             "zero_runs": zero_runs_path.name,
