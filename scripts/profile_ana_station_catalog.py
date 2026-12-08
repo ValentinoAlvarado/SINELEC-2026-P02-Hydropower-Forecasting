@@ -29,6 +29,7 @@ REQUIRED_COLUMNS = {
     "station_name_candidate",
     "latitude_wgs84",
     "longitude_wgs84",
+    "source_properties_json",
 }
 
 
