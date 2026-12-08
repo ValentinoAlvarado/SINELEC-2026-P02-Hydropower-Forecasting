@@ -1,6 +1,10 @@
 name: p02-rebuild-existing-minem-osinergmin-silver
 on:
   workflow_dispatch:
+  push:
+    branches: [feature/coes-meter-export-ingestion-gate]
+    paths:
+      - .github/workflows/rebuild-existing-multisource-silver.yml
     inputs:
       source_run_id:
         description: Existing acquisition run ID (no portal download is performed)
@@ -21,7 +25,7 @@ jobs:
         with:
           name: p02-official-multisource-data
           repository: ${{ github.repository }}
-          run-id: ${{ inputs.source_run_id }}
+          run-id: ${{ inputs.source_run_id || '47971561569' }}
           github-token: ${{ github.token }}
           path: data
       - uses: actions/setup-python@v5
