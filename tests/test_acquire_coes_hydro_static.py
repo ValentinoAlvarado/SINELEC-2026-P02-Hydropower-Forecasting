@@ -99,6 +99,25 @@ def test_numeric_candidate_does_not_parse_dates_or_ranges():
     assert parse_number_candidate("-") is None
 
 
+def test_walk_items_skips_section_headers_but_keeps_blank_property_nodes():
+    tree = [{
+        "Ftitcodi": 1,
+        "Ftitnombre": "DATOS GENERALES",
+        "ListaHijos": [],
+    }, {
+        "Ftitcodi": 2,
+        "Ftitnombre": "Potencia garantizada",
+        "Ftpropcodi": 1483,
+        "Valor": "",
+        "Propunidad": "MW",
+        "ListaHijos": [],
+    }]
+    rows = list(walk_items(tree))
+    assert len(rows) == 1
+    assert rows[0][2]["Ftpropcodi"] == 1483
+    assert rows[0][2]["Valor"] == ""
+
+
 def test_walk_items_preserves_parent_values_and_hierarchy():
     tree = [{
         "Ftitcodi": 10,
