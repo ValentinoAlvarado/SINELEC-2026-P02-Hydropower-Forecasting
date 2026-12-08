@@ -35,7 +35,7 @@ permissions:
   contents: read
 jobs:
   acquire-era5-land:
-    if: \${{ inputs.accept_terms == 'yes' }}
+    if: ${{ inputs.accept_terms == 'yes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -45,22 +45,22 @@ jobs:
           python-version: "3.13"
       - name: Require CDS API token
         env:
-          CDSAPI_KEY: \${{ secrets.CDSAPI_KEY }}
+          CDSAPI_KEY: ${{ secrets.CDSAPI_KEY }}
         run: |
           test -n "$CDSAPI_KEY" || { echo "::error::Missing repository secret CDSAPI_KEY"; exit 1; }
       - name: Install ERA5-Land dependencies
         run: python -m pip install "cdsapi>=0.7.7" "netCDF4>=1.7.2"
       - name: Request monthly NetCDF files
         env:
-          CDSAPI_KEY: \${{ secrets.CDSAPI_KEY }}
-          CDSAPI_URL: \${{ vars.CDSAPI_URL }}
-          CDS_TERMS_ACCEPTED: \${{ inputs.accept_terms == 'yes' && 'YES' || 'NO' }}
-          START: \${{ inputs.date_from }}
-          END: \${{ inputs.date_to }}
-          N: \${{ inputs.north }}
-          W: \${{ inputs.west }}
-          S: \${{ inputs.south }}
-          E: \${{ inputs.east }}
+          CDSAPI_KEY: ${{ secrets.CDSAPI_KEY }}
+          CDSAPI_URL: ${{ vars.CDSAPI_URL }}
+          CDS_TERMS_ACCEPTED: ${{ inputs.accept_terms == 'yes' && 'YES' || 'NO' }}
+          START: ${{ inputs.date_from }}
+          END: ${{ inputs.date_to }}
+          N: ${{ inputs.north }}
+          W: ${{ inputs.west }}
+          S: ${{ inputs.south }}
+          E: ${{ inputs.east }}
         run: |
           python scripts/acquire_era5_land.py --date-from "$START" --date-to "$END" \
             --north "$N" --west "$W" --south "$S" --east "$E"
@@ -68,7 +68,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: p02-era5-land-\${{ github.run_id }}
+          name: p02-era5-land-${{ github.run_id }}
           path: |
             data/raw/era5_land/**
             data/manifests/era5_land/**
