@@ -78,6 +78,7 @@ def test_repeat_page_stops_without_saving_duplicate_page(tmp_path,monkeypatch):
     assert summary["pagination_stop_reason"] == (
         "COES returned a byte-identical response to an earlier page"
     )
+    assert summary["pagination_completeness"] == "NOT_CERTIFIED"
     assert "completeness not certified" in summary["pagination_contract"]
 
 
