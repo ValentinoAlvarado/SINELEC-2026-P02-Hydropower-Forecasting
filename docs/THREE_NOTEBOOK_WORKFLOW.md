@@ -8,11 +8,11 @@ Rama inspeccionada: `feature/coes-meter-export-ingestion-gate`. PR #10 permanece
 
 | Notebook | Responsabilidad | Implementaciones existentes reutilizadas |
 |---|---|---|
-| `01_raw_bronze_silver.ipynb` | Auditoría BRONZE/SILVER de las cinco particiones COES 2018–2026 **y** auditoría SICOES de fichas técnicas centrales: extracción, perfil de 44 atributos, cruces wide/long/dictionary, paneles pandas y manifiesto SHA-256 local | `scripts/audit_coes_wide_exports.py`, `scripts/build_coes_interval_silver.py`, `scripts/acquire_coes_hydro_static.py`, `scripts/profile_coes_central_ficha.py`, `scripts/assess_coes_central_static_features.py` |
+| `01_raw_bronze_silver.ipynb` | Auditoría BRONZE/SILVER de las cinco particiones COES 2018–2026 **y** auditoría SICOES de fichas técnicas centrales: extracción, perfil de 44 atributos, cruces wide/long/dictionary, paneles pandas y manifiesto SHA-256 local | `scripts/audit_coes_wide_exports.py`, `scripts/build_coes_interval_silver.py`, `scripts/acquire_coes_hydro_static.py`, `scripts/profile_coes_central_ficha.py`, `scripts/assess_coes_central_static_features.py`, `scripts/audit_coes_charcani.py`, `scripts/compare_coes_charcani.py` |
 | `02_silver_gold.ipynb` | Screening de cobertura/calidad de series, auditoría/priorización con crosswalk y compuerta de target GOLD | `scripts/analyze_coes_series_readiness.py`, `scripts/build_coes_series_audit.py`, `scripts/build_coes_gold_daily.py`, `configs/coes_gold.yaml` |
 | `03_gold_model_evaluation.ipynb` | Baseline, readiness y entrenamiento tabular opt-in | `scripts/run_experiment.py`, `scripts/train_coes_daily_tabular.py` |
 
-Los notebooks son interfaces de ejecución y análisis; la lógica reutilizable reside en scripts y módulos probados. La sección SICOES del notebook 01 adquiere/reutiliza RAW de fichas técnicas por defecto (`RUN_COES_ACQUISITION=True`) y presenta únicamente matrices agregadas por atributo. No publica los CSV fuente ni filas por central. Ejecuta desde la raíz del repositorio y utiliza el intérprete del entorno activo.
+Los notebooks son interfaces de ejecución y análisis; la lógica reutilizable reside en scripts y módulos probados. La sección SICOES del notebook 01 adquiere/reutiliza RAW de fichas técnicas por defecto (`RUN_COES_ACQUISITION=True`) y presenta únicamente matrices agregadas por atributo. La auditoría CDispatch Charcani es opt-in mediante `RUN_CHARCANI_AUDIT=True` y requiere los JSON RAW locales. No publica los CSV fuente ni filas por central. Ejecuta desde la raíz del repositorio y utiliza el intérprete del entorno activo.
 
 ## Lo que sí existe
 
