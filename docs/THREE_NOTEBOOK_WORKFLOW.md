@@ -8,7 +8,7 @@ Rama inspeccionada: `feature/coes-meter-export-ingestion-gate`. PR #10 permanece
 
 | Notebook | Responsabilidad | Implementaciones existentes reutilizadas |
 |---|---|---|
-| `01_raw_bronze_silver.ipynb` | Adquisición RAW opt-in, inventario SHA-256, BRONZE/SILVER COES wide opt-in | `scripts/acquire_raw_sources.py`, `scripts/audit_coes_wide_exports.py`, `scripts/build_coes_wide_silver.py` |
+| `01_raw_bronze_silver.ipynb` | Inventario RAW SHA-256, BRONZE de las cinco particiones COES 2018–2026, tabla maestra Silver de 15 minutos y QC | `scripts/audit_coes_wide_exports.py`, `scripts/build_coes_interval_silver.py`, `configs/coes_interval_silver_2018_2026.yaml` |
 | `02_silver_gold.ipynb` | Construcción/inspección GOLD COES y compuerta de target | `scripts/build_coes_gold_daily.py`, `configs/coes_gold.yaml` |
 | `03_gold_model_evaluation.ipynb` | Baseline, readiness y entrenamiento tabular opt-in | `scripts/run_experiment.py`, `scripts/train_coes_daily_tabular.py` |
 
@@ -18,8 +18,8 @@ Los notebooks son deliberadamente cortos y no contienen implementaciones duplica
 
 - Adaptadores y adquisidores separados por fuente, parsers SICOES y auditorías de payload.
 - Preservación de RAW y manifiestos/hash en distintos flujos de adquisición.
-- Perfiles fuente-nativos para SICOES y procesamiento de calidad para exportaciones COES wide.
-- Una compuerta Gold que exige una tabla de energía diaria oficial y dimensión estática/crosswalk.
+- Perfiles fuente-nativos para SICOES y una tabla Silver maestra ancha que consolida las cinco particiones COES de 15 minutos, con catálogo, cobertura diaria, anomalías y rachas de ceros auditables.
+- La compuerta Gold permanece desactivada: no se adquirió el CSV diario separado y las semánticas de los valores de 15 minutos siguen sin verificar.
 - Runners de experimento y entrenamiento con readiness y particiones cronológicas.
 - Pruebas automatizadas y workflow de calidad.
 
@@ -27,7 +27,7 @@ Los notebooks son deliberadamente cortos y no contienen implementaciones duplica
 
 1. **Pipeline transversal completo:** las implementaciones disponibles son específicas por fuente; no hay un orquestador único RAW→BRONZE→SILVER→GOLD que procese todas las fuentes con contratos comunes.
 2. **Parquet/DuckDB:** no hay una capa persistente transversal Parquet/DuckDB conectada a los tres notebooks. Los flujos actuales conservan artefactos CSV/JSON y datos originales. Los DataFrames de notebook no sustituyen esa persistencia.
-3. **Gold y features:** no hay integración validada de fuentes hidrológicas/metereológicas ni un dataset Gold elegible para el target científico general.
+3. **Gold y features:** el panel Silver de intervalos no es todavía un target Gold. Unidad MW, estadístico de intervalo, timestamp, frontera de medición, identidad de serie y fecha oficial de operación requieren evidencia. No se ha derivado MWh/día ni integrado covariables hidrológicas/metereológicas.
 4. **Horizontes:** el runner Tabular diario está configurado para D+1, D+3, D+7 y D+14.
 5. **Evaluación probabilística integral:** no declarar CRPS, cobertura, calibración o pinball por horizonte/central hasta comprobar que el modelo emite distribuciones/quantiles y que los evaluadores consumen esas salidas.
 6. **CLI unificada:** existen comandos específicos por etapa/fuente, no la interfaz `python -m hydropower_forecasting.cli {raw,bronze,silver,gold,train,evaluate}`.
@@ -38,7 +38,7 @@ Los notebooks son deliberadamente cortos y no contienen implementaciones duplica
 - **COES SICOES H1–H96:** preservar los campos originales y perfiles; no asumir semántica física, estadístico, unidad ni frontera. La coincidencia numérica con total diario no prueba por sí sola la definición.
 - **COES CDispatch LECT6:** mantener separado de SICOES; no asumir que MW representa energía ni que la medición corresponde a generación neta de central.
 - **COES waMediciones/MedidoresGeneracion:** payload sin fecha utilizable o identidad suficiente permanece fuera de series temporales.
-- **COES Portal:** páginas de error no son datos. El CSV debe validarse y su metadata documentarse.
+- **COES Portal:** se seleccionaron cinco particiones wide históricas (2018–2026). El panel Silver unificado conserva el timestamp fuente, series candidatas, valores cero y faltantes. La exportación diaria separada con el campo `Total Energía Activa (MWh)` no fue adquirida; su ruta fue retirada de la configuración Gold.
 - **MINEM:** capacidad/directorio son contexto estático; no son generación histórica. Unidades/vigencia requieren evidencia.
 - **OSINERGMIN:** el inventario conocido tiene vintage 2014; no presentarlo como vigente.
 - **ANA/SNIRH, SENAMHI, PISCO y ERA5-Land:** no integrar sin exportaciones válidas, metadata espacial/temporal, licencia/condiciones y área de influencia documentadas.
@@ -54,7 +54,7 @@ python scripts/validate_notebook_syntax.py
 jupyter lab
 ```
 
-Ejecuta en orden los tres notebooks. Cada acción externa o entrenamiento tiene un interruptor explícito; primero revisa periodo, fuente, configuración y credenciales. Para procesar RAW local, deja adquisición desactivada.
+Ejecuta en orden los tres notebooks. El notebook 01 audita y transforma las cinco particiones RAW locales sin volver a descargarlas. Revisa primero los cinco hashes, luego Bronze y después Silver. El notebook 02 escribe una salida Gold vacía con `HOLD` mientras permanezcan abiertas las compuertas de semántica e identidad. El notebook 03 permanece bloqueado para entrenamiento empírico.
 
 ## Fuentes de verdad
 
