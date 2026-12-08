@@ -20,10 +20,14 @@ DOI_PREFIX = f"10.6084/m9.figshare.{ARTICLE_ID}"
 RECORD_URL = "https://doi.org/10.6084/m9.figshare.32411886.v2"
 FILE_NAME = "PISCOp_d.nc"
 EXPECTED_START, EXPECTED_END = "1981-01-01", "2025-12-31"
+# The public Figshare v2 record currently declares GPL-3.0+.
+# Keep CC BY 4.0 and CC0 as accepted alternatives, but do not silently
+# interpret the GPL licence of the record's code repository as a dataset licence.
 ALLOWED_LICENSES = {
     "https://creativecommons.org/licenses/by/4.0/",
     "http://creativecommons.org/licenses/by/4.0/",
     "https://creativecommons.org/publicdomain/zero/1.0/",
+    "https://www.gnu.org/licenses/gpl-3.0.html/",
 }
 
 
