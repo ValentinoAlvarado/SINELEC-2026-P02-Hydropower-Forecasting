@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "project": "SINELEC-2026-P02-Hydropower-Forecasting",
-  "generated_at": "2026-12-08",
+  "generated_at": "2026-12-08T07:20:00-05:00",
   "branch": "feature/coes-meter-export-ingestion-gate",
   "source_registry": [
     "configs/multisource_sources.yaml",
@@ -48,8 +48,41 @@
       ]
     },
     {
+      "id": "coes_wide_15min_active_power_candidate",
+      "acquisition": "USER_FILE_RECEIVED_STRUCTURAL_AUDIT_PASS",
+      "bronze": "STRUCTURAL_AUDIT_METRICS_RECORDED_CONFIG_ADDED_NOT_YET_RUN_IN_REPO",
+      "silver": "CONFIG_ADDED_NOT_YET_RUN_IN_REPO",
+      "gold": "HOLD_PENDING_UNIT_STATISTIC_IDENTITY_BOUNDARY_AND_PARENT_CHILD_AUDIT",
+      "artifact_ids": [],
+      "expected_local_path": "data/raw/coes/energy_daily/2018-2019.csv",
+      "bytes": 89918425,
+      "sha256": "f17b30bc90097cb685e292a7f55026a5a03e73a49761891701397917be06af11",
+      "rows": 70080,
+      "measurement_columns": 173,
+      "timestamp_range": [
+        "2018-01-01T00:15:00",
+        "2020-01-01T00:00:00"
+      ],
+      "cadence_minutes": 15,
+      "duplicate_timestamps": 0,
+      "missing_cadence_intervals": 0,
+      "interval_end_bucket_days": 730,
+      "rows_per_bucket_day": 96,
+      "fully_complete_series": 126,
+      "partial_series": 47,
+      "missing_measurement_cells": 1759008,
+      "blockers": [
+        "per_file_export_provenance_not_embedded",
+        "interval_average_statistic_not_verified",
+        "point_to_unit_to_plant_crosswalk",
+        "parent_child_or_duplicate_meter_scope",
+        "measurement_boundary",
+        "causal_availability"
+      ]
+    },
+    {
       "id": "ana_snirh",
-      "acquisition": "BLOCKED_TIMEOUT_NO_RAW",
+      "acquisition": "AUTOMATED_ENDPOINT_TIMEOUT_MANUAL_SNIRH_VIEWER_AND_ANDREA_FALLBACK",
       "bronze": "NONE",
       "silver": "HOLD",
       "gold": "HOLD",
@@ -60,11 +93,12 @@
         "service_timeout",
         "no_station_catalogue_or_series",
         "reuse_terms"
-      ]
+      ],
+      "next_action": "export station catalogue from SNIRH Visor por Cuencas; request historic series from ANDREA/ONRH or snirh@ana.gob.pe"
     },
     {
       "id": "senamhi_station_observations",
-      "acquisition": "NOT_ACQUIRED_AUTHORIZED_ACCOUNT_REQUIRED",
+      "acquisition": "USER_REGISTRATION_AND_STATION_EXPORT_REQUIRED",
       "bronze": "NONE",
       "silver": "HOLD",
       "gold": "HOLD",
@@ -74,7 +108,8 @@
         "station_selection",
         "publication_time",
         "license"
-      ]
+      ],
+      "next_action": "register with SENAMHI, select stations/date range, download original daily TXT and manifest"
     },
     {
       "id": "osinergmin_hydro_plants_2014",
@@ -177,7 +212,7 @@
     },
     {
       "id": "piscop_v3_daily",
-      "acquisition": "BLOCKED_LICENSE_NO_RAW",
+      "acquisition": "PUBLIC_FIGSHARE_RECORD_LICENSE_DECLARED_GPL_3_PLUS_ACQUISITION_PENDING",
       "bronze": "NONE",
       "silver": "HOLD",
       "gold": "HOLD",
@@ -185,7 +220,11 @@
         16134270935
       ],
       "blockers": [
-        "Figshare_file_level_license_missing_or_not_allowlisted"
+        "acquisition_not_run",
+        "verify_exact_version_file_license_metadata",
+        "1.5_GB_file_integrity_check",
+        "AOI_and_spatial_quality_audit",
+        "historical_available_at_not_verified"
       ]
     },
     {
@@ -264,5 +303,24 @@
   "artifacts_expire_between_utc": [
     "2027-01-07T03:34:55Z",
     "2027-01-07T04:12:27Z"
-  ]
+  ],
+  "coes_wide_candidate_audit": {
+    "file": "2018-2019.csv",
+    "sha256": "f17b30bc90097cb685e292a7f55026a5a03e73a49761891701397917be06af11",
+    "expected_local_path": "data/raw/coes/energy_daily/2018-2019.csv",
+    "conditional_energy_formula": "MWh/day = 0.25 * sum(96 interval-average active-power values in MW)",
+    "conditions": [
+      "prove file exported with Potencia Activa (MW)",
+      "verify interval-average statistic and interval-end timestamp",
+      "verify exact point/unit/plant mapping and measurement boundary",
+      "prevent parent/child or duplicate meter double count"
+    ],
+    "status": "CANDIDATE_NOT_GOLD"
+  },
+  "piscop_workflow": {
+    "mode": "workflow_dispatch_only",
+    "reason": "large approximately 1.5 GB dataset; avoid accidental acquisition on code push",
+    "script_allowlist_updated": true,
+    "acquisition_executed": false
+  }
 }
