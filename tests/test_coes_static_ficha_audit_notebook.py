@@ -13,15 +13,16 @@ def test_static_ficha_audit_notebook_is_valid_and_unexecuted() -> None:
     nbformat.validate(notebook)
 
     assert notebook.cells
-    for cell in notebook.cells:
+    for index, cell in enumerate(notebook.cells):
         if cell.cell_type == "code":
             assert cell.execution_count is None
             assert cell.outputs == []
+            compile(cell.source, f"{NOTEBOOK}:cell-{index}", "exec")
 
 
 def test_notebook_orchestrates_the_complete_audit() -> None:
     notebook = nbformat.read(NOTEBOOK, as_version=4)
-    code = "\\n".join(
+    code = "\n".join(
         cell.source for cell in notebook.cells if cell.cell_type == "code"
     )
     required_steps = (
@@ -33,6 +34,7 @@ def test_notebook_orchestrates_the_complete_audit() -> None:
         "df_assessment",
         "run_manifest.json",
         "sha256_file",
+        "long_wide_disagreement_centrals",
     )
     for marker in required_steps:
         assert marker in code
@@ -40,10 +42,10 @@ def test_notebook_orchestrates_the_complete_audit() -> None:
 
 def test_notebook_keeps_raw_and_intermediate_data_local() -> None:
     notebook = nbformat.read(NOTEBOOK, as_version=4)
-    source = "\\n".join(
+    source = "\n".join(
         cell.source for cell in notebook.cells if cell.cell_type in {"code", "markdown"}
     )
     assert "raw_files_committed" in source
     assert "intermediate_csvs_committed" in source
     assert "data/interim/coes/technical_sheets" in source
-    assert "C:\\\\" not in source
+    assert ("C:" + chr(92) + "Users") not in source
