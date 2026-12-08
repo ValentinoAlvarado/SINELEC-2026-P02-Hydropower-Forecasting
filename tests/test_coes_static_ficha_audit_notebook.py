@@ -74,7 +74,7 @@ def test_all_three_notebooks_are_valid_and_python_cells_compile() -> None:
             if cell.cell_type == "code":
                 assert cell.execution_count is None
                 assert cell.outputs == []
-                compile(cell.source, f"{path}:cell-{index}", "exec")
+                compile(cell_text(cell), f"{path}:cell-{index}", "exec")
 
 
 def test_repository_has_exactly_three_experiment_notebooks() -> None:
