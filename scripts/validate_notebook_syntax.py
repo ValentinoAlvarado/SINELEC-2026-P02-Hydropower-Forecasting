@@ -1,4 +1,4 @@
-"""Validate notebook format, Python syntax, and the exact three-notebook interface."""
+"""Validate notebook format, Python syntax, and the canonical notebook interface."""
 from __future__ import annotations
 
 import ast
@@ -11,6 +11,8 @@ NOTEBOOK_ROOT = ROOT / "notebooks"
 EXPECTED = {
     "01_raw_bronze_silver.ipynb",
     "02_silver_gold.ipynb",
+    "02b_coes_series_readiness.ipynb",
+    "02c_coes_series_audit_review.ipynb",
     "03_gold_model_evaluation.ipynb",
 }
 
