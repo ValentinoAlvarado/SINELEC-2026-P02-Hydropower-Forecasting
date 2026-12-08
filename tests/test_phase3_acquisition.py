@@ -7,6 +7,7 @@ import pytest
 from scripts.acquire_era5_land import AcquisitionError as ERA5Error
 from scripts.acquire_era5_land import acquire as acquire_era5
 from scripts.acquire_era5_land import month_windows
+from scripts.acquire_ana_mantaro_station_catalog import sha256_bytes as ana_sha256_bytes
 from scripts.acquire_piscop_v3 import (
     AcquisitionError as PISCOError,
     resolve_file,
@@ -92,3 +93,7 @@ def test_era5_requires_manual_terms_acceptance_and_token(tmp_path, monkeypatch):
             (-10.0, -76.0, -12.0, -74.0),
             tmp_path / "raw", tmp_path / "manifests",
         )
+
+
+def test_ana_candidate_catalogue_module_imports_without_network():
+    assert ana_sha256_bytes(b"snirh") == "cda2e3f0a2b4e9d3a4f7d45b7f84e7a9e9f59c6e4e22c3ea"
