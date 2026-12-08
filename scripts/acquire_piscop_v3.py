@@ -39,22 +39,45 @@ def digest(path: Path, algorithm: str) -> str:
     return hasher.hexdigest()
 
 
-def resolve_license(article: dict[str, Any], session: requests.Session) -> dict[str, str]:
-    raw = article.get("license")
-    name = str(raw.get("name") or "") if isinstance(raw, dict) else str(raw or "")
-    url = str(raw.get("url") or "") if isinstance(raw, dict) else str(article.get("license_url") or "")
-    license_id = raw.get("value") if isinstance(raw, dict) else article.get("license_id")
+def resolve_license(
+    article: dict[str, Any],
+    version_metadata: dict[str, Any],
+    session: requests.Session,
+) -> dict[str, str]:
+    name = ""
+    url = ""
+    license_id: Any = None
+    for metadata in (article, version_metadata):
+        raw = metadata.get("license")
+        if isinstance(raw, dict):
+            name = name or str(raw.get("name") or "")
+            url = url or str(raw.get("url") or "")
+            license_id = license_id or raw.get("value")
+        elif isinstance(raw, int) or (isinstance(raw, str) and raw.isdigit()):
+            license_id = license_id or raw
+            name = name or str(raw)
+        elif isinstance(raw, str):
+            name = name or raw
+        url = url or str(metadata.get("license_url") or "")
+        license_id = license_id or metadata.get("license_id")
+
     if not url and license_id is not None:
         response = session.get("https://api.figshare.com/v2/licenses", timeout=30)
         response.raise_for_status()
-        match = next((x for x in response.json() if str(x.get("value")) == str(license_id)), None)
+        match = next(
+            (item for item in response.json() if str(item.get("value")) == str(license_id)),
+            None,
+        )
         if match:
-            name = name or str(match.get("name") or "")
+            name = str(match.get("name") or name)
             url = str(match.get("url") or "")
-    if url.rstrip("/") + "/" not in ALLOWED_LICENSES:
+
+    normalized_url = url.rstrip("/") + "/" if url else ""
+    if normalized_url not in ALLOWED_LICENSES:
         raise AcquisitionError(
-            f"Figshare file licence absent or not allow-listed: {name!r} {url!r}. "
-            "No data bytes were downloaded."
+            "Figshare article/version does not expose an explicit allow-listed file licence: "
+            f"name={name!r}, url={url!r}, license_id={license_id!r}. "
+            "No data bytes were downloaded; inspect the source rights with SENAMHI/Figshare."
         )
     return {"name": name, "url": url}
 
@@ -155,7 +178,13 @@ def acquire(raw_dir: Path, manifest_dir: Path) -> dict[str, Any]:
     response = session.get(ARTICLE_API, timeout=60)
     response.raise_for_status()
     article = response.json()
-    license_info = resolve_license(article, session)
+    version = article.get("version")
+    version_metadata: dict[str, Any] = {}
+    if version is not None:
+        version_response = session.get(f"{ARTICLE_API}/versions/{version}", timeout=60)
+        version_response.raise_for_status()
+        version_metadata = version_response.json()
+    license_info = resolve_license(article, version_metadata, session)
     file_info = resolve_file(article)
 
     destination = raw_dir / "PISCOp_d_v3.0_1981-2025.nc"
