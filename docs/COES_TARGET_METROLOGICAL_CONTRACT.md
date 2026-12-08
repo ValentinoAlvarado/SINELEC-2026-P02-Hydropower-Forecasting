@@ -113,3 +113,24 @@ Official references consulted:
 3. COES WebAPI — POST MedidoresGeneracion: https://appserver.coes.org.pe/waMediciones/Help/Api/POST-api-MedidoresGeneracion_fechaInicio
 
 These are primary documentation/interface sources for endpoint shape and visible controls, not a metrological definition of the measured values. Gate A remains HOLD.
+
+
+## 2E. Regulatory metering requirements relevant to the boundary (primary source)
+
+The current Osinergmin Resolution N.° 173-2024-OS/CD approves the updated COES PR-20 and repeals the 2013 PR-20 text (subject to its transitional provisions). Its Annex 1, section 6.10.1, pages 174–176 of the PDF, states for generator connections that measurement points are to be located at:
+- generator terminals;
+- auxiliary services (SSAA);
+- the SEIN connection point (high-voltage side of step-up transformers or line end).
+
+The same section lists active energy delivered and received as registered quantities and specifies configurable recording intervals, including 15-minute integration intervals, for active energy delivered/received. It also sets metering-equipment accuracy and calibration requirements.
+
+This is primary regulatory evidence that a generating installation can have multiple distinct metering points and that active-energy interval registers are part of the metering regime. It materially strengthens the need to preserve point-level identity and not aggregate all points indiscriminately.
+
+It does **not** establish which of the portal's `Ptomedicodi` records corresponds to generator terminals, auxiliary services or the SEIN connection point. Nor does it establish whether a particular portal H1–H96 series is MW average power, interval MWh, or another selected parameter. The exact point, parameter, statistic, unit, direction convention and daily total must still be resolved from the original export and its COES point/parameter catalogue.
+
+The portal's visible parameter selector and its separately named `Total Energía Activa (MWh)` field must be treated as distinct fields until COES confirms their relationship. The regulation must not be used to relabel a series selected as `Potencia Activa (MW)` into energy.
+
+Primary regulatory source:
+- Osinergmin, Resolución N.° 173-2024-OS/CD, Annex 1, section 6.10.1, pp. 174–176: https://cdn.www.gob.pe/uploads/document/file/7092541/6098155-resolucion-173-2024-os-cd.pdf
+
+**Gate A effect:** boundary requirements are now documented at the regulatory level, but the boundary of each candidate COES point remains `UNRESOLVED`; target authorization remains `HOLD`.
