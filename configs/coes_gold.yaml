@@ -1,4 +1,9 @@
-official_daily_energy_csv: data/raw/coes/energy_official_daily/coes_generation_energy_daily.csv
+enabled: false
+disabled_reason: "La fuente oficial diaria separada no fue adquirida. La única entrada COES seleccionada son las cinco particiones wide de 15 minutos; Gold seguirá en HOLD hasta verificar unidad, estadístico de intervalo, frontera, identidad y disponibilidad."
+
+# Intentionally no official_daily_energy_csv path is configured.
+# The five COES interval partitions are prepared by notebook 01; they are not
+# silently substituted for an official daily MWh table.
 static_dimension_csv: data/interim/coes_static/unit_attributes.csv
 gold_csv: data/processed/coes_gold_daily/gold_daily_generation.csv
 status_json: outputs/coes_gold_daily/build_status.json
