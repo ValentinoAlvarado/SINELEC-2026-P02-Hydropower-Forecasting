@@ -24,12 +24,21 @@ sources:
     exporter_generation_type_code: "1"
     exporter_parameter_code: "1"
     exporter_parameter_label: Potencia Activa (MW)
-    sample_file: 2018-2019.csv
-    sample_period: "2018-01-01/2019-12-31"
-    sample_rows: 70080
+    sample_file_audited_individually: 2018-2019.csv
+    sample_period_audited_individually: "2018-01-01T00:15/2020-01-01T00:00"
+    sample_rows_audited_individually: 70080
     sample_measurement_columns: 173
     sample_sha256: f17b30bc90097cb685e292a7f55026a5a03e73a49761891701397917be06af11
-    acquisition_status: USER_FILE_RECEIVED_STRUCTURAL_AUDIT_PASS
+    dataset_partitions:
+      - data/raw/coes/energy_daily/2018-2019.csv
+      - data/raw/coes/energy_daily/2020-2021.csv
+      - data/raw/coes/energy_daily/2022-2023.csv
+      - data/raw/coes/energy_daily/2024-2025.csv
+      - data/raw/coes/energy_daily/2026.csv
+    reported_full_period: "2018-01-01T00:15/2026-11-01T00:00"
+    expected_rows_if_no_gaps_or_overlaps: 309696
+    full_period_audit_status: PENDING_LOCAL_FIVE_PARTITION_AUDIT
+    acquisition_status: USER_LOCAL_PARTITIONS_PRESENT
     unit_status: VERIFY_FILE_PROVENANCE
     interval_statistic_status: UNVERIFIED
     timezone: America/Lima_candidate
