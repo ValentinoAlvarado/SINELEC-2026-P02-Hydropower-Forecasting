@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
 import re
 import unicodedata
 from collections import Counter
@@ -50,13 +51,176 @@ def parse_float(value: Any) -> float | None:
     if not re.fullmatch(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?", text):
         return None
     try:
-        return float(text)
+        value = float(text)
     except ValueError:
         return None
+    return value if math.isfinite(value) else None
 
 
 def _has(label: str, *terms: str) -> bool:
     return any(term in label for term in terms)
+
+
+def _parse_list(value: Any) -> list[str]:
+    if value is None:
+        return []
+    raw = str(value).strip()
+    if not raw:
+        return []
+    try:
+        decoded = json.loads(raw)
+    except json.JSONDecodeError:
+        return [item.strip() for item in raw.split(" | ") if item.strip()]
+    if isinstance(decoded, list):
+        return [str(item).strip() for item in decoded if item is not None and str(item).strip()]
+    return [] if decoded is None else [str(decoded).strip()]
+
+
+def _raw_cell_values(value: Any) -> list[str]:
+    if value is None:
+        return []
+    raw = str(value).strip()
+    if not raw:
+        return []
+    if raw.startswith("[") and raw.endswith("]"):
+        try:
+            decoded = json.loads(raw)
+        except json.JSONDecodeError:
+            return [raw]
+        if isinstance(decoded, list):
+            return [str(item).strip() for item in decoded if item is not None and str(item).strip()]
+    return [raw]
+
+
+def _compare_artifacts(
+    coverage_rows: list[dict[str, str]],
+    wide_rows: list[dict[str, str]],
+    dictionary_rows: list[dict[str, str]],
+    long_rows: list[dict[str, str]],
+) -> dict[str, Any]:
+    """Cross-check all four local artefacts without mutating source values."""
+    if not wide_rows:
+        raise ValueError("El CSV ancho está vacío.")
+    wide_columns = list(wide_rows[0])
+    wide_keys = {key for key in wide_columns if VARIABLE_KEY_RE.match(key)}
+    coverage = {row.get("field_key", ""): row for row in coverage_rows}
+    dictionary = {row.get("field_key", ""): row for row in dictionary_rows}
+    if wide_keys != set(coverage):
+        raise ValueError(
+            "Desalineación wide/coverage: "
+            f"sin coverage={sorted(wide_keys - set(coverage))}; "
+            f"fuera de wide={sorted(set(coverage) - wide_keys)}"
+        )
+    if wide_keys != set(dictionary):
+        raise ValueError(
+            "Desalineación wide/dictionary: "
+            f"sin dictionary={sorted(wide_keys - set(dictionary))}; "
+            f"fuera de wide={sorted(set(dictionary) - wide_keys)}"
+        )
+
+    profile_mismatches: dict[str, list[str]] = {}
+    for key in sorted(wide_keys):
+        values = [row.get(key, "") for row in wide_rows]
+        observed = [str(value).strip() for value in values if not is_missing(value)]
+        numeric = [parsed for value in observed if (parsed := parse_float(value)) is not None]
+        expected = {
+            "n_centrals": len(wide_rows),
+            "n_nonmissing": len(observed),
+            "n_missing": len(wide_rows) - len(observed),
+            "n_numeric_candidates": len(numeric),
+            "n_text_values": len(observed) - len(numeric),
+            "n_zero_values": sum(value == 0.0 for value in numeric),
+            "n_unique_nonmissing": len(set(observed)),
+            "coverage_pct": round(100.0 * len(observed) / len(wide_rows), 2),
+        }
+        mismatches = []
+        for field, expected_value in expected.items():
+            actual = coverage[key].get(field)
+            if actual in (None, ""):
+                mismatches.append(field + ":MISSING_IN_PROFILE")
+                continue
+            try:
+                matches = (
+                    abs(float(actual) - float(expected_value)) < 0.011
+                    if field == "coverage_pct"
+                    else int(float(actual)) == int(expected_value)
+                )
+            except (TypeError, ValueError):
+                matches = False
+            if not matches:
+                mismatches.append(field)
+        if mismatches:
+            profile_mismatches[key] = mismatches
+
+        metadata = dictionary[key]
+        expected_property_id = str(metadata.get("property_id") or "").strip()
+        profile_property_id = str(coverage[key].get("property_id") or "").strip()
+        if expected_property_id != profile_property_id:
+            profile_mismatches.setdefault(key, []).append("property_id")
+
+        for metadata_field, profile_field in (
+            ("field_labels", "variable_label"),
+            ("section_paths", "section_paths"),
+            ("declared_units", "declared_units"),
+        ):
+            left = sorted(normalise(item) for item in _parse_list(metadata.get(metadata_field)))
+            right = sorted(normalise(item) for item in _parse_list(coverage[key].get(profile_field)))
+            if left != right:
+                profile_mismatches.setdefault(key, []).append(metadata_field)
+
+    wide_ids = {str(row.get("central_id") or "").strip() for row in wide_rows}
+    long_keys: set[str] = set()
+    long_ids: set[str] = set()
+    by_key_central: dict[tuple[str, str], list[str]] = {}
+    for item in long_rows:
+        entity_type = str(item.get("entity_type") or "central").strip().casefold()
+        if entity_type != "central":
+            raise ValueError(
+                "El archivo coes_hydro_central_ficha_long.csv contiene registros que no son de central."
+            )
+        key = str(item.get("field_key") or "").strip()
+        central_id = str(item.get("central_id") or "").strip()
+        if not key or not central_id:
+            raise ValueError("El long-form contiene field_key o central_id vacío.")
+        if key not in wide_keys:
+            raise ValueError(f"Clave long-form no presente en wide/dictionary: {key}")
+        if central_id not in wide_ids:
+            raise ValueError(f"central_id del long-form no presente en wide: {central_id}")
+        long_keys.add(key)
+        long_ids.add(central_id)
+        value = item.get("value_raw")
+        if value is None:
+            value = item.get("value_clean")
+        if value is not None and str(value).strip():
+            by_key_central.setdefault((key, central_id), []).append(str(value).strip())
+
+    if long_keys != wide_keys:
+        raise ValueError(
+            "El long-form no contiene todas las propiedades del wide: "
+            f"faltantes={sorted(wide_keys - long_keys)}"
+        )
+
+    long_wide_disagreements: dict[str, int] = {}
+    for key in sorted(wide_keys):
+        count = 0
+        for row in wide_rows:
+            central_id = str(row.get("central_id") or "").strip()
+            wide_values = sorted(normalise(value) for value in _raw_cell_values(row.get(key)))
+            long_values = sorted(
+                normalise(value) for value in by_key_central.get((key, central_id), [])
+            )
+            if wide_values != long_values:
+                count += 1
+        if count:
+            long_wide_disagreements[key] = count
+
+    return {
+        "profile_mismatch_keys": profile_mismatches,
+        "long_wide_disagreement_centrals": long_wide_disagreements,
+        "long_form_unique_centrals": len(long_ids),
+        "long_form_rows": len(long_rows),
+        "dictionary_properties": len(dictionary_rows),
+    }
 
 
 def classify_variable(
@@ -171,8 +335,22 @@ def classify_variable(
         })
         return _apply_observed_type(result, n_numeric, n_text, n_nonmissing)
 
+    if _has(label, "potencia minima", "potencia mínima"):
+        result.update({
+            "physical_group": "RESTRICTIONS_AND_OPERATIONAL_PARAMETERS",
+            "observed_data_type": "QUANTITATIVE_CONTINUOUS",
+            "engineering_interpretation": "Potencia mínima declarada; representa un límite de operación y no capacidad estática instalada.",
+            "physical_relevance": "HIGH_BUT_OPERATIONAL",
+            "predictor_role": "OPERATING_CONSTRAINT_REQUIRES_VINTAGE",
+            "recommended_transformation": "Validar definición (mínimo técnico, estable o contractual), condiciones de operación, unidad, alcance central/unidad y vigencia. No asumir invarianza.",
+            "decision": "REQUIRES_ENGINEERING_REVIEW" if n_nonmissing else "EXCLUDE_FROM_MODEL",
+            "recommended_scope": "HOLD_UNTIL_OPERATIONAL_DEFINITION" if n_nonmissing else "NOT_FOR_MODEL",
+            "decision_reason": "Un mínimo operativo puede cambiar por unidad, equipo, restricciones hidráulicas o actualización técnica; no se incorpora como predictor estático sin evidencia temporal.",
+        })
+        return _apply_observed_type(result, n_numeric, n_text, n_nonmissing)
+
     if (
-        _has(label, "potencia efectiva", "potencia garantizada", "potencia minima", "servicios auxiliares")
+        _has(label, "potencia efectiva", "potencia garantizada", "servicios auxiliares")
         and not _has(label, "caudal")
     ):
         is_aux = _has(label, "servicios auxiliares")
@@ -281,13 +459,24 @@ def _apply_observed_type(
     return result
 
 
-def build_assessment(coverage_rows: list[dict[str, str]], wide_rows: list[dict[str, str]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
+def build_assessment(
+    coverage_rows: list[dict[str, str]],
+    wide_rows: list[dict[str, str]],
+    dictionary_rows: list[dict[str, str]] | None = None,
+    long_rows: list[dict[str, str]] | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
     if not wide_rows:
         raise ValueError("El CSV ancho está vacío.")
     ids = [row.get("central_id", "").strip() for row in wide_rows]
     unique_ids = set(ids)
     if len(unique_ids) != len(ids) or any(not item for item in ids):
         raise ValueError("El CSV ancho contiene central_id vacío o duplicado.")
+
+    artifact_audit = None
+    if dictionary_rows is not None or long_rows is not None:
+        if dictionary_rows is None or long_rows is None:
+            raise ValueError("La evaluación requiere dictionary y long-form juntos.")
+        artifact_audit = _compare_artifacts(coverage_rows, wide_rows, dictionary_rows, long_rows)
 
     assessments: list[dict[str, Any]] = []
     for row in coverage_rows:
@@ -305,6 +494,17 @@ def build_assessment(coverage_rows: list[dict[str, str]], wide_rows: list[dict[s
             field_key, label, row.get("section_group", ""), units,
             coverage_pct, n_numeric, n_text, n_nonmissing
         )
+        long_disagreement = (
+            artifact_audit["long_wide_disagreement_centrals"].get(field_key, 0)
+            if artifact_audit else 0
+        )
+        if long_disagreement and classified["decision"] == "CONDITIONAL_CANDIDATE":
+            classified["decision"] = "REQUIRES_ENGINEERING_REVIEW"
+            classified["recommended_scope"] = "HOLD_LONG_WIDE_MISMATCH"
+            classified["decision_reason"] = (
+                "Los valores del long-form no coinciden con el wide para una o más centrales; "
+                "resolver la discrepancia antes de considerar esta propiedad."
+            )
         assessments.append({
             "field_key": field_key,
             "property_id": row.get("property_id", ""),
@@ -322,6 +522,11 @@ def build_assessment(coverage_rows: list[dict[str, str]], wide_rows: list[dict[s
             "n_text_values": n_text,
             "n_zero_values": row.get("n_zero_values", ""),
             "n_unique_nonmissing": row.get("n_unique_nonmissing", ""),
+            "cardinality_ratio": (
+                round(int(float(row.get("n_unique_nonmissing") or 0)) / n_nonmissing, 4)
+                if n_nonmissing else 0.0
+            ),
+            "long_wide_disagreement_centrals": long_disagreement,
             "numeric_min_candidate": row.get("numeric_min_candidate", ""),
             "numeric_max_candidate": row.get("numeric_max_candidate", ""),
             "physical_relevance": classified["physical_relevance"],
@@ -371,6 +576,7 @@ def build_assessment(coverage_rows: list[dict[str, str]], wide_rows: list[dict[s
         "unit_discovery": "PENDING; current extraction reports zero discovered units. Central-level assessment does not imply unit-level completeness.",
         "training_authorized": False,
         "target_status": "TARGET_HOLD",
+        "source_artifact_audit": artifact_audit,
     }
     return assessments, shortlist, summary
 
@@ -392,7 +598,18 @@ def run(
 ) -> dict[str, Any]:
     coverage_rows, _ = read_csv(input_dir / "coes_hydro_central_ficha_coverage.csv")
     wide_rows, _ = read_csv(input_dir / "coes_hydro_central_ficha_wide.csv")
-    assessments, shortlist, summary = build_assessment(coverage_rows, wide_rows)
+    dictionary_rows, _ = read_csv(input_dir / "coes_hydro_central_ficha_dictionary.csv")
+    long_rows, _ = read_csv(input_dir / "coes_hydro_central_ficha_long.csv")
+    assessments, shortlist, summary = build_assessment(
+        coverage_rows, wide_rows, dictionary_rows, long_rows
+    )
+    audit = summary.get("source_artifact_audit") or {}
+    if audit.get("profile_mismatch_keys"):
+        raise ValueError(
+            "El coverage no coincide con el recálculo desde wide/dictionary: "
+            + json.dumps(audit["profile_mismatch_keys"], ensure_ascii=False)
+            + ". Vuelve a ejecutar profile_coes_central_ficha.py."
+        )
     if expected_variables is not None and len(assessments) != expected_variables:
         raise ValueError(
             f"Se esperaban {expected_variables} variables COES y se evaluaron {len(assessments)}."
