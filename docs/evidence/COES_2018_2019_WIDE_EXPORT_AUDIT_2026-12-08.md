@@ -1,7 +1,7 @@
 # COES wide-export audit — 2018–2019
 
 **Audit date:** 2026-12-08  
-**Input received:** `2018-2019.csv` (conversation attachment; not yet copied into repository)  
+**Input partition:** `2018-2019.csv` (the first of five local COES historical partitions; user's screenshot confirms all five are present under `data/raw/coes/energy_daily/`)  
 **Expected repository path:** `data/raw/coes/energy_daily/2018-2019.csv`
 
 ## File fingerprint
@@ -94,3 +94,10 @@ A value-validity inspection of the three Carhuac-labelled series shows that they
 - `ANDEAN POWER S.A.C. -G2_CH_CARHUAC`: 17,664 values, over the same later period.
 
 This is consistent with a source point/label change near 2019-07-01, but it does not prove the metering boundary or that the first series equals the sum of the later units. Preserve these as three distinct source series until COES technical-sheet evidence establishes continuity and parent/child semantics. Do not sum the first series with G1/G2 across a common date window; there is no common non-null overlap in this file to validate that arithmetic relationship.
+
+
+## Scope correction
+
+This report audits **only the 2018–2019 partition**. It must not be cited as the full-period audit. The full local data range reported by the user is 2018-01-01 00:15 through 2026-11-01 00:00 across five files: `2018-2019.csv`, `2020-2021.csv`, `2022-2023.csv`, `2024-2025.csv`, and `2026.csv`.
+
+The whole five-file series has not been byte-audited in this runtime. Use `configs/coes_wide_exports_2018_2026.yaml` and `configs/coes_wide_silver_2018_2026.yaml` for the actual full-period Bronze and Silver runs. The single-partition configs are optional diagnostics only.
