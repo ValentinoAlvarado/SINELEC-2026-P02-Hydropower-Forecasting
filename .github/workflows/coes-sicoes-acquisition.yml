@@ -6,7 +6,7 @@ on:
       date_from:
         description: Inclusive start date
         required: true
-        default: "2026-11-30"
+        default: "2026-11-01"
         type: string
       date_to:
         description: Inclusive end date
@@ -45,7 +45,7 @@ jobs:
         continue-on-error: true
         env:
           COES_COOKIE: ${{ secrets.COES_COOKIE }}
-          DATE_FROM: ${{ inputs.date_from || '2026-11-30' }}
+          DATE_FROM: ${{ inputs.date_from || '2026-11-01' }}
           DATE_TO: ${{ inputs.date_to || '2026-11-30' }}
         run: |
           python scripts/acquire_coes_sicoes_probe.py \
