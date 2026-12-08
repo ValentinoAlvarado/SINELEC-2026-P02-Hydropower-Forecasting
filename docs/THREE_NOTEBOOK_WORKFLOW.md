@@ -27,7 +27,7 @@ Los notebooks son interfaces de ejecución y análisis; la lógica reutilizable 
 ## Lo que todavía NO debe declararse terminado
 
 1. **Pipeline transversal completo:** las implementaciones disponibles son específicas por fuente; no hay un orquestador único RAW→BRONZE→SILVER→GOLD que procese todas las fuentes con contratos comunes.
-2. **Parquet/DuckDB:** no hay una capa persistente transversal Parquet/DuckDB conectada a los tres notebooks. Los flujos actuales conservan artefactos CSV/JSON y datos originales. Los DataFrames de notebook no sustituyen esa persistencia.
+2. **Parquet/DuckDB:** no hay una capa persistente transversal Parquet/DuckDB conectada a estos notebooks. Los flujos actuales conservan artefactos CSV/JSON y datos originales. Los DataFrames de notebook no sustituyen esa persistencia.
 3. **Gold y features:** el panel Silver de intervalos no es todavía un target Gold. Unidad MW, estadístico de intervalo, timestamp, frontera de medición, identidad de serie y fecha oficial de operación requieren evidencia. No se ha derivado MWh/día ni integrado covariables hidrológicas/metereológicas.
 4. **Horizontes:** el runner Tabular diario está configurado para D+1, D+3, D+7 y D+14.
 5. **Evaluación probabilística integral:** no declarar CRPS, cobertura, calibración o pinball por horizonte/central hasta comprobar que el modelo emite distribuciones/quantiles y que los evaluadores consumen esas salidas.
