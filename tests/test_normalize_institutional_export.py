@@ -23,6 +23,8 @@ def _manifest(tmp_path: Path, body: str) -> Path:
         "requested_end": "2020-01-02",
         "received_start": "2020-01-01",
         "received_end": "2020-01-02",
+        "requested_at_utc": "2020-02-01T11:00:00-05:00",
+        "retrieved_at_utc": "2020-02-01T11:05:00-05:00",
         "source_url": "https://example.invalid",
         "access_method": "fixture_only",
         "license_status": "TEST_FIXTURE",
