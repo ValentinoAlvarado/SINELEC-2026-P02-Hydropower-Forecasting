@@ -7,10 +7,33 @@ sources:
     action: audit_existing_local_original_and_manifest
     do_not_redownload: true
     scientific_status: HOLD_until_identity_quantity_unit_boundary_daily_coverage_and_available_at_verified
+  coes_portal_wide_15min_candidate:
+    institution: COES
+    source_file_received_for_audit: 2018-2019.csv
+    expected_local_path: data/raw/coes/energy_daily/2018-2019.csv
+    acquisition_status: USER_FILE_RECEIVED_SOURCE_PROVENANCE_TO_CONFIRM
+    candidate_generation_type: hydroelectric
+    candidate_parameter: active_power
+    candidate_unit: MW_as_defined_by_repository_portal_parameter_code_1
+    timestamp_resolution_minutes: 15
+    rows: 70080
+    measurement_columns: 173
+    first_timestamp: "2018-01-01 00:15"
+    last_timestamp: "2020-01-01 00:00"
+    sha256: f17b30bc90097cb685e292a7f55026a5a03e73a49761891701397917be06af11
+    structural_audit: PASS_15MIN_CADENCE_NO_DUPLICATES_NO_TIMESTAMP_GAPS
+    physical_unit_status: VERIFY_FILE_ORIGINAL_EXPORT_PROVENANCE
+    interval_statistic_status: HOLD_UNVERIFIED
+    series_to_plant_crosswalk: HOLD_UNVERIFIED
+    parent_child_double_count_check: REQUIRED
+    daily_mwh_formula_if_interval_mean_mw_verified: "0.25 * sum(96 interval MW values)"
+    silver_status: READY_FOR_STRUCTURAL_QC_ONLY
+    gold_status: HOLD
+    training_authorized: false
   ana_snirh:
     institution: ANA
     portal: https://snirh.ana.gob.pe/observatoriosnirh/Index.aspx
-    acquisition_status: blocked_public_gis_endpoint_connection_timeout
+    acquisition_status: automated_endpoint_timeout_manual_SNIRH_VIEWER_OR_ANA_REQUEST_REQUIRED
     candidate_layer: OA_Mantaro/SW_Estaciones_Aforo/FeatureServer/0
     catalog_feature_count_reported_by_layer_description: 37
     latest_attempt_run_id: 47984607015
@@ -25,10 +48,14 @@ sources:
     variables_to_discover: [streamflow, river_level, reservoir_level, basin_metadata, station_metadata]
     silver_status: HOLD_until_event_time_available_at_and_unit_verified
     station_plant_link: candidate_until_hydrographic_or_documentary_evidence
+    manual_fallback: SNIRH_Visor_por_Cuencas_Datos_Exportar_then_ANDREA_or_ANA_request_for_series
+    contact: snirh@ana.gob.pe
   senamhi_station_observations:
     institution: SENAMHI
     portal: https://www.senamhi.gob.pe/?p=descarga-datos-hidrometeorologicos
-    acquisition_status: blocked_authorized_account_and_station_selection
+    acquisition_status: user_registration_and_station_selection_required
+    manual_steps: register_at_senamhi_download_portal_select_station_period_download_TXT
+    registration_url: https://www.senamhi.gob.pe/?p=registro
     access: historical_daily_data_requires_registration
     variables: [precipitation, temperature_max, temperature_min]
     required_metadata: [station_id, variable, unit, frequency, period, publication_time, license]
@@ -42,14 +69,15 @@ sources:
     spatial_resolution_catalog: 0.1_degree
     expected_bytes_catalog: 1527191910
     expected_md5_catalog: 01a7259f4a4fa38158496e3670bb1794
-    acquisition_status: blocked_figshare_file_license_not_exposed
-    license_gate: explicit_CC_BY_4_or_CC0_from_Figshare_file_record
+    acquisition_status: PUBLIC_FIGSHARE_RECORD_FOUND_LICENSE_DECLARED_ACQUISITION_PENDING
+    declared_license: GPL_3.0_plus_on_public_Figshare_record
+    license_gate: verify_exact_article_and_version_license_url_against_allowlist
     latest_attempt_run_id: 47983785287
     latest_status_artifact_id: 16133671559
     latest_status_artifact_sha256: 660444110eb2a424e725071fca47ed8ae85599ec7d5e5a163869cbff2eca077a
     latest_status_artifact_bytes: 496
     raw_file_generated: false
-    next_action: obtain_explicit_dataset_license_from_SENAMHI_or_Figshare
+    next_action: run_manual_workflow_dispatch_after_metadata_license_verification
     workflow: .github/workflows/pisco-v3-acquisition.yml
     artifact_prefix: p02-pisco-v3
     silver_status: HOLD_until_AOI_and_hydrographic_crosswalk
