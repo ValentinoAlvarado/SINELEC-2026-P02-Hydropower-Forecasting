@@ -354,13 +354,14 @@ La auditoría de fuentes, el runbook de importación ANA/SENAMHI, los crosswalks
 La fase mantiene Gold y entrenamiento en HOLD hasta aprobar el target diario oficial COES, su identidad física y los vínculos estación/cuenca/central.
 
 
-## Interfaz oficial de notebooks (tres etapas)
+## Notebooks de ejecución y auditoría
 
-1. [01_raw_bronze_silver.ipynb](notebooks/01_raw_bronze_silver.ipynb) — adquisición RAW opt-in, inventario SHA-256 y procesamiento BRONZE/SILVER disponible.
-2. [02_silver_gold.ipynb](notebooks/02_silver_gold.ipynb) — compuerta y construcción GOLD desde energía diaria oficial validada.
-3. [03_gold_model_evaluation.ipynb](notebooks/03_gold_model_evaluation.ipynb) — baseline, readiness y entrenamiento opt-in.
+1. [01_raw_bronze_silver.ipynb](notebooks/01_raw_bronze_silver.ipynb) — inventario RAW, auditoría BRONZE y consolidación SILVER de las particiones COES de 15 minutos.
+2. [01b_coes_static_ficha_audit.ipynb](notebooks/01b_coes_static_ficha_audit.ipynb) — adquisición y auditoría reproducible de fichas técnicas centrales: extracción, perfil de cobertura, clasificación de 44 atributos, paneles pandas y manifiesto SHA-256. Ejecuta sobre RAW local; no requiere subir CSV a Git.
+3. [02_silver_gold.ipynb](notebooks/02_silver_gold.ipynb) — compuerta y construcción GOLD desde energía diaria oficial validada.
+4. [03_gold_model_evaluation.ipynb](notebooks/03_gold_model_evaluation.ipynb) — baseline, readiness y entrenamiento opt-in.
 
-Estado, limitaciones científicas y componentes todavía pendientes: [docs/THREE_NOTEBOOK_WORKFLOW.md](docs/THREE_NOTEBOOK_WORKFLOW.md). La interfaz de tres notebooks no implica que el pipeline multisource Parquet/DuckDB o el target estén completos.
+Estado, limitaciones científicas y componentes todavía pendientes: [docs/THREE_NOTEBOOK_WORKFLOW.md](docs/THREE_NOTEBOOK_WORKFLOW.md). La interfaz de notebooks no implica que el pipeline multisource Parquet/DuckDB, la adquisición de unidades ni el target diario estén completos.
 
 
 ## COES wide historical exports (full scope 2018–2026)
