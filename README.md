@@ -75,6 +75,16 @@ python scripts/ingest_official_sources.py --source all
 
 Runbook: `docs/MULTISOURCE_DATA_INGESTION.md`. La adquisición de SENAMHI y ANA requiere seleccionar/exportar series y metadatos desde sus portales oficiales; el procedimiento y sus restricciones están documentados. Descargar no equivale a validar ni autoriza entrenamiento.
 
+### ANA — catálogo automatizado de estaciones candidatas
+
+Descarga las capas geográficas disponibles sin seleccionar manualmente cuencas ni centrales:
+
+```powershell
+python scripts/acquire_ana_station_catalogs.py
+```
+
+El cliente obtiene el inventario de puntos de ANA_WMS/IDEP y la capa específica de aforos del Mantaro, conserva las respuestas originales por lotes, genera CSV candidato y manifiesto SHA-256. Es un catálogo geográfico, no una serie histórica de caudal o precipitación; la completitud nacional, los derechos de reutilización y el crosswalk estación-central permanecen en HOLD. Runbook: [docs/ANA_NATIONAL_STATION_CATALOG_ACQUISITION.md](docs/ANA_NATIONAL_STATION_CATALOG_ACQUISITION.md).
+
 ## Auditoría del inventario descargado
 
 Tras descargar OSINERGMIN y MINEM, inspecciona integridad, estructura de archivos, encabezados, hojas y duplicados:
