@@ -111,3 +111,22 @@ def test_missing_nonnumeric_nonfinite_and_negative_values_are_distinguished(tmp_
     assert report["cell_quality_counts"]["NON_FINITE"] == 1
     assert report["cell_quality_counts"]["NEGATIVE_REVIEW"] == 1
     assert report["cell_quality_counts"]["EXACT_ZERO"] == 1
+
+def test_first_positive_date_candidate_uses_shifted_operating_day(tmp_path):
+    stamps = pd.date_range("2025-01-01 00:15", periods=96, freq="15min")
+    values = ["0"] * 95 + ["10"]
+    source = tmp_path / "midnight_boundary.csv"
+    _write_wide(source, stamps, [values])
+
+    output = tmp_path / "silver"
+    build_coes_interval_silver([source], output)
+
+    daily = pd.read_csv(output / "silver_coes_daily_quality.csv")
+    catalog = pd.read_csv(output / "silver_coes_series_catalog.csv")
+
+    # The last interval ends at 2025-01-02 00:00 but belongs to the
+    # provisional operating date 2025-01-01 after the 15-minute shift.
+    assert daily.loc[0, "operating_date_candidate"] == "2025-01-01"
+    assert daily.loc[0, "first_positive_date_candidate"] == "2025-01-01"
+    assert bool(daily.loc[0, "pre_first_positive_candidate"])
+    assert catalog.loc[0, "first_positive_date_candidate"] == "2025-01-01"
