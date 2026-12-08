@@ -105,3 +105,8 @@ El auditor verifica tamaño y SHA-256 contra el resumen de adquisición, inspecc
 - `outputs/multisource_inventory_audit/multisource_inventory_audit.md`
 
 La detección de encabezados es exploratoria: no confirma unidades ni semántica. El auditor no crea un crosswalk de centrales, no transforma capacidad en generación y mantiene `training_authorized=false`.
+
+
+## Contrato implementado en Fase 2
+
+Las exportaciones ANA/SENAMHI autorizadas se registran mediante scripts/import_institutional_export.py y se normalizan a Silver con scripts/normalize_institutional_export.py. La especificación de campos y controles está en docs/PHASE_2_MULTISOURCE_RUNBOOK.md. La auditoría de disponibilidad real de los bytes RAW y la compuerta Gold está en scripts/audit_multisource_readiness.py.

@@ -265,3 +265,14 @@ The wide 15-minute profiles are retained as source-native observations and daily
 ## Historical COES crosswalk evidence
 
 The raw meter payloads and point-catalog crosswalk outputs are intentionally excluded from the current tree. The original 177-record catalogue, 432 distinct meter point IDs, zero exact matches and original payload SHA-256 values are documented in docs/evidence/COES_POINT_CATALOG_CROSSWALK_2026-12-06.md.
+
+
+## Fase 2 — integración multisource institucional
+
+La auditoría de fuentes, el runbook de importación ANA/SENAMHI, los crosswalks y los controles temporales D+1/D+3/D+7 están documentados en:
+
+- docs/PHASE_2_MULTISOURCE_AUDIT.md
+- docs/PHASE_2_MULTISOURCE_RUNBOOK.md
+- docs/evidence/PHASE2_OFFICIAL_SOURCE_EVIDENCE.md
+
+La fase mantiene Gold y entrenamiento en HOLD hasta aprobar el target diario oficial COES, su identidad física y los vínculos estación/cuenca/central.

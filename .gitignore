@@ -44,3 +44,7 @@ outputs/autogluon_daily_tabular/
 cookie.txt
 cookies.txt
 *.cookie
+
+# Phase 2 generated audits (reproducible outputs, not source data)
+outputs/multisource_readiness/
+outputs/institutional_crosswalk_audit.json
