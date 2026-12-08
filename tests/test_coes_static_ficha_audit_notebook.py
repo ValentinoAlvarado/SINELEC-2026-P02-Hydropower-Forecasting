@@ -44,7 +44,7 @@ def test_notebook_01_contains_all_source_audit_workflows() -> None:
     for marker in required:
         assert marker in code
 
-    assert "fichas técnicas centrales SICOES" in markdown
+    assert "fichas técnicas SICOES de centrales" in markdown
     assert "no se muestran ni se publican filas" in markdown.lower()
     assert "RUN_CHARCANI_AUDIT" in code
 
