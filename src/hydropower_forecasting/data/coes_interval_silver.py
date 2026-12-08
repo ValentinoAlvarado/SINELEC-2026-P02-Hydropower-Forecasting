@@ -55,10 +55,7 @@ def _parse_source_number(value: str, decimal_separator: str) -> float | None:
         raw = raw.replace(".", "").replace(",", ".")
     else:
         raw = raw.replace(",", "")
-    try:
-        return float(raw)
-    except ValueError:
-        return math.nan
+    return float(raw)
 
 
 def _new_daily_counts() -> dict[str, int]:
@@ -288,7 +285,12 @@ def build_coes_interval_silver(
                     for spec in file_spec["columns"]:
                         series_id = spec["source_series_id"]
                         raw_value = str(row[spec["column_position"] - 1]).strip()
-                        number = _parse_source_number(raw_value, decimal_separator)
+                        try:
+                            number = _parse_source_number(raw_value, decimal_separator)
+                            parse_failed = False
+                        except ValueError:
+                            number = None
+                            parse_failed = True
                         key = (series_id, operating_date)
                         counts = daily_counts[key]
                         previous_series_timestamp = series_previous_timestamp.get(series_id)
@@ -303,6 +305,10 @@ def build_coes_interval_silver(
                             quality = "MISSING"
                             value_text = ""
                             series_meta[series_id]["missing_count"] += 1
+                        elif parse_failed:
+                            quality = "NON_NUMERIC"
+                            value_text = ""
+                            series_meta[series_id]["non_numeric_count"] += 1
                         elif number is None:
                             quality = "MISSING"
                             value_text = ""
