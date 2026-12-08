@@ -308,7 +308,6 @@ def build_coes_interval_silver(
                         elif parse_failed:
                             quality = "NON_NUMERIC"
                             value_text = ""
-                            series_meta[series_id]["non_numeric_count"] += 1
                         elif number is None:
                             quality = "MISSING"
                             value_text = ""
