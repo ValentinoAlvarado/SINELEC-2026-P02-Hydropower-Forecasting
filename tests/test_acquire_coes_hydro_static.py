@@ -230,3 +230,5 @@ def test_extract_all_builds_central_and_unit_static_candidates(tmp_path):
     assert central_long.loc[0, "field_key"] == "p150_potencia_efectiva"
     assert len(central_dictionary) == 1
     assert central_dictionary.loc[0, "n_centrals_present"] == 1
+    assert central_dictionary.loc[0, "n_centrals_with_property"] == 1
+    assert central_dictionary.loc[0, "n_centrals_with_value"] == 1
