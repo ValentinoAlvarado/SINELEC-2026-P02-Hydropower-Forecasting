@@ -6,7 +6,7 @@ Run after `notebooks/01_raw_bronze_silver.ipynb` has produced the Silver quality
 python scripts/analyze_coes_series_readiness.py
 ```
 
-Or open `notebooks/02b_coes_series_readiness.ipynb` and run all cells with the P02 virtual environment.
+Or open `notebooks/02_silver_gold.ipynb` and execute section 1 (series screening) with the P02 virtual environment.
 
 Inputs under `data/processed/coes_interval_silver_2018_2026/`:
 - `silver_coes_daily_quality.csv`
