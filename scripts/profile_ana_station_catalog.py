@@ -32,7 +32,7 @@ def _classification_basis(source_id: str, station_type: str, subtype: str, categ
     if source_id == "ana_snirh_mantaro_hydrometric_candidates":
         return "source_layer_is_mantaro_hydrometric_gauges"
     if subtype in {"LIMNIMETRICA", "LIMNIGRAFICA"}:
-        return "TIP_SUBEST_declares_liminimetric_or_liminigraphic"
+        return "TIP_SUBEST_declares_limnimetric_or_limnigraphic"
     if subtype in {"PLUVIOMETRICA", "PLUVIOGRAFICA"}:
         return "TIP_SUBEST_declares_pluviometric_or_pluviographic"
     if station_type == "HIDROMETRICA":
@@ -145,10 +145,10 @@ def profile_catalog(input_path: Path, output_dir: Path) -> dict[str, Any]:
 
     digest = hashlib.sha256(csv_path.read_bytes()).hexdigest()
     summary["outputs"]["classified_csv_sha256"] = digest
+    summary["outputs"]["profile_json"] = str(json_path)
     with json_path.open("x", encoding="utf-8") as stream:
         json.dump(summary, stream, ensure_ascii=False, indent=2)
         stream.write("\n")
-    summary["outputs"]["profile_json"] = str(json_path)
     return summary
 
 
