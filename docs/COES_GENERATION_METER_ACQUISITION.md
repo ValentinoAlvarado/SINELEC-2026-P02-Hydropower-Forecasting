@@ -9,6 +9,16 @@ The raw GET/POST snapshots and audits were removed from the current tree as gene
 Official GET contract:
 https://appserver.coes.org.pe/waMediciones/Help/Api/GET-api-MedidoresGeneracion_fechaInicio
 
+## Portal daily-energy candidate — reconnaissance only (2026-12-07)
+
+A read-only inspection of the COES [Medidores de Generación portal](https://www.coes.org.pe/Portal/mediciones/medidoresgeneracion) showed a table with Fecha, Punto Medición, Empresa, Central, Unidad, Total Energía Activa (MWh) and 96 quarter-hour columns. The table is a candidate path for a directly reported daily active-energy target. A one-day structural/consistency check is recorded in:
+
+- docs/evidence/COES_DAILY_ENERGY_PORTAL_RECONNAISSANCE_2026-12-07.md
+
+This reconnaissance is not a raw export. No source bytes or SHA-256 were obtained in that inspection. The day boundary, aggregation definition, physical measurement boundary, exact filter state, point identity, publication timestamp and historical coverage remain to be confirmed from an original CSV and applicable COES documentation. The field label alone does not authorize `generation_energy_mwh`.
+
+Do not confuse the portal's main results-table export with the separate modal used by the existing `download_coes_hydro_portal.py` flow. The current monthly downloader validates a `fechahora` CSV contract for interval active-power data; it is not proof that the portal's daily-energy column is present in that file.
+
 ## Documented POST metadata contract
 
 The published POST schema includes Medifecha, Central, Equinomb, Emprnomb, Fenergnomb, Tgenernomb, Tipoinfocodi and TptoMediCodi. The preserved payload-level audit found that most date and identity fields were null or sentinel values, with Emprcodi and Equicodi equal to zero. Therefore, the POST variant did not solve the crosswalk or temporal problem in the actual response.
