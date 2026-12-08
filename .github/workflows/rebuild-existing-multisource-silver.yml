@@ -20,9 +20,9 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: p02-official-multisource-data
-          repository: \${{ github.repository }}
-          run-id: \${{ inputs.source_run_id }}
-          github-token: \${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ github.token }}
           path: data
       - uses: actions/setup-python@v5
         with:
@@ -40,7 +40,7 @@ jobs:
       - name: Upload OSINERGMIN original and Silver
         uses: actions/upload-artifact@v4
         with:
-          name: p02-osinergmin-bronze-silver-\${{ github.run_id }}
+          name: p02-osinergmin-bronze-silver-${{ github.run_id }}
           path: |
             data/raw/external/osinergmin_hydro_plants_2014.geojson
             data/manifests/external/osinergmin_hydro_plants_2014.json
@@ -52,7 +52,7 @@ jobs:
       - name: Upload MINEM installed capacity original and Silver
         uses: actions/upload-artifact@v4
         with:
-          name: p02-minem-capacity-bronze-silver-\${{ github.run_id }}
+          name: p02-minem-capacity-bronze-silver-${{ github.run_id }}
           path: |
             data/raw/external/minem_capacity_1_9_Capacidad_Instalada_de_Generaci_n_El_ctrica.csv
             data/raw/external/minem_capacity_2_9_Capacidad_Instalada_de_Generaci_n_El_ctrica.xlsx
@@ -66,7 +66,7 @@ jobs:
       - name: Upload MINEM company directory original and Silver
         uses: actions/upload-artifact@v4
         with:
-          name: p02-minem-company-directory-bronze-silver-\${{ github.run_id }}
+          name: p02-minem-company-directory-bronze-silver-${{ github.run_id }}
           path: |
             data/raw/external/minem_company_directory_1_10_Directorio_de_Empresas_del_Sector_en_Energ_as_y_minas.csv
             data/raw/external/minem_company_directory_2_10_Directorio_de_Empresas_del_Sector_en_Energ_as_y_minas.xlsx
@@ -80,7 +80,7 @@ jobs:
       - name: Upload crosswalk candidates and QC report
         uses: actions/upload-artifact@v4
         with:
-          name: p02-multisource-crosswalk-audit-\${{ github.run_id }}
+          name: p02-multisource-crosswalk-audit-${{ github.run_id }}
           path: |
             data/interim/external/silver/crosswalk_minem_osinergmin_candidates.csv
             data/interim/external/silver/quality_report.json
