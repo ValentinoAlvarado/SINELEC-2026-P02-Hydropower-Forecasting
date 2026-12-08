@@ -382,12 +382,18 @@ def write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
         writer.writerows(rows)
 
 
-def run(input_dir: Path, output_dir: Path) -> dict[str, Any]:
+def run(
+    input_dir: Path,
+    output_dir: Path,
+    expected_variables: int | None = 44,
+) -> dict[str, Any]:
     coverage_rows, _ = read_csv(input_dir / "coes_hydro_central_ficha_coverage.csv")
     wide_rows, _ = read_csv(input_dir / "coes_hydro_central_ficha_wide.csv")
     assessments, shortlist, summary = build_assessment(coverage_rows, wide_rows)
-    if len(assessments) != 44:
-        raise ValueError(f"Se esperaban 44 variables COES y se evaluaron {len(assessments)}.")
+    if expected_variables is not None and len(assessments) != expected_variables:
+        raise ValueError(
+            f"Se esperaban {expected_variables} variables COES y se evaluaron {len(assessments)}."
+        )
     write_csv(output_dir / "coes_hydro_central_ficha_assessment.csv", assessments)
     write_csv(output_dir / "coes_hydro_static_feature_shortlist.csv", shortlist or [{
         "field_key": "", "decision": "NO_CONDITIONAL_CANDIDATES",
