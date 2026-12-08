@@ -1,24 +1,52 @@
-## Adquisición automatizada RAW (flujo recomendado)
+## Procesamiento COES histórico — RAW → BRONZE → SILVER
 
-El flujo operativo de adquisición es **[notebooks/01_raw_bronze_silver.ipynb](notebooks/01_raw_bronze_silver.ipynb)**. El notebook orquesta código reutilizable y no requiere descargar/copiar ZIPs manualmente.
+El flujo principal de preparación de datos está en
+[notebooks/01_raw_bronze_silver.ipynb](notebooks/01_raw_bronze_silver.ipynb).
+Trabaja sobre las cinco particiones históricas COES ya ubicadas localmente:
+
+- data/raw/coes/energy_daily/2018-2019.csv
+- data/raw/coes/energy_daily/2020-2021.csv
+- data/raw/coes/energy_daily/2022-2023.csv
+- data/raw/coes/energy_daily/2024-2025.csv
+- data/raw/coes/energy_daily/2026.csv
+
+Activa el entorno y abre Jupyter:
 
 ```powershell
 .\.venv\Scripts\Activate.ps1
 python -m pip install -e ".[dev]"
 python -m pip install ipykernel
+jupyter lab
 ```
 
-Configura en el entorno local las credenciales autorizadas que correspondan (`COES_COOKIE` y `COES_COMPANY_IDS`, nunca en el notebook ni en Git) y ejecuta todas las celdas. La alternativa CLI es:
+
+El notebook calcula hashes de los cinco originales, ejecuta la auditoría
+BRONZE y construye una única tabla maestra Silver de 15 minutos, además de
+catálogos de series candidatas, calidad diaria, rachas de ceros, celdas
+problemáticas y manifiestos reproducibles.
+
+Comando CLI equivalente para construir la tabla maestra:
 
 ```powershell
-python scripts/acquire_raw_sources.py --source all --date-from 2018-01-01 --date-to 2026-12-01 --portal-start 2018-01 --portal-end 2026-11
+python scripts/build_coes_interval_silver.py --config configs/coes_interval_silver_2018_2026.yaml
 ```
 
-El orquestador utiliza los clientes COES SICOES y COES Portal existentes, conserva archivos originales y manifiestos en `data/raw/`, y genera un inventario SHA-256 por corrida. No sobrescribe originales. **No construye Bronze, Silver, Gold, features ni entrena modelos.**
 
-Runbook: [docs/RAW_ACQUISITION_RUNBOOK.md](docs/RAW_ACQUISITION_RUNBOOK.md). El notebook de procesamiento [02_silver_gold.ipynb](notebooks/02_silver_gold.ipynb) queda como herramienta de procesamiento opcional y fuera del flujo RAW recomendado.
+Los ceros explícitos se conservan y se marcan para revisión; no se eliminan ni
+se convierten en faltantes. La primera lectura positiva es solo una fecha
+candidata, no una fecha oficial de inicio de operación. No se deriva MWh/día
+hasta verificar unidad, estadístico, timestamp, frontera de medición e
+identidad de cada serie.
 
-Fuentes con credenciales, autorización o licencia pendiente se mantienen como bloqueadas hasta habilitar su acceso. No se declara adquisición de ANA/SNIRH, SENAMHI, PISCO, ERA5-Land, GSMaP, IMERG o SEAS5 cuando no existen archivos fuente locales verificados. Los artefactos MINEM/OSINERGMIN de Actions son temporales y deben archivarse localmente; no son almacenamiento permanente.
+La ruta separada
+data/raw/coes/energy_official_daily/coes_generation_energy_daily.csv
+no fue adquirida y se retiró de la configuración activa de Gold. La observación
+previa del campo "Total Energía Activa (MWh)" en el portal no equivale a tener
+el CSV original. Gold y entrenamiento permanecen en HOLD.
+
+La adquisición adicional de SICOES, ANA, SENAMHI, PISCO, ERA5-Land, GSMaP,
+IMERG o SEAS5 sigue siendo un flujo separado. No se declara una fuente adquirida
+cuando no existe un archivo RAW local con su manifiesto y hash.
 
 # SINELEC 2026 — P02
 ## Pronóstico probabilístico de generación hidroeléctrica en centrales seleccionadas del SEIN, condicionado por variables hidrológicas y régimen de regulación
@@ -44,9 +72,9 @@ uv sync --python .\.venv\Scripts\python.exe --extra dev --extra autogluon --extr
 ```
 Los tests de contrato pueden ejecutarse sin GPU; el entrenamiento real requiere una GPU NVIDIA CUDA visible.
 
-## Procesamiento posterior (opcional)
+## Flujo Silver → Gold y evaluación
 
-El notebook `notebooks/02_silver_gold.ipynb` se conserva únicamente como flujo de procesamiento opcional para cuando decidas construir Bronze/Silver. No forma parte de la adquisición RAW ni es requisito para conservar los originales. No ejecutarlo si el objetivo de la corrida es solo adquisición.
+El notebook `notebooks/02_silver_gold.ipynb` ejecuta la compuerta Gold. En la configuración actual escribe una salida vacía con estado HOLD porque no existe una tabla oficial diaria adquirida y las semánticas de los intervalos todavía no están verificadas. El notebook `notebooks/03_gold_model_evaluation.ipynb` se reserva para readiness, experimentos y entrenamiento solo después de aprobar Gold.
 
 ## Ejecución
 ```bash
@@ -129,8 +157,9 @@ La validación interna es cronológica y queda dentro del train externo; se desh
 - `src/`: lógica reusable.
 - `scripts/`: puntos de entrada.
 - `configs/`: configuración YAML.
-- `notebooks/03_gold_model_evaluation.ipynb`: orquestación de experimentos, gated por Gold.
-- `notebooks/02_silver_gold.ipynb`: ingesta RAW y transformación Bronze → Silver.
+- `notebooks/01_raw_bronze_silver.ipynb`: inventario RAW, auditoría BRONZE y tabla maestra SILVER COES 15 min.
+- `notebooks/02_silver_gold.ipynb`: compuerta y construcción GOLD condicionada a evidencia.
+- `notebooks/03_gold_model_evaluation.ipynb`: readiness, experimentos y evaluación, gated por Gold.
 - `tests/`: pruebas.
 - `data/raw/`: fuentes originales inmutables y excluidas de Git.
 - `data/manifests/`: trazabilidad.
