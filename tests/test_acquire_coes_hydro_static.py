@@ -103,6 +103,7 @@ def test_walk_items_skips_section_headers_but_keeps_blank_property_nodes():
     tree = [{
         "Ftitcodi": 1,
         "Ftitnombre": "DATOS GENERALES",
+        "Valor": "",
         "ListaHijos": [],
     }, {
         "Ftitcodi": 2,
