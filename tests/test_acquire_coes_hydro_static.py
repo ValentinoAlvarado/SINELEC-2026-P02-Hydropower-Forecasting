@@ -30,6 +30,34 @@ def test_parse_unit_links_extracts_ficha_32_and_unit_code():
     }]
 
 
+def test_parse_unit_links_reads_inline_onclick_handler():
+    html = """
+    <table><tr><td>24348</td><td>ANASHIRONI G1</td><td>G1</td>
+      <td><button onclick="verDetalle('32', '24348')">Ver ficha</button></td>
+    </tr></table>
+    """
+    assert parse_unit_links(html) == [{
+        "unit_ficha_id": 32,
+        "unit_element_id": 24348,
+        "unit_name": "ANASHIRONI G1",
+        "unit_abbreviation": "G1",
+    }]
+
+
+def test_parse_unit_links_falls_back_to_javascript_outside_table_rows():
+    html = """
+    <script>
+      function openUnit() { verDetalle('32', '24348'); }
+    </script>
+    """
+    assert parse_unit_links(html) == [{
+        "unit_ficha_id": 32,
+        "unit_element_id": 24348,
+        "unit_name": None,
+        "unit_abbreviation": None,
+    }]
+
+
 def test_parse_unit_links_deduplicates_same_unit_link():
     html = """
     <tr><td>1</td><td>UNIT A</td><td>A</td><td><a href="javascript:verDetalle('32','99');">Open</a></td></tr>
