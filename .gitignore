@@ -48,3 +48,4 @@ cookies.txt
 # Phase 2 generated audits (reproducible outputs, not source data)
 outputs/multisource_readiness/
 outputs/institutional_crosswalk_audit.json
+outputs/coes_static_ficha_audit/
