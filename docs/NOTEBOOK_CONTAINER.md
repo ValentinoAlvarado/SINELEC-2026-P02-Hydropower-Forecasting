@@ -16,6 +16,13 @@ Open http://localhost:8888 and authenticate with the local token in .env.
 Run docker compose down.
 
 ## Workflow
-Open notebooks/01_experimentation.ipynb and run cells from top to bottom. It preserves the original data inventory, pipeline audit, baseline experiment and CUDA-gated AutoGluon route. The new SICOES acquisition, Charcani audit and COES wide Bronze–Silver–Gold sections are opt-in through P02_RUN_SICOES_ACQUISITION, P02_RUN_CHARCANI_AUDIT and P02_RUN_COES_WIDE_PIPELINE. Daily Tabular training has its own P02_RUN_DAILY_TABULAR_TRAINING gate. No external acquisition or model fit occurs by default.
+
+The repository has exactly three experiment notebooks:
+
+1. `notebooks/01_raw_bronze_silver.ipynb` — COES 15-minute RAW→BRONZE→SILVER plus SICOES technical-sheet acquisition, extraction, 44-attribute profile and engineering assessment. The SICOES acquisition flag is `RUN_COES_ACQUISITION`; it is enabled by default for a clean-clone reproduction. The 15-minute branch skips cleanly when its five local partitions are unavailable.
+2. `notebooks/02_silver_gold.ipynb` — COES series readiness screening, candidate-series audit/review, and the Gold metrological gate. Screening runs only when Silver products exist; the crosswalk-driven audit is skipped when its local crosswalk is unavailable. Gold remains HOLD until the target contract passes.
+3. `notebooks/03_gold_model_evaluation.ipynb` — baseline readiness, optional experiment and CUDA-gated AutoGluon training/evaluation. Training remains disabled by default.
+
+Run the notebooks in order. Their reusable logic stays in tested scripts; notebooks orchestrate those scripts and display pandas DataFrames. RAW, intermediate CSVs and generated manifests remain local and outside Git. No external training run is started by opening the notebooks.
 
 COES output remains source-native staging until measurement semantics, point identity, units, availability and licensing are approved. Credentials and session cookies stay local and out of Git and out of the Docker build context.
