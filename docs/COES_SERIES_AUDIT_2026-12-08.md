@@ -3,8 +3,7 @@
 ## Orden de ejecución
 
 1. Ejecutar `notebooks/01_raw_bronze_silver.ipynb` para regenerar Silver.
-2. Ejecutar `notebooks/02b_coes_series_readiness.ipynb` para generar el screening de 230 series.
-3. Ejecutar `notebooks/02c_coes_series_audit_review.ipynb` para construir cohortes, anomalías anuales y colas de revisión.
+2. Ejecutar `notebooks/02_silver_gold.ipynb`: sección 1 para el screening de series y sección 2 para cohortes, anomalías anuales y revisión con crosswalk; la compuerta Gold se ejecuta después y permanece en HOLD.
 
 Comando CLI equivalente al paso 3:
 
@@ -37,7 +36,7 @@ Se escriben en `data/processed/coes_series_audit_2018_2026/`:
 - `P02_COES_series_review_report.md`
 - `P02_COES_series_audit_manifest.json`
 
-Las salidas de `data/processed/` son derivadas y permanecen fuera del control de versiones. El código, notebook, pruebas y evidencia documental de referencia sí quedan versionados.
+Las salidas de `data/processed/` son derivadas y permanecen fuera del control de versiones. El código, el notebook 02 consolidado, las pruebas y la evidencia documental de referencia sí quedan versionados.
 
 ## Cohortes de trabajo del snapshot 2026-12-08
 
