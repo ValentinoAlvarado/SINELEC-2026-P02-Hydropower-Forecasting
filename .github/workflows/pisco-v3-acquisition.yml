@@ -1,13 +1,12 @@
 name: p02-pisco-v3-acquisition
+
 on:
+  # Deliberately manual: the source NetCDF is ~1.5 GB.
   workflow_dispatch:
-  push:
-    branches: [feature/coes-meter-export-ingestion-gate]
-    paths:
-      - scripts/acquire_piscop_v3.py
-      - .github/workflows/pisco-v3-acquisition.yml
+
 permissions:
   contents: read
+
 jobs:
   acquire-piscop-v3:
     runs-on: ubuntu-latest
