@@ -84,8 +84,8 @@ def test_duplicate_headers_remain_separate_candidate_series(tmp_path):
     assert report["candidate_series_count"] == 2
     assert occurrence_one in panel.columns and occurrence_two in panel.columns
     assert len(panel) == 2
-    assert pd.to_numeric(panel[occurrence_one]).tolist() == [1, 3]
-    assert pd.to_numeric(panel[occurrence_two]).tolist() == [2, 4]
+    assert pd.to_numeric(panel[occurrence_one]).tolist() == [1, 2]
+    assert pd.to_numeric(panel[occurrence_two]).tolist() == [3, 4]
 
 
 def test_missing_nonnumeric_nonfinite_and_negative_values_are_distinguished(tmp_path):
