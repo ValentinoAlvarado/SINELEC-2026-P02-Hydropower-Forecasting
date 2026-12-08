@@ -158,7 +158,7 @@ La validación interna es cronológica y queda dentro del train externo; se desh
 - `scripts/`: puntos de entrada.
 - `configs/`: configuración YAML.
 - `notebooks/01_raw_bronze_silver.ipynb`: inventario RAW, auditoría BRONZE y tabla maestra SILVER COES 15 min.
-- `notebooks/02_silver_gold.ipynb`: compuerta y construcción GOLD condicionada a evidencia.
+- `notebooks/02_silver_gold.ipynb`: screening de cobertura/calidad y auditoría de series COES, más la compuerta y construcción GOLD condicionada a evidencia.
 - `notebooks/03_gold_model_evaluation.ipynb`: readiness, experimentos y evaluación, gated por Gold.
 - `tests/`: pruebas.
 - `data/raw/`: fuentes originales inmutables y excluidas de Git.
@@ -357,7 +357,7 @@ La fase mantiene Gold y entrenamiento en HOLD hasta aprobar el target diario ofi
 ## Interfaz experimental — tres notebooks
 
 1. [01_raw_bronze_silver.ipynb](notebooks/01_raw_bronze_silver.ipynb) — adquisición/auditoría de fuentes COES: exportaciones históricas de 15 minutos (BRONZE/SILVER) y fichas técnicas SICOES (extracción, perfil de 44 atributos, clasificación de ingeniería, cruces de integridad y manifiesto SHA-256).
-2. [02_silver_gold.ipynb](notebooks/02_silver_gold.ipynb) — compuerta metrológica y construcción GOLD desde energía diaria oficial validada.
+2. [02_silver_gold.ipynb](notebooks/02_silver_gold.ipynb) — screening de series, auditoría de cohortes/crosswalk y compuerta metrológica GOLD.
 3. [03_gold_model_evaluation.ipynb](notebooks/03_gold_model_evaluation.ipynb) — baseline, readiness, entrenamiento y evaluación opt-in.
 
 Estado, limitaciones científicas y componentes todavía pendientes: [docs/THREE_NOTEBOOK_WORKFLOW.md](docs/THREE_NOTEBOOK_WORKFLOW.md). La interfaz de notebooks no implica que el pipeline multisource Parquet/DuckDB, la adquisición de unidades ni el target diario estén completos.
