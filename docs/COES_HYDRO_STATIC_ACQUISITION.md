@@ -39,8 +39,11 @@ The --overwrite option is deliberately opt-in. Existing JSON is reused only when
 - data/raw/coes/technical_sheets/unit_pages/: generating-unit HTML pages.
 - data/raw/coes/technical_sheets/unit_json/: generating-unit JSON and manifests.
 - data/raw/coes/technical_sheets/acquisition_static_summary.json: acquisition log.
+- data/interim/coes/technical_sheets/coes_hydro_central_ficha_wide.csv: one row per central, readable field keys, and one column per technical attribute. This is the primary 77-central CSV.
+- data/interim/coes/technical_sheets/coes_hydro_central_ficha_long.csv: one row per central technical attribute, preserving raw value, label, unit, hierarchy and source hash.
+- data/interim/coes/technical_sheets/coes_hydro_central_ficha_dictionary.csv: field keys, COES property IDs, labels, declared units and central coverage.
 - data/interim/coes/technical_sheets/coes_hydro_technical_items_long.csv: all central and unit properties in long form.
-- data/interim/coes/technical_sheets/coes_hydro_plant_static_candidates_wide.csv: one row per central.
+- data/interim/coes/technical_sheets/coes_hydro_plant_static_candidates_wide.csv: one row per central using source property IDs as column keys.
 - data/interim/coes/technical_sheets/coes_hydro_unit_static_candidates_wide.csv: one row per unit.
 - data/interim/coes/technical_sheets/coes_hydro_static_candidate_dictionary.csv: property IDs, labels, declared units and coverage.
 - data/interim/coes/technical_sheets/coes_hydro_unit_catalog.csv: discovered unit IDs and central associations.
@@ -52,6 +55,8 @@ The --overwrite option is deliberately opt-in. Existing JSON is reused only when
 
 Raw HTML/JSON is immutable evidence. Numeric parsing is only a candidate transformation; original text and units remain in the long-form table. A value such as 11 is not automatically interpreted as a valid date or engineering measurement. Repeated properties are retained as JSON arrays in the wide candidate table rather than silently overwritten.
 
-Central-level attributes and unit-level attributes remain separate. Do not sum or average unit ratings into central attributes without a documented engineering rule. Attributes with validity dates are versioned rather than timeless. The outputs are STATIC_CANDIDATE_REQUIRES_ENGINEERING_REVIEW; they do not by themselves authorize AutoGluon static features or model training.
+Central-level attributes and unit-level attributes remain separate. Do not sum or average unit ratings into central attributes without a documented engineering rule. Attributes with validity dates are versioned rather than timeless. The primary central deliverable is coes_hydro_central_ficha_wide.csv: one row per acquired central (77 rows when all 77 central RAW JSON files are available and valid). Empty source cells remain empty; displayed text is preserved, and repeated values are serialized as JSON arrays instead of being silently overwritten. Use the long file and dictionary to audit each field's meaning and coverage.
+
+The outputs are STATIC_CANDIDATE_REQUIRES_ENGINEERING_REVIEW; they do not by themselves authorize AutoGluon static features or model training.
 
 The script performs polite sequential acquisition with retry/backoff and a configurable pause. It stores only source data and generated metadata locally; no RAW responses or user-provided Excel workbook are committed to Git.
