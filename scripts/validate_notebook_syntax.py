@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 NOTEBOOK_ROOT = ROOT / "notebooks"
 EXPECTED = {
     "01_raw_bronze_silver.ipynb",
+    "01b_coes_static_ficha_audit.ipynb",
     "02_silver_gold.ipynb",
     "02b_coes_series_readiness.ipynb",
     "02c_coes_series_audit_review.ipynb",
