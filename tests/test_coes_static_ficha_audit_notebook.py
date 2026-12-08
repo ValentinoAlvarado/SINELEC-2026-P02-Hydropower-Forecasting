@@ -52,5 +52,13 @@ def test_first_notebook_code_cells_compile_and_are_unexecuted() -> None:
             compile(cell.source, f"{NOTEBOOK}:cell-{index}", "exec")
 
 
-def test_static_ficha_audit_no_longer_has_a_separate_notebook() -> None:
+def test_repository_has_exactly_three_experiment_notebooks() -> None:
+    notebook_dir = Path("notebooks")
+    actual = {path.name for path in notebook_dir.glob("*.ipynb")}
+    expected = {
+        "01_raw_bronze_silver.ipynb",
+        "02_silver_gold.ipynb",
+        "03_gold_model_evaluation.ipynb",
+    }
+    assert actual == expected, f"Notebook inventory mismatch: {sorted(actual)}"
     assert not RETIRED_NOTEBOOK.exists()
