@@ -1,0 +1,193 @@
+{
+  "schema_version": "1.0.0",
+  "project": "SINELEC-2026-P02-Hydropower-Forecasting",
+  "generated_at_utc": "2026-12-08T02:32:24Z",
+  "acquisition_status": "ACQUIRED",
+  "acquisition_scope": "MINEM public datasets and OSINERGMIN hydroelectric GIS inventory; COES/ANA/SENAMHI not covered by this workflow.",
+  "storage": {
+    "kind": "github_actions_artifact",
+    "artifact_name": "p02-official-multisource-data",
+    "artifact_id": 16128402558,
+    "workflow_run_id": 47971561569,
+    "workflow_run_number": 17,
+    "workflow_url": "https://github.com/ValentinoAlvarado/SINELEC-2026-P02-Hydropower-Forecasting/actions/runs/47971561569",
+    "branch": "feature/coes-meter-export-ingestion-gate",
+    "head_sha": "de2ad91474fcb9d25d073ae324454aa215c41f61",
+    "created_at_utc": "2026-12-08T02:32:24Z",
+    "expires_at_utc": "2027-01-07T02:32:23Z",
+    "archive_bytes": 843817,
+    "archive_sha256": "60fb7d89531d05c9446e9ec99cfa49afbb2574d6abf8837d4f2c550ad6b82165",
+    "zip_integrity_test": "PASS",
+    "raw_files_committed_to_git": false
+  },
+  "workflow_summary": {
+    "overall_status": "PASS",
+    "training_authorized": false,
+    "forecasting_authorized": false,
+    "sources": [
+      {
+        "source": "osinergmin",
+        "status": "PASS",
+        "resources": 1
+      },
+      {
+        "source": "minem",
+        "status": "PASS",
+        "resources": 4
+      }
+    ]
+  },
+  "source_files": [
+    {
+      "source_id": "minem_capacity_1",
+      "institution": "MINEM",
+      "filename": "minem_capacity_1_9_Capacidad_Instalada_de_Generaci_n_El_ctrica.csv",
+      "path_in_artifact": "raw/external/minem_capacity_1_9_Capacidad_Instalada_de_Generaci_n_El_ctrica.csv",
+      "bytes": 46337,
+      "sha256": "769b44e96f99bfd0abaa13d7aa666420dd78e2a5addb4e46fadb08719dcb01ff",
+      "retrieved_at_utc": "2026-12-08T02:32:13.367603+00:00",
+      "http_status": 200,
+      "source_url": "https://www.datosabiertos.gob.pe/sites/default/files/9_Capacidad_Instalada_de_Generaci%C3%B3n_El%C3%A9ctrica.csv",
+      "license": "Open Data Commons Attribution License",
+      "rights_status": "OPEN_DATA_LICENSE_RECORDED",
+      "status": "ACQUIRED"
+    },
+    {
+      "source_id": "minem_capacity_2",
+      "institution": "MINEM",
+      "filename": "minem_capacity_2_9_Capacidad_Instalada_de_Generaci_n_El_ctrica.xlsx",
+      "path_in_artifact": "raw/external/minem_capacity_2_9_Capacidad_Instalada_de_Generaci_n_El_ctrica.xlsx",
+      "bytes": 29448,
+      "sha256": "312133070be63e535cc6c84f4c29aff79ec9f3a835e6b1f5ed0b89fba9573e17",
+      "retrieved_at_utc": "2026-12-08T02:32:14.080763+00:00",
+      "http_status": 200,
+      "source_url": "https://www.datosabiertos.gob.pe/sites/default/files/9_Capacidad_Instalada_de_Generaci%C3%B3n_El%C3%A9ctrica.xlsx",
+      "license": "Open Data Commons Attribution License",
+      "rights_status": "OPEN_DATA_LICENSE_RECORDED",
+      "status": "ACQUIRED"
+    },
+    {
+      "source_id": "minem_company_directory_1",
+      "institution": "MINEM",
+      "filename": "minem_company_directory_1_10_Directorio_de_Empresas_del_Sector_en_Energ_as_y_minas.csv",
+      "path_in_artifact": "raw/external/minem_company_directory_1_10_Directorio_de_Empresas_del_Sector_en_Energ_as_y_minas.csv",
+      "bytes": 725041,
+      "sha256": "7312f06cb138a5bbb712c37d130f9a1939a6222fda7e6b7d4a02715bd69ab9ca",
+      "retrieved_at_utc": "2026-12-08T02:32:21.730634+00:00",
+      "http_status": 200,
+      "source_url": "https://www.datosabiertos.gob.pe/sites/default/files/10_Directorio_de_Empresas_del_Sector_en_Energ%C3%ADas_y_minas.csv",
+      "license": "Open Data Commons Attribution License",
+      "rights_status": "OPEN_DATA_LICENSE_RECORDED",
+      "status": "ACQUIRED",
+      "ingestion_note": "CSV has four malformed-width records; XLSX preferred."
+    },
+    {
+      "source_id": "minem_company_directory_2",
+      "institution": "MINEM",
+      "filename": "minem_company_directory_2_10_Directorio_de_Empresas_del_Sector_en_Energ_as_y_minas.xlsx",
+      "path_in_artifact": "raw/external/minem_company_directory_2_10_Directorio_de_Empresas_del_Sector_en_Energ_as_y_minas.xlsx",
+      "bytes": 536847,
+      "sha256": "d026730d3a22327fd47d79d7db9a97d941fcabd80ed5ec84e2b4238d84e9fa97",
+      "retrieved_at_utc": "2026-12-08T02:32:23.469518+00:00",
+      "http_status": 200,
+      "source_url": "https://www.datosabiertos.gob.pe/sites/default/files/10_Directorio_de_Empresas_del_Sector_en_Energ%C3%ADas_y_minas.xlsx",
+      "license": "Open Data Commons Attribution License",
+      "rights_status": "OPEN_DATA_LICENSE_RECORDED",
+      "status": "ACQUIRED"
+    },
+    {
+      "source_id": "osinergmin_hydro_plants_2014",
+      "institution": "OSINERGMIN",
+      "filename": "osinergmin_hydro_plants_2014.geojson",
+      "path_in_artifact": "raw/external/osinergmin_hydro_plants_2014.geojson",
+      "bytes": 80699,
+      "sha256": "259c7ee0855bbcd0a024a4ce88c9751e8e3d16f93b6d47c664d551bd17cbba05",
+      "retrieved_at_utc": "2026-12-08T02:32:06.446271+00:00",
+      "http_status": 200,
+      "source_url": "https://gisem.osinergmin.gob.pe/serverch/rest/services/Electricidad/Electricidad/MapServer/3/query?where=1%3D1&outFields=%2A&returnGeometry=true&outSR=4326&f=geojson",
+      "source_vintage": "2014 (layer description)",
+      "license": "not explicitly specified",
+      "rights_status": "HOLD_FOR_REUSE_REVIEW",
+      "status": "ACQUIRED"
+    }
+  ],
+  "source_audits": {
+    "minem_installed_capacity": {
+      "data_rows": 482,
+      "columns": [
+        "TIPO_DE_MERCADO",
+        "NOMBRE_DE_EMPRESA",
+        "ORIGEN",
+        "TIPO_DE_SISTEMA",
+        "NOMBRE_DE_CENTRAL",
+        "POTENCIA_INSTALADA"
+      ],
+      "csv_encoding": "cp1252",
+      "csv_delimiter": ";",
+      "csv_equals_xlsx_after_trim": true,
+      "hydraulic_rows": 198,
+      "hydraulic_interconnected": 146,
+      "hydraulic_isolated": 52,
+      "hydraulic_unique_companies": 76,
+      "hydraulic_unique_plant_names": 196,
+      "missing_xlsx_cells": 0,
+      "capacity_unit_confirmed": false,
+      "validity_period_present": false,
+      "normalization_status": "HOLD"
+    },
+    "minem_company_directory": {
+      "xlsx_data_rows": 8840,
+      "unique_company_names": 8750,
+      "missing_document_number_rows": 197,
+      "duplicate_nonempty_document_ids": 4,
+      "source_categories": {
+        "MINERAS": 8643,
+        "HIDROCARBUROS": 197
+      },
+      "csv_malformed_records": 4,
+      "preferred_format": "XLSX",
+      "normalization_status": "HOLD",
+      "contact_fields_present": true
+    },
+    "osinergmin_hydro_plants_2014": {
+      "features": 125,
+      "sein": 112,
+      "isolated": 13,
+      "crs": "EPSG:4326",
+      "all_have_name_company_coordinates": true,
+      "max_geometry_attribute_coordinate_delta_deg": 5.1e-9,
+      "pot_inst_missing": 1,
+      "pot_efec_missing": 3,
+      "caudal_m3_missing": 11,
+      "pot_inst_median": 1.996,
+      "pot_inst_max": 98316,
+      "pot_inst_over_1000": 3,
+      "source_vintage": "2014",
+      "license_status": "HOLD_FOR_REUSE_REVIEW",
+      "normalization_status": "HOLD"
+    }
+  },
+  "readiness": {
+    "bronze": "ACQUIRED_ARTIFACT_ONLY",
+    "silver": "HOLD",
+    "crosswalk": "HOLD_NO_LINK_PROMOTED",
+    "gold": "HOLD",
+    "training_authorized": false
+  },
+  "source_statuses": {
+    "MINEM_installed_capacity": "ACQUIRED",
+    "MINEM_company_directory": "ACQUIRED",
+    "OSINERGMIN_hydro_plants_2014": "ACQUIRED",
+    "COES_daily_generation_target": "HOLD",
+    "ANA_SNIHR": "HOLD",
+    "SENAMHI_station_data": "BLOCKED",
+    "PISCO": "HOLD",
+    "PISCOt": "HOLD",
+    "PISCO_HyD_ARNOVIC": "HOLD",
+    "ERA5_Land": "HOLD",
+    "SM2RAIN_ASCAT": "HOLD",
+    "GSMaP": "HOLD",
+    "IMERG": "HOLD",
+    "SEAS5": "HOLD"
+  }
+}

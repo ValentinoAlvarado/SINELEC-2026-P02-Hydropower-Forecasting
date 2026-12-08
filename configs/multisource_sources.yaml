@@ -1,4 +1,4 @@
-# P02 Phase 2. Catalogue status is distinct from acquisition and scientific approval.
+# P02 Phase 3. Acquisition status is distinct from normalization and scientific approval.
 sources:
   coes_generation_target:
     institution: COES
@@ -67,9 +67,17 @@ sources:
     spatial_reference: EPSG:4326
     access: public_arcgis_rest_query
     license_status: no_explicit_license_found_review_required
-    acquisition_status: HISTORICAL_DOWNLOAD_RECORDED_RAW_NOT_IN_CURRENT_TREE
+    acquisition_status: ACQUIRED
+    raw_asset_location: github_actions_artifact_not_committed_to_git
+    artifact_name: p02-official-multisource-data
+    artifact_id: 16128402558
+    artifact_run_id: 47971561569
+    artifact_sha256: 60fb7d89531d05c9446e9ec99cfa49afbb2574d6abf8837d4f2c550ad6b82165
+    artifact_expires_at_utc: "2027-01-07T02:32:23Z"
+    latest_retrieved_at_utc: "2026-12-08T02:32:06.446271+00:00"
     scientific_status: HOLD
     role: historical_inventory_only
+    rights_status: HOLD_FOR_REUSE_REVIEW
     training_authorized: false
 
   minem_installed_capacity:
@@ -84,7 +92,21 @@ sources:
     variables: [plant_name, company, market_type, generation_origin, system_type, installed_capacity]
     unit: dictionary_confirmation_required
     frequency: inventory_snapshot_not_time_series
-    acquisition_status: HISTORICAL_DOWNLOAD_RECORDED_RAW_NOT_IN_CURRENT_TREE
+    acquisition_status: ACQUIRED
+    raw_asset_location: github_actions_artifact_not_committed_to_git
+    artifact_name: p02-official-multisource-data
+    artifact_id: 16128402558
+    artifact_run_id: 47971561569
+    artifact_sha256: 60fb7d89531d05c9446e9ec99cfa49afbb2574d6abf8837d4f2c550ad6b82165
+    artifact_expires_at_utc: "2027-01-07T02:32:23Z"
+    latest_retrieved_at_utc: "2026-12-08T02:32:14.080763+00:00"
+    audit:
+      rows: 482
+      hydraulic_rows: 198
+      hydraulic_interconnected: 146
+      hydraulic_isolated: 52
+      capacity_unit_confirmed: false
+      validity_period_present: false
     scientific_status: HOLD
     training_authorized: false
 
@@ -99,7 +121,21 @@ sources:
       sha256_xlsx: d026730d3a22327fd47d79d7db9a97d941fcabd80ed5ec84e2b4238d84e9fa97
     variables: [company_document_number, company_name, contact_metadata]
     frequency: directory_snapshot_not_time_series
-    acquisition_status: HISTORICAL_DOWNLOAD_RECORDED_RAW_NOT_IN_CURRENT_TREE
+    acquisition_status: ACQUIRED
+    raw_asset_location: github_actions_artifact_not_committed_to_git
+    artifact_name: p02-official-multisource-data
+    artifact_id: 16128402558
+    artifact_run_id: 47971561569
+    artifact_sha256: 60fb7d89531d05c9446e9ec99cfa49afbb2574d6abf8837d4f2c550ad6b82165
+    artifact_expires_at_utc: "2027-01-07T02:32:23Z"
+    latest_retrieved_at_utc: "2026-12-08T02:32:23.469518+00:00"
+    audit:
+      xlsx_rows: 8840
+      unique_company_names: 8750
+      missing_document_number_rows: 197
+      duplicate_nonempty_document_ids: 4
+      csv_malformed_records: 4
+      primary_source_categories: [MINERAS, HIDROCARBUROS]
     scientific_status: HOLD
     training_authorized: false
 
