@@ -79,7 +79,7 @@ def test_extraction_template_contains_required_scientific_fields():
 
 
 def test_main_notebook_reads_literature_matrix_without_external_download_or_write():
-    path = ROOT / "notebooks" / "01_experimentation.ipynb"
+    path = ROOT / "notebooks" / "03_gold_model_evaluation.ipynb"
     notebook = json.loads(path.read_text(encoding="utf-8"))
     cells = {cell.get("id"): cell for cell in notebook["cells"]}
 
