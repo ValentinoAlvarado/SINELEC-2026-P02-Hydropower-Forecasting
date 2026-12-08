@@ -412,14 +412,15 @@ def walk_items(node: Any, path: tuple[str, ...] = (), parent_ids: tuple[Any, ...
     item_id = node.get("Ftitcodi")
     current_ids = parent_ids + ((item_id,) if item_id is not None else ())
     children = node.get("ListaHijos")
-    has_observation = "Valor" in node or any(
-        node.get(key) not in (None, "")
+    has_property_metadata = any(
+        str(node.get(key) or "").strip()
         for key in ("Ftpropcodi", "Propcodi", "Concepcodi", "Propnomb", "Ftpropnomb", "Concepdesc")
     )
-    # Section/group headings can be terminal nodes in COES' tree even though
-    # they carry no measurement. Retain only nodes with an explicit value key
-    # (including blank values) or property/concept metadata.
-    if has_observation:
+    # A blank Valor key alone is not enough: COES section headers can expose
+    # Valor="" without representing an engineering attribute. Preserve blank
+    # property values only when property/concept metadata identifies the row.
+    has_nonempty_value = clean_text(node.get("Valor")) is not None
+    if has_property_metadata or has_nonempty_value:
         yield current_path, current_ids, node
     if isinstance(children, list):
         for child in children:
