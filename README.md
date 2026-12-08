@@ -354,12 +354,11 @@ La auditoría de fuentes, el runbook de importación ANA/SENAMHI, los crosswalks
 La fase mantiene Gold y entrenamiento en HOLD hasta aprobar el target diario oficial COES, su identidad física y los vínculos estación/cuenca/central.
 
 
-## Notebooks de ejecución y auditoría
+## Interfaz experimental — tres notebooks
 
-1. [01_raw_bronze_silver.ipynb](notebooks/01_raw_bronze_silver.ipynb) — inventario RAW, auditoría BRONZE y consolidación SILVER de las particiones COES de 15 minutos.
-2. [01b_coes_static_ficha_audit.ipynb](notebooks/01b_coes_static_ficha_audit.ipynb) — adquisición y auditoría reproducible de fichas técnicas centrales: extracción, perfil de cobertura, clasificación de 44 atributos, paneles pandas y manifiesto SHA-256. Ejecuta sobre RAW local; no requiere subir CSV a Git.
-3. [02_silver_gold.ipynb](notebooks/02_silver_gold.ipynb) — compuerta y construcción GOLD desde energía diaria oficial validada.
-4. [03_gold_model_evaluation.ipynb](notebooks/03_gold_model_evaluation.ipynb) — baseline, readiness y entrenamiento opt-in.
+1. [01_raw_bronze_silver.ipynb](notebooks/01_raw_bronze_silver.ipynb) — adquisición/auditoría de fuentes COES: exportaciones históricas de 15 minutos (BRONZE/SILVER) y fichas técnicas SICOES (extracción, perfil de 44 atributos, clasificación de ingeniería, cruces de integridad y manifiesto SHA-256).
+2. [02_silver_gold.ipynb](notebooks/02_silver_gold.ipynb) — compuerta metrológica y construcción GOLD desde energía diaria oficial validada.
+3. [03_gold_model_evaluation.ipynb](notebooks/03_gold_model_evaluation.ipynb) — baseline, readiness, entrenamiento y evaluación opt-in.
 
 Estado, limitaciones científicas y componentes todavía pendientes: [docs/THREE_NOTEBOOK_WORKFLOW.md](docs/THREE_NOTEBOOK_WORKFLOW.md). La interfaz de notebooks no implica que el pipeline multisource Parquet/DuckDB, la adquisición de unidades ni el target diario estén completos.
 
