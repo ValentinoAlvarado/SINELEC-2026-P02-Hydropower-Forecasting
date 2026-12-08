@@ -312,3 +312,18 @@ La fase mantiene Gold y entrenamiento en HOLD hasta aprobar el target diario ofi
 3. [03_gold_model_evaluation.ipynb](notebooks/03_gold_model_evaluation.ipynb) — baseline, readiness y entrenamiento opt-in.
 
 Estado, limitaciones científicas y componentes todavía pendientes: [docs/THREE_NOTEBOOK_WORKFLOW.md](docs/THREE_NOTEBOOK_WORKFLOW.md). La interfaz de tres notebooks no implica que el pipeline multisource Parquet/DuckDB o el target estén completos.
+
+
+## COES wide historical exports (full scope 2018–2026)
+
+The local raw folder contains five source partitions:
+`2018-2019.csv`, `2020-2021.csv`, `2022-2023.csv`, `2024-2025.csv` and `2026.csv`. The reported full time range is 2018-01-01 00:15 through 2026-11-01 00:00. Do not rerun the download merely to audit them.
+
+Run from the repository root:
+
+```powershell
+python scripts/audit_coes_wide_exports.py --config configs/coes_wide_exports_2018_2026.yaml
+python scripts/build_coes_wide_silver.py --config configs/coes_wide_silver_2018_2026.yaml
+```
+
+The audit should report 309,696 timestamp rows if the reported endpoints have complete 15-minute cadence and no gaps or overlaps. Verify that count and the five partition boundaries in the generated Bronze manifest. The audit establishes structure, not unit/statistic/plant identity. If all 96 readings are verified as interval-average active power in MW, the conditional daily energy equation is `MWh/day = 0.25 × sum(96 quarter-hour MW values)`. Keep Gold and training blocked until measurement semantics, interval convention, point-to-unit-to-plant mapping and parent/child duplicate prevention are proven. The detailed scope note is `docs/evidence/COES_WIDE_EXPORTS_FULL_PERIOD_2018_2026.md`.
