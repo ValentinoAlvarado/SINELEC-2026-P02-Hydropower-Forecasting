@@ -1,0 +1,61 @@
+schema_version: "1.0"
+project_id: SINELEC-2026-P02
+snapshot_date: "2026-12-08"
+timezone: America/Lima
+forecast_horizons_days: [1, 3, 7, 14]
+forecast_origin:
+  status: UNFROZEN
+  required: true
+  rule: "All predictors and target versions must have available_at <= forecast_origin."
+target:
+  name: generation_energy_mwh
+  alias: gen_mwh
+  unit: MWh/day
+  frequency: 1D
+  grain: verified_plant_boundary
+  status: TARGET_HOLD
+  preferred_source: coes_daily_energy_portal
+  conditional_fallback: verified_interval_average_mw_integrated_over_96_complete_intervals
+  missing_target_policy: preserve_nan_and_hold
+  imputation: disabled
+features:
+  known_future_deterministic:
+    - calendar_day_of_week
+    - calendar_day_of_year_fourier
+    - calendar_month_fourier
+  known_past:
+    - gen_mwh_lag_1
+    - gen_mwh_lag_2
+    - gen_mwh_lag_3
+    - gen_mwh_lag_7
+    - gen_mwh_lag_14
+    - gen_mwh_lag_28
+  past_only_exogenous:
+    - ana_streamflow
+    - senamhi_precipitation
+    - senamhi_air_temperature
+    - reservoir_level_storage
+    - upstream_discharge
+    - pisco_precipitation
+    - era5_land_meteorology
+    - enso_nino34
+  known_future_forecast:
+    - nwp_precipitation_temperature
+    - forecast_streamflow
+    - planned_dispatch_outage_release
+  static_versioned:
+    - effective_capacity
+    - turbine_design_head_flow
+    - coordinates_basin_reservoir_attributes
+governance:
+  require_event_time: true
+  require_available_at: true
+  require_issue_time_for_forecasts: true
+  require_valid_time_for_forecasts: true
+  require_spatial_crosswalk: true
+  retrospective_reanalysis_is_known_future: false
+  no_random_split: true
+  fit_transformers_within_training_fold: true
+  target_authorization_required_before_gold: true
+  gold_authorized: false
+  training_authorized: false
