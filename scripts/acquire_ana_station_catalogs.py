@@ -166,12 +166,12 @@ def classify_station(source_id: str, properties: dict[str, Any]) -> str:
     station_type = str(properties.get("TIP_EST") or "").strip().upper()
     subtype = str(properties.get("TIP_SUBEST") or "").strip().upper()
 
+    if station_type == "HIDROMETRICA":
+        return "HYDROMETRIC_CANDIDATE"
     if subtype in {"LIMNIMETRICA", "LIMNIGRAFICA"}:
         return "HYDROMETRIC_CANDIDATE"
     if subtype in {"PLUVIOMETRICA", "PLUVIOGRAFICA"}:
         return "PLUVIOMETRIC_CANDIDATE"
-    if station_type == "HIDROMETRICA":
-        return "HYDROMETRIC_CANDIDATE"
     if station_type == "CLIMATICA":
         return "CLIMATIC_CANDIDATE_NOT_CONFIRMED_AS_PLUVIOMETRIC"
     return "UNCLASSIFIED_STATION_CANDIDATE"
