@@ -69,7 +69,7 @@ def test_pisco_selects_only_daily_netcdf_and_requires_checksum():
             "size": 1527191910,
         }],
     }
-    assert resolve_file(article)["id"] == 64968183
+    assert resolve_file(article)["file_id"] == 64968183
     article["files"][0]["computed_md5"] = ""
     with pytest.raises(PISCOError, match="MD5/byte size"):
         resolve_file(article)
