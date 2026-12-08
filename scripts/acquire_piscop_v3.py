@@ -1,0 +1,264 @@
+"""Acquire official SENAMHI PISCOp v3.0 daily precipitation with fail-closed provenance gates."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import sys
+import tempfile
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+import requests
+
+ARTICLE_ID = 32411886
+ARTICLE_API = f"https://api.figshare.com/v2/articles/{ARTICLE_ID}"
+DOI_PREFIX = f"10.6084/m9.figshare.{ARTICLE_ID}"
+RECORD_URL = "https://doi.org/10.6084/m9.figshare.32411886.v2"
+FILE_NAME = "PISCOp_d.nc"
+EXPECTED_START, EXPECTED_END = "1981-01-01", "2025-12-31"
+ALLOWED_LICENSES = {
+    "https://creativecommons.org/licenses/by/4.0/",
+    "http://creativecommons.org/licenses/by/4.0/",
+    "https://creativecommons.org/publicdomain/zero/1.0/",
+}
+
+
+class AcquisitionError(RuntimeError):
+    """A source, licence, metadata, or integrity gate failed."""
+
+
+def digest(path: Path, algorithm: str) -> str:
+    hasher = hashlib.new(algorithm, usedforsecurity=False)
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
+def resolve_license(article: dict[str, Any], session: requests.Session) -> dict[str, str]:
+    raw = article.get("license")
+    name = str(raw.get("name") or "") if isinstance(raw, dict) else str(raw or "")
+    url = str(raw.get("url") or "") if isinstance(raw, dict) else str(article.get("license_url") or "")
+    license_id = raw.get("value") if isinstance(raw, dict) else article.get("license_id")
+    if not url and license_id is not None:
+        response = session.get("https://api.figshare.com/v2/licenses", timeout=30)
+        response.raise_for_status()
+        match = next((x for x in response.json() if str(x.get("value")) == str(license_id)), None)
+        if match:
+            name = name or str(match.get("name") or "")
+            url = str(match.get("url") or "")
+    if url.rstrip("/") + "/" not in ALLOWED_LICENSES:
+        raise AcquisitionError(
+            f"Figshare file licence absent or not allow-listed: {name!r} {url!r}. "
+            "No data bytes were downloaded."
+        )
+    return {"name": name, "url": url}
+
+
+def resolve_file(article: dict[str, Any]) -> dict[str, Any]:
+    title, doi = str(article.get("title") or ""), str(article.get("doi") or "")
+    if "PISCO" not in title.upper() or DOI_PREFIX not in doi:
+        raise AcquisitionError(f"Unexpected Figshare identity: {title!r}; {doi!r}")
+    matches = [
+        item for item in article.get("files", [])
+        if str(item.get("name", "")).casefold() == FILE_NAME.casefold()
+    ]
+    if len(matches) != 1:
+        raise AcquisitionError(f"Expected exactly one {FILE_NAME}; found {len(matches)}.")
+    record = matches[0]
+    url = str(record.get("download_url") or "")
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or not parsed.netloc:
+        raise AcquisitionError("Figshare did not expose a valid HTTPS file URL.")
+    expected_md5 = str(record.get("computed_md5") or record.get("supplied_md5") or "").lower()
+    expected_size = int(record.get("size") or 0)
+    if len(expected_md5) != 32 or expected_size <= 0:
+        raise AcquisitionError("Figshare file metadata has no verifiable MD5/byte size.")
+    return {
+        "file_id": record.get("id"),
+        "url": url,
+        "expected_md5": expected_md5,
+        "expected_size": expected_size,
+    }
+
+
+def inspect_netcdf(path: Path) -> dict[str, Any]:
+    try:
+        from netCDF4 import Dataset, num2date
+    except ImportError as exc:
+        raise AcquisitionError("Install netCDF4>=1.7.2 before PISCO acquisition.") from exc
+    with Dataset(path, mode="r") as dataset:
+        coordinates = [
+            (name, variable)
+            for name, variable in dataset.variables.items()
+            if variable.ndim == 1 and " since " in str(getattr(variable, "units", "")).lower()
+        ]
+        if len(coordinates) != 1:
+            raise AcquisitionError(f"Expected one CF time coordinate; found {[n for n, _ in coordinates]}.")
+        time_name, time_variable = coordinates[0]
+        units = str(time_variable.units)
+        calendar = str(getattr(time_variable, "calendar", "standard"))
+        dates = [
+            value.strftime("%Y-%m-%d")
+            for value in num2date(
+                time_variable[:], units, calendar=calendar,
+                only_use_cftime_datetimes=True,
+            )
+        ]
+        if not dates or dates[0] != EXPECTED_START or dates[-1] != EXPECTED_END:
+            raise AcquisitionError(f"Unexpected PISCO coverage: {dates[:1]}..{dates[-1:]}.")
+        parsed = [datetime.strptime(value, "%Y-%m-%d").date() for value in dates]
+        duplicate_count = len(parsed) - len(set(parsed))
+        non_daily_steps = sum((right - left).days != 1 for left, right in zip(parsed, parsed[1:]))
+        if duplicate_count or non_daily_steps:
+            raise AcquisitionError(
+                f"Time coordinate is not continuous daily: duplicates={duplicate_count}, "
+                f"non_daily_steps={non_daily_steps}."
+            )
+        variables = [
+            {
+                "name": name,
+                "units": str(getattr(variable, "units", "")),
+                "long_name": str(getattr(variable, "long_name", "")),
+                "dimensions": list(variable.dimensions),
+                "shape": list(variable.shape),
+            }
+            for name, variable in dataset.variables.items()
+            if name != time_name and time_name in variable.dimensions
+        ]
+        if not variables:
+            raise AcquisitionError("NetCDF contains no time-dependent data variables.")
+        return {
+            "time_coordinate": time_name,
+            "time_units": units,
+            "calendar": calendar,
+            "time_count": len(dates),
+            "received_start": dates[0],
+            "received_end": dates[-1],
+            "duplicate_time_count": duplicate_count,
+            "non_daily_step_count": non_daily_steps,
+            "dimensions": {name: len(value) for name, value in dataset.dimensions.items()},
+            "variables": variables,
+            "spatial_missingness_scanned": False,
+        }
+
+
+def acquire(raw_dir: Path, manifest_dir: Path) -> dict[str, Any]:
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    manifest_dir.mkdir(parents=True, exist_ok=True)
+    session = requests.Session()
+    session.headers["User-Agent"] = "SINELEC-P02-phase3-acquisition"
+    response = session.get(ARTICLE_API, timeout=60)
+    response.raise_for_status()
+    article = response.json()
+    license_info = resolve_license(article, session)
+    file_info = resolve_file(article)
+
+    destination = raw_dir / "PISCOp_d_v3.0_1981-2025.nc"
+    if destination.exists() and digest(destination, "md5") != file_info["expected_md5"]:
+        raise AcquisitionError(f"Refusing to overwrite conflicting Bronze file: {destination}")
+    if not destination.exists():
+        with tempfile.NamedTemporaryFile(dir=raw_dir, suffix=".part", delete=False) as temp:
+            partial = Path(temp.name)
+        try:
+            with session.get(file_info["url"], stream=True, timeout=180) as download:
+                download.raise_for_status()
+                with partial.open("wb") as output:
+                    for chunk in download.iter_content(chunk_size=1024 * 1024):
+                        if chunk:
+                            output.write(chunk)
+            if partial.stat().st_size != file_info["expected_size"]:
+                raise AcquisitionError("Downloaded PISCO size differs from Figshare metadata.")
+            if digest(partial, "md5") != file_info["expected_md5"]:
+                raise AcquisitionError("Downloaded PISCO MD5 differs from Figshare metadata.")
+            inspect_netcdf(partial)
+            os.replace(partial, destination)
+        finally:
+            if partial.exists():
+                partial.unlink()
+
+    coverage = inspect_netcdf(destination)
+    sha256 = digest(destination, "sha256")
+    manifest = {
+        "source_id": "senamhi_piscop_v3_daily_precipitation",
+        "provider": "SENAMHI / Figshare",
+        "product": "PISCOp v3.0 daily precipitation",
+        "source_record_url": RECORD_URL,
+        "official_portal": "https://observatorio.senamhi.gob.pe/investigadores/descarga-pisco",
+        "download_url": file_info["url"],
+        "figshare_file_id": file_info["file_id"],
+        "figshare_doi": article.get("doi"),
+        "figshare_version": article.get("version"),
+        "retrieved_at_utc": datetime.now(UTC).isoformat(),
+        "requested_period": {"start": EXPECTED_START, "end": EXPECTED_END},
+        "coverage": coverage,
+        "spatial_support": "national/transboundary gridded coverage; not station observations",
+        "station_count_in_download": 0,
+        "license": {**license_info, "status": "VERIFIED_ALLOWLISTED_FROM_FIGSHARE_RECORD"},
+        "raw": {
+            "filename": destination.name,
+            "relative_path": destination.as_posix(),
+            "bytes": destination.stat().st_size,
+            "md5": digest(destination, "md5"),
+            "sha256": sha256,
+        },
+        "temporal_availability": {
+            "event_time": "NetCDF time coordinate",
+            "available_at": None,
+            "availability_status": "HISTORICAL_PRODUCT_VINTAGE_NOT_VERIFIED",
+            "causal_backtest_status": "HOLD",
+        },
+        "quality": {
+            "time_axis_status": "PASS",
+            "spatial_missingness": "NOT_SCANNED",
+            "unit_conversion": "NONE",
+            "silver_status": "HOLD_AOI_AND_HYDROGRAPHIC_CROSSWALK_REQUIRED",
+        },
+    }
+    (manifest_dir / "piscop_v3_daily.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    (manifest_dir / "acquisition_status.json").write_text(
+        json.dumps({"status": "ACQUIRED_BRONZE", "sha256": sha256, "silver_status": "HOLD"}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return manifest
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--raw-dir", type=Path, default=Path("data/raw/pisco"))
+    parser.add_argument("--manifest-dir", type=Path, default=Path("data/manifests/pisco"))
+    args = parser.parse_args()
+    try:
+        result = acquire(args.raw_dir, args.manifest_dir)
+    except Exception as exc:
+        args.manifest_dir.mkdir(parents=True, exist_ok=True)
+        (args.manifest_dir / "acquisition_status.json").write_text(
+            json.dumps({
+                "status": "BLOCKED_OR_FAILED",
+                "error_type": type(exc).__name__,
+                "error": str(exc),
+                "raw_written": False,
+            }, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        print(f"PISCO failed closed: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 2
+    print(json.dumps({
+        "status": "ACQUIRED_BRONZE",
+        "bytes": result["raw"]["bytes"],
+        "sha256": result["raw"]["sha256"],
+        "coverage": result["coverage"],
+        "license": result["license"],
+        "silver_status": "HOLD",
+    }, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
