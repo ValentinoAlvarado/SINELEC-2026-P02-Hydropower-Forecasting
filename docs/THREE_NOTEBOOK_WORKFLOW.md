@@ -8,12 +8,11 @@ Rama inspeccionada: `feature/coes-meter-export-ingestion-gate`. PR #10 permanece
 
 | Notebook | Responsabilidad | Implementaciones existentes reutilizadas |
 |---|---|---|
-| `01_raw_bronze_silver.ipynb` | Inventario RAW SHA-256, BRONZE de las cinco particiones COES 2018–2026, tabla maestra Silver de 15 minutos y QC | `scripts/audit_coes_wide_exports.py`, `scripts/build_coes_interval_silver.py`, `configs/coes_interval_silver_2018_2026.yaml` |
-| `01b_coes_static_ficha_audit.ipynb` | Adquisición y auditoría de fichas técnicas: extracción, perfil de 44 atributos, cruces wide/long/dictionary, paneles pandas y manifiesto SHA-256 local | `scripts/acquire_coes_hydro_static.py`, `scripts/profile_coes_central_ficha.py`, `scripts/assess_coes_central_static_features.py` |
+| `01_raw_bronze_silver.ipynb` | Auditoría BRONZE/SILVER de las cinco particiones COES 2018–2026 **y** auditoría SICOES de fichas técnicas centrales: extracción, perfil de 44 atributos, cruces wide/long/dictionary, paneles pandas y manifiesto SHA-256 local | `scripts/audit_coes_wide_exports.py`, `scripts/build_coes_interval_silver.py`, `scripts/acquire_coes_hydro_static.py`, `scripts/profile_coes_central_ficha.py`, `scripts/assess_coes_central_static_features.py` |
 | `02_silver_gold.ipynb` | Construcción/inspección GOLD COES y compuerta de target | `scripts/build_coes_gold_daily.py`, `configs/coes_gold.yaml` |
 | `03_gold_model_evaluation.ipynb` | Baseline, readiness y entrenamiento tabular opt-in | `scripts/run_experiment.py`, `scripts/train_coes_daily_tabular.py` |
 
-Los notebooks son interfaces de ejecución y análisis; la lógica reutilizable reside en scripts y módulos probados. El notebook 01b adquiere/reutiliza RAW de fichas técnicas por defecto (`RUN_COES_ACQUISITION=True`) y presenta únicamente matrices agregadas por atributo. No publica los CSV fuente ni filas por central. Ejecuta desde la raíz del repositorio y utiliza el intérprete del entorno activo.
+Los notebooks son interfaces de ejecución y análisis; la lógica reutilizable reside en scripts y módulos probados. La sección SICOES del notebook 01 adquiere/reutiliza RAW de fichas técnicas por defecto (`RUN_COES_ACQUISITION=True`) y presenta únicamente matrices agregadas por atributo. No publica los CSV fuente ni filas por central. Ejecuta desde la raíz del repositorio y utiliza el intérprete del entorno activo.
 
 ## Lo que sí existe
 
@@ -56,7 +55,7 @@ python scripts/validate_notebook_syntax.py
 jupyter lab
 ```
 
-Ejecuta 01 para COES wide RAW→SILVER, 01b para las fichas técnicas estáticas, 02 para la compuerta GOLD y 03 para readiness/evaluación. En 01b, un clon limpio mantiene `RUN_COES_ACQUISITION=True`; configura `REFRESH_CENTRAL_PAGES=True` solo cuando quieras renovar el HTML. La extracción central y el descubrimiento de unidades se reportan separadamente. El notebook 02 mantiene Gold en `HOLD` y 03 no inicia entrenamiento empírico sin autorización científica.
+Ejecuta 01 para ambas ramas de fuentes COES, 02 para la compuerta GOLD y 03 para readiness/evaluación. En la sección SICOES del notebook 01, un clon limpio mantiene `RUN_COES_ACQUISITION=True`; configura `REFRESH_CENTRAL_PAGES=True` solo cuando quieras renovar el HTML. La extracción central y el descubrimiento de unidades se reportan separadamente. El notebook 02 mantiene Gold en `HOLD` y 03 no inicia entrenamiento empírico sin autorización científica.
 
 ## Fuentes de verdad
 
