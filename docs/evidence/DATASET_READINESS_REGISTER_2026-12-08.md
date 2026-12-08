@@ -83,3 +83,33 @@ The crosswalk artifact reports **zero exact normalized-name pairs and zero verif
 6. Keep Gold and training disabled until all hard gates pass.
 
 **Final status:** acquisition evidence improved, but no validated Gold dataset exists and no model training is authorized.
+
+
+## Addendum — COES wide 15-minute file and acquisition route corrections (2026-12-08)
+
+### COES wide portal export supplied for audit
+
+A separate file `2018-2019.csv` was supplied for structural inspection. It is **not** the same source contract as the SICOES H1-H96 JSON/HTML extraction above and must not be described as absent. Its SHA-256 is `f17b30bc90097cb685e292a7f55026a5a03e73a49761891701397917be06af11` (89,918,425 bytes). It contains 70,080 rows and 173 measurement columns. The timestamp series spans 2018-01-01 00:15 through 2020-01-01 00:00, has exactly 15-minute cadence, zero duplicate timestamps and zero cadence gaps. Shifting each timestamp back by 15 minutes yields 730 calendar days, each with 96 rows. There are 1,759,008 missing measurement cells, no non-numeric non-empty cells and 1,743,444 zero values. 126 of 173 series have 730/730 complete days; 47 have incomplete coverage.
+
+The repository export client `scripts/download_coes_hydro_portal.py` configures generation type `1` (hydroelectric) and parameter `1` (Potencia Activa, MW). This is strong provenance evidence **only if this file was created from that client/selection**. The CSV itself does not encode its parameter choice, physical unit, averaging statistic, timezone or metering boundary. Those must be attached to the source export evidence before the series are labelled MW.
+
+If each 15-minute value is confirmed as interval-average active power in MW, daily energy is:
+`generation_energy_mwh = 0.25 * sum(96 interval values)`.
+For a plant, sum only its non-overlapping generating-unit measurements. Do not sum all 173 columns: headers can contain plant-level and unit-level candidates (for example a plant-style `CH_CARHUAC` label alongside `G1_CH_CARHUAC` and `G2_CH_CARHUAC`). Resolve exact source identities and parent/child duplication first. Missing intervals remain missing; do not replace them with zero. The file is a candidate source input; the official daily COES Gold target contract remains unchanged until the crosswalk and boundary are verified.
+
+The file was supplied in the conversation and is **not yet committed or copied into the project**. Copy it locally to:
+`data/raw/coes/energy_daily/2018-2019.csv`
+This path is ignored by Git. Then run:
+```powershell
+python scripts/audit_coes_wide_exports.py --config configs/coes_wide_exports_2018_2019.yaml
+python scripts/build_coes_wide_silver.py --config configs/coes_wide_silver_2018_2019.yaml
+```
+These steps generate structural Bronze and diagnostic Silver outputs only; they intentionally do not integrate power to MWh.
+
+### Acquisition routes — ANA, SENAMHI, PISCOp
+
+- **ANA/SNIRH:** the existing Mantaro ArcGIS service describes 37 hydrometric stations, but its automated endpoint timed out in the latest workflow. The SNIRH Visor por Cuencas exposes a `Datos Exportar` interface. Export the station catalogue for the approved basin, preserving station codes, names, coordinates, basin/river, units/variables, metadata and export date. The catalogue is not a time series. Request historical flow/level records and station metadata via ANDREA/ONRH or `snirh@ana.gob.pe`; require station ID, variable, unit (e.g. m³/s for discharge), frequency, period, QC, timestamps and explicit reuse terms. Never link a station to a plant by nearest distance alone.
+- **SENAMHI station observations:** register through `https://www.senamhi.gob.pe/?p=registro` with the requested identity/contact fields and confirm the account through email. Then use the data-download portal, log in, select each required station on the map, choose the date range, and download the daily meteorological file (precipitation, Tmax, Tmin as provided by the station). Save the untouched download plus a manifest. Review station metadata, missingness, quality-control flags, publication timing and licence/terms. Do not treat this meteorological export as ANA river-flow observations.
+- **PISCOp v3:** the public Figshare v2 record currently displays a GPL 3.0+ licence and a national daily gridded rainfall product for 1981–2025 at 0.1°; the prior workflow had a false-negative licence allowlist that accepted only CC BY/CC0. The allowlist now includes the record's GPL-3.0 URL, and the 1.5-GB workflow is manual-dispatch only to prevent accidental downloads on every code push. Run it explicitly after verifying the article/version file-level licence metadata. PISCOp is gridded precipitation, not a station series; after acquisition, choose a hydrological basin/AOI, extract or area-average the relevant grid cells, audit missingness and grid/time coordinates, and separately establish historical `available_at` before causal backtesting.
+
+**Current gate:** PISCOp acquisition has not yet been run; ANA/SENAMHI station series have not yet been acquired. The workflow and configuration changes improve the acquisition route but do not mean the data are already local or Gold-ready.
