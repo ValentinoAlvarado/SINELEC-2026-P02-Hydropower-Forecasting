@@ -16,16 +16,18 @@ Run after generating the central technical-sheet CSVs and their coverage profile
 & .\.venv\Scripts\python.exe scripts/assess_coes_central_static_features.py
 ```
 
-The assessment reads the local files:
+The assessment reads all four local source artefacts:
 
 - `coes_hydro_central_ficha_wide.csv`
 - `coes_hydro_central_ficha_coverage.csv`
+- `coes_hydro_central_ficha_dictionary.csv`
+- `coes_hydro_central_ficha_long.csv`
 
-It checks that the wide table has 77 nonempty unique central identifiers and that its 44 `p<id>_` columns are exactly the same attributes as the coverage profile.
+It checks that the wide table has 77 nonempty unique central identifiers and that its 44 `p<id>_` attributes align exactly with the coverage profile and dictionary. It independently recalculates non-missing, missing, numeric/text, zero, unique-value and coverage metrics from the wide table; a stale or inconsistent coverage file stops the assessment and requires rerunning the profile. It also reconciles long-form values against each central/property cell in the wide table, preserving repeated values and reporting any disagreement. Central rows in the long-form must cover the same central identifiers as the wide table; unit-level records are not accepted in this central-ficha audit.
 
 Outputs:
 
-- `coes_hydro_central_ficha_assessment.csv`: one row per COES attribute, with coverage, observed type, engineering interpretation, predictor role, decision and rationale.
+- `coes_hydro_central_ficha_assessment.csv`: one row per COES attribute, with coverage, observed type, engineering interpretation, predictor role, decision, cardinality, long-form record/central counts and wide/long discrepancy count.
 - `coes_hydro_static_feature_shortlist.csv`: conditional candidates only; this is not an approved modelling list.
 - `coes_hydro_static_assessment_summary.json`: population and decision counts.
 
@@ -81,7 +83,7 @@ The script applies explicit conservative rules to the label, field key, section 
 | Company, operator, plant and reservoir names | name/denomination fields | Entity and crosswalk metadata | `METADATA_ONLY`; use for source joins, not direct model features |
 | Bathymetry, hydraulic scheme, reservoir technical attachments and one-line diagrams | file/document fields | Documentary evidence | `METADATA_ONLY`; parse documents into separately validated physical attributes before use |
 
-The CSV assessment contains the exact property label, declared unit, count, coverage percentage, missing count, zeros, candidate numeric/text counts, unique-value count and candidate numeric range for every one of the 44 properties. If labels or units are mixed across records, retain the review flag; do not silently harmonize.
+The CSV assessment contains the exact property label, declared unit, count, coverage percentage, missing count, zeros, candidate numeric/text counts, unique-value count, candidate numeric range, cardinality ratio, long-form row/central counts and wide/long disagreement count for every property. Dictionary/profile label, hierarchy and unit metadata are cross-checked. If labels or units are mixed across records, retain the review flag; do not silently harmonize. If the wide and long files disagree for a property, a conditional candidate is demoted to engineering review.
 
 ## 4. Predictor governance
 
@@ -105,7 +107,8 @@ Names, company/operator labels and file-existence markers are not direct predict
 
 The first baseline should avoid an indiscriminate 44-feature matrix.
 
-- **Prioritize for engineering verification:** effective power (`p46`), guaranteed power (`p1483`), minimum power (`p941`), auxiliary services (`p330`), central type (`p1488`) and turbine configuration counts (`p1967`–`p1971`).
+- **Prioritize for engineering verification as conditional static candidates:** effective power (`p46`), guaranteed power (`p1483`), auxiliary services (`p330`), central type (`p1488`) and turbine configuration counts (`p1967`–`p1971`).
+- **Keep under operational-constraint review:** minimum power (`p941`). Do not promote it to installed-capacity/static capability until its technical or contractual meaning and validity are established.
 - **Hold for semantics:** performance (`p932`), including explicit dimensional and formula verification.
 - **Subpopulation-only until coverage improves:** design/operating flows, reservoir storage, reservoir discharge, travel time and irrigation restrictions.
 - **Keep out of the direct feature matrix:** names, company/operator identifiers, document markers and CVSS cost in the first physical generation model.
