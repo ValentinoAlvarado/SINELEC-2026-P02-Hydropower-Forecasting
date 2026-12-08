@@ -62,6 +62,7 @@ def _new_daily_counts() -> dict[str, int]:
         "negative_intervals": 0,
         "zero_run_flagged_intervals": 0,
         "zero_run_threshold_events": 0,
+        "intervals_before_first_positive_candidate": 0,
     }
 
 
@@ -287,6 +288,7 @@ def build_coes_interval_silver(
                         series_previous_timestamp[series_id] = stamp
 
                         meta = series_meta[series_id]
+                        had_positive_before_interval = meta["first_positive_timestamp"] is not None
                         if raw_value == "":
                             quality = "MISSING"
                             meta["missing_count"] += 1
@@ -328,6 +330,8 @@ def build_coes_interval_silver(
                                     meta["first_positive_timestamp"] = _iso(stamp)
 
                         quality_counts[quality] += 1
+                        if not had_positive_before_interval and quality != "POSITIVE":
+                            counts["intervals_before_first_positive_candidate"] += 1
                         state = zero_state.get(series_id)
                         run_length = 0
                         run_flag = False
@@ -431,7 +435,9 @@ def build_coes_interval_silver(
                 "first_positive_timestamp_candidate": first_positive,
                 "first_positive_date_candidate": first_positive_date,
                 "pre_first_positive_candidate": (
-                    first_positive_date is not None and day < first_positive_date
+                    first_positive_date is not None
+                    and counts["intervals_before_first_positive_candidate"] > 0
+                    and day <= first_positive_date
                 ),
                 "operating_start_status": "PROXY_ONLY_NOT_OFFICIAL",
                 "daily_energy_mwh": None,
