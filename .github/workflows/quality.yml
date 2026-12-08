@@ -92,7 +92,8 @@ jobs:
           test "$remote_head" = "$EXPECTED_HEAD"
           printf 'Verified target: %s -> %s\n' "$target_ref" "$remote_head"
           git push --dry-run origin "HEAD:${PR_BRANCH}"
-          echo "Dry run succeeded; no remote ref was updated."
+          git push --porcelain origin "HEAD:${PR_BRANCH}"
+          echo "Push command completed against the already-verified PR ref."
   autogluon-timeseries-contract:
     if: github.event_name == 'pull_request' && github.head_ref == 'fix/p02-manifest-provenance-and-dispatch-cli'
     runs-on: ubuntu-latest
