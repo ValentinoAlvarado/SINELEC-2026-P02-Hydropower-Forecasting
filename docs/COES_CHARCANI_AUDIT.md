@@ -21,10 +21,9 @@ Días con al menos 24 ceros: 151 el 2025-02-16 (42); 152 el 2025-01-22 (29), 202
 - CSV derivados van a data/interim (excluido de Git); RAW no se modifica ni versiona.
 
 ## Ejecución vigente
-El notebook interactivo histórico notebooks/02_coes_charcani_audit.ipynb fue retirado durante la limpieza de outputs/notebooks y no forma parte del árbol actual. La funcionalidad sigue disponible en los módulos y puntos de entrada:
+La auditoría está integrada como sección 2 opcional en `notebooks/01_raw_bronze_silver.ipynb`; no existe un notebook independiente de Charcani. Actívala con `RUN_CHARCANI_AUDIT=True`. El bloque ejecuta:
 
-- python scripts/audit_coes_charcani.py
-- python scripts/compare_coes_charcani.py
-- python -m pytest -q tests/test_coes_charcani_audit.py
+- `scripts/audit_coes_charcani.py`
+- `scripts/compare_coes_charcani.py`
 
-Salidas: daily_audit, summary, slot_zero_audit, identity y critical_dates. El notebook principal notebooks/01_experimentation.ipynb contiene ahora una sección opcional para invocar ambos scripts; se activa con P02_RUN_CHARCANI_AUDIT=1. Los originales CDispatch deben existir localmente bajo data/raw/coes/dispatch_year/.
+Las salidas `daily_audit`, `summary`, `slot_zero_audit`, `identity` y `critical_dates` se escriben localmente en `data/interim/coes_dispatch_year/`. Los originales CDispatch deben existir bajo `data/raw/coes/dispatch_year/`; no se descargan automáticamente desde esa sección. Pruebas: `python -m pytest -q tests/test_coes_charcani_audit.py`.
