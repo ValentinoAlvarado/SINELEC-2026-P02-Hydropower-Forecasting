@@ -96,4 +96,4 @@ def test_era5_requires_manual_terms_acceptance_and_token(tmp_path, monkeypatch):
 
 
 def test_ana_candidate_catalogue_module_imports_without_network():
-    assert ana_sha256_bytes(b"snirh") == "cda2e3f0a2b4e9d3a4f7d45b7f84e7a9e9f59c6e4e22c3ea"
+    assert ana_sha256_bytes(b"snirh") == "88abaf05e01180857695f9d07c9605b17dc59b459cbe1859807b7eb1e4a41beb"
