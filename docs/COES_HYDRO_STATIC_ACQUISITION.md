@@ -34,6 +34,13 @@ Generate the 44-variable completeness profile from the central wide CSV:
 
     .\.venv\Scripts\python.exe scripts/profile_coes_central_ficha.py
 
+Build the engineering assessment and conditional predictor shortlist:
+
+    .\.venv\Scripts\python.exe scripts/assess_coes_central_static_features.py
+
+See `docs/COES_STATIC_FEATURE_ASSESSMENT.md` for the classification rules,
+the initial physical interpretation, the version/availability gate and output contracts.
+
 The profile writes `coes_hydro_central_ficha_coverage.csv` and
 `coes_hydro_central_ficha_profile_summary.json`. Coverage excludes blanks,
 dashes and common missing-value tokens; numeric zero remains an observed value.
