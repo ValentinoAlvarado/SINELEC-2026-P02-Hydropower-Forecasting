@@ -39,3 +39,8 @@ outputs/multisource_inventory/
 outputs/coes_wide_audit/
 outputs/coes_gold_daily/
 outputs/autogluon_daily_tabular/
+
+# Local COES session credentials; never commit these files.
+cookie.txt
+cookies.txt
+*.cookie

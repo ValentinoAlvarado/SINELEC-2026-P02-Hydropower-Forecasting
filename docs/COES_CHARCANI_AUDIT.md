@@ -20,11 +20,11 @@ Días con al menos 24 ceros: 151 el 2025-02-16 (42); 152 el 2025-01-22 (29), 202
 - Los puntos permanecen UNVERIFIED; configs/plants.yaml permanece sin cohorte aprobada y el runner/AutoGluon bloqueados.
 - CSV derivados van a data/interim (excluido de Git); RAW no se modifica ni versiona.
 
-## Ejecución
-~~~powershell
-python scripts/audit_coes_charcani.py
-python scripts/compare_coes_charcani.py
-python -m pytest -q tests/test_coes_charcani_audit.py
-~~~
+## Ejecución vigente
+El notebook interactivo histórico notebooks/02_coes_charcani_audit.ipynb fue retirado durante la limpieza de outputs/notebooks y no forma parte del árbol actual. La funcionalidad sigue disponible en los módulos y puntos de entrada:
 
-Salidas: daily_audit, summary, slot_zero_audit, identity y critical_dates. Notebook: notebooks/02_coes_charcani_audit.ipynb.
+- python scripts/audit_coes_charcani.py
+- python scripts/compare_coes_charcani.py
+- python -m pytest -q tests/test_coes_charcani_audit.py
+
+Salidas: daily_audit, summary, slot_zero_audit, identity y critical_dates. El notebook principal notebooks/01_experimentation.ipynb contiene ahora una sección opcional para invocar ambos scripts; se activa con P02_RUN_CHARCANI_AUDIT=1. Los originales CDispatch deben existir localmente bajo data/raw/coes/dispatch_year/.

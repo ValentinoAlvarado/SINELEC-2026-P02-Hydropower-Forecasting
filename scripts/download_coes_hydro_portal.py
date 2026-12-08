@@ -37,6 +37,37 @@ DEFAULT_RAW_DIR = ROOT / "data" / "raw" / "coes" / "medidores_generacion_portal"
 EMPRESAS = "14260,69,15214,11772,12439,11777,10481,12056,12362,13196,15478,12896,10628,15707,10420,12708,13165,10901,15571,12584,11480,11095,17,11153,58,19,10684,22,30,27,40,11228,23,24,2,11389,14173,11412,206,11544,11058,12097,10552,11429,12884,15624,15392,10725,11527,10647,15331,14973,11981,11840,11841,12974,10974,11258,11644,11444,11940,12364,11149,11528,12634,15849,12624,13726,12479,14807,11185,13,10916,13965,14537,67,108,11217,12480,15259,11102,13120,11218,11063,149,11323,10784,13966,15009,61,10913,10587,8,138,12758,11103,15080,10,15683,11410,14342,13984,167,10422,180,11146,15014,4,5,9,76,11563,10636,11129,11509,12096,11395,13783,18,48,10582,11064,47,11100,10755,12190,11053,10984,11101,11486,6,11567,10767,11894"
 
 
+def resolve_cookie(
+    cookie: str | None = None,
+    environ: dict[str, str] | None = None,
+    cookie_file: Path | None = None,
+) -> str | None:
+    """Resolve COES cookie: CLI value, canonical env, legacy env, then local ignored file."""
+    environment = os.environ if environ is None else environ
+    explicit = (cookie or "").strip()
+    if explicit:
+        return explicit
+    canonical = environment.get("COES_COOKIE", "").strip()
+    legacy = environment.get("COES_PORTAL_COOKIE", "").strip()
+    if canonical and legacy and canonical != legacy:
+        raise ValueError("COES_COOKIE and COES_PORTAL_COOKIE are both set but differ.")
+    if canonical:
+        return canonical
+    if legacy:
+        import warnings
+        warnings.warn(
+            "COES_PORTAL_COOKIE is deprecated; use COES_COOKIE instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return legacy
+    local_cookie_file = cookie_file or ROOT / "cookie.txt"
+    if local_cookie_file.is_file():
+        value = local_cookie_file.read_text(encoding="utf-8").strip()
+        return value or None
+    return None
+
+
 def make_session(cookie: str | None = None) -> requests.Session:
     session = requests.Session()
     session.headers.update({
@@ -45,11 +76,7 @@ def make_session(cookie: str | None = None) -> requests.Session:
         "Referer": BASE,
         "X-Requested-With": "XMLHttpRequest",
     })
-    manual_cookie = cookie or os.getenv("COES_PORTAL_COOKIE")
-    if not manual_cookie:
-        cookie_file = ROOT / "cookie.txt"
-        if cookie_file.is_file():
-            manual_cookie = cookie_file.read_text(encoding="utf-8").strip()
+    manual_cookie = resolve_cookie(cookie)
     if manual_cookie:
         session.headers["Cookie"] = manual_cookie
     response = session.get(BASE, timeout=60)
@@ -355,7 +382,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--end-month", type=int, default=5)
     parser.add_argument("--raw-dir", type=Path, default=DEFAULT_RAW_DIR)
     parser.add_argument("--pause", type=float, default=2.5)
-    parser.add_argument("--cookie", default=None, help="Optional COES cookie; prefer COES_PORTAL_COOKIE.")
+    parser.add_argument(
+        "--cookie",
+        default=None,
+        help="Optional COES session cookie. Preferred environment variable: COES_COOKIE; COES_PORTAL_COOKIE remains a deprecated alias.",
+    )
     return parser.parse_args()
 
 

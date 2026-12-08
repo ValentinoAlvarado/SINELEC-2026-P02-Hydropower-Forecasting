@@ -260,3 +260,8 @@ python scripts/train_coes_daily_tabular.py --config configs/autogluon_daily_tabu
 ```
 
 The wide 15-minute profiles are retained as source-native observations and daily quality diagnostics. Their unit/statistic, date convention, plant/unit crosswalk and measurement boundary are not inferred. The canonical Gold target is official daily COES energy in MWh/day only; the Gold builder returns HOLD until an official daily target and an exact verified identity crosswalk are provided. No 15-minute sum is substituted for that target. AutoGluon Tabular is gated separately for D+1/D+3/D+7 with chronological validation and a hard 1200-second limit per fit; the runner trains only when Gold has verified daily targets and sufficient history.
+
+
+## Historical COES crosswalk evidence
+
+The raw meter payloads and point-catalog crosswalk outputs are intentionally excluded from the current tree. The original 177-record catalogue, 432 distinct meter point IDs, zero exact matches and original payload SHA-256 values are documented in docs/evidence/COES_POINT_CATALOG_CROSSWALK_2026-12-06.md.

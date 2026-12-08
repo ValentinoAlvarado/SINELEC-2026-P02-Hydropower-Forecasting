@@ -130,3 +130,33 @@ def test_download_range_persists_validation_diagnostic_and_manifest(monkeypatch,
     assert manifest["files"][0]["validation_http_status"] == 500
     assert manifest["files"][0]["validation_response_file"] == str(diagnostic)
     assert diagnostic.exists()
+
+
+def test_resolve_cookie_prefers_explicit_cli_value():
+    assert MODULE.resolve_cookie(
+        "explicit-session",
+        environ={"COES_COOKIE": "canonical-session", "COES_PORTAL_COOKIE": "legacy-session"},
+    ) == "explicit-session"
+
+
+def test_resolve_cookie_uses_canonical_environment_variable():
+    assert MODULE.resolve_cookie(environ={"COES_COOKIE": "canonical-session"}) == "canonical-session"
+
+
+def test_resolve_cookie_accepts_legacy_alias_with_deprecation_warning():
+    with pytest.warns(DeprecationWarning, match="COES_PORTAL_COOKIE is deprecated"):
+        value = MODULE.resolve_cookie(environ={"COES_PORTAL_COOKIE": "legacy-session"})
+    assert value == "legacy-session"
+
+
+def test_resolve_cookie_rejects_conflicting_environment_aliases():
+    with pytest.raises(ValueError, match="both set but differ"):
+        MODULE.resolve_cookie(
+            environ={"COES_COOKIE": "canonical-session", "COES_PORTAL_COOKIE": "legacy-session"}
+        )
+
+
+def test_resolve_cookie_reads_ignored_local_cookie_file(tmp_path):
+    cookie_file = tmp_path / "cookie.txt"
+    cookie_file.write_text("local-session\n", encoding="utf-8")
+    assert MODULE.resolve_cookie(environ={}, cookie_file=cookie_file) == "local-session"

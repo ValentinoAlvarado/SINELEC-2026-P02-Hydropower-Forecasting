@@ -33,9 +33,12 @@ jobs:
         run: python -m pip check
       - name: Import smoke test
         run: python -c "import hydropower_forecasting; from hydropower_forecasting.runtime import resolve_device; assert resolve_device('cpu') == 'cpu'"
-      - name: Validate notebook format
-        run: |
-          python -c "import nbformat; from pathlib import Path; files=['notebooks/01_experimentation.ipynb','notebooks/02_coes_charcani_audit.ipynb']; [(nbformat.validate(nbformat.read(p, as_version=4))) for p in files if Path(p).exists()]; print('Notebook format PASS')"
+      - name: Validate notebook format and syntax
+        run: python scripts/validate_notebook_syntax.py
+      - name: Audit tracked credentials
+        run: python scripts/audit_repository_secrets.py
+      - name: Check patch whitespace
+        run: git diff --check
       - name: Compile COES SICOES acquisition and parser
         run: |
           python -m py_compile scripts/download_sicoes_hydro_monthly.py
@@ -65,6 +68,31 @@ jobs:
           path: outputs/test-results/junit.xml
           if-no-files-found: ignore
 
+  verify-pr-head-ref:
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'feature/coes-meter-export-ingestion-gate' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - name: Verify exact PR branch ref without updating it
+        env:
+          PR_BRANCH: ${{ github.head_ref }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$PR_BRANCH" ]]; then echo "::error::PR_BRANCH is empty"; exit 1; fi
+          case "$PR_BRANCH" in main|master|release/*) echo "::error::Protected branch target rejected: $PR_BRANCH"; exit 1;; esac
+          target_ref="refs/heads/${PR_BRANCH}"
+          remote_head="$(git ls-remote --heads origin "$target_ref" | awk '{print $1}')"
+          test "$remote_head" = "$EXPECTED_HEAD"
+          printf 'Verified target: %s -> %s\n' "$target_ref" "$remote_head"
+          git push --dry-run origin "HEAD:${PR_BRANCH}"
+          echo "Dry run succeeded; no remote ref was updated."
   autogluon-timeseries-contract:
     if: github.event_name == 'pull_request' && github.head_ref == 'fix/p02-manifest-provenance-and-dispatch-cli'
     runs-on: ubuntu-latest
@@ -93,7 +121,8 @@ jobs:
             echo "uv.lock is already synchronized."
           else
             git commit -m "chore: lock AutoGluon-TimeSeries CUDA dependencies"
-            if git push origin "HEAD:\${PR_BRANCH}"; then
+            if case "$PR_BRANCH" in ""|main|master|release/*) echo "::error::Refusing to push a protected or empty branch ref."; exit 1;; esac
+            git push origin "HEAD:${PR_BRANCH}"; then
               uv sync --locked --extra dev --extra autogluon-timeseries
             else
               echo "::warning::Could not update the PR branch lockfile."
