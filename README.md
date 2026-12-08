@@ -1,3 +1,25 @@
+## Adquisición automatizada RAW (flujo recomendado)
+
+El flujo operativo de adquisición es **[notebooks/02_raw_acquisition.ipynb](notebooks/02_raw_acquisition.ipynb)**. El notebook orquesta código reutilizable y no requiere descargar/copiar ZIPs manualmente.
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+python -m pip install -e ".[dev]"
+python -m pip install ipykernel
+```
+
+Configura en el entorno local las credenciales autorizadas que correspondan (`COES_COOKIE` y `COES_COMPANY_IDS`, nunca en el notebook ni en Git) y ejecuta todas las celdas. La alternativa CLI es:
+
+```powershell
+python scripts/acquire_raw_sources.py --source all --date-from 2018-01-01 --date-to 2026-12-01 --portal-start 2018-01 --portal-end 2026-11
+```
+
+El orquestador utiliza los clientes COES SICOES y COES Portal existentes, conserva archivos originales y manifiestos en `data/raw/`, y genera un inventario SHA-256 por corrida. No sobrescribe originales. **No construye Bronze, Silver, Gold, features ni entrena modelos.**
+
+Runbook: [docs/RAW_ACQUISITION_RUNBOOK.md](docs/RAW_ACQUISITION_RUNBOOK.md). El notebook anterior [02_bronze_silver_processing.ipynb](notebooks/02_bronze_silver_processing.ipynb) queda como herramienta de procesamiento opcional y fuera del flujo RAW recomendado.
+
+Fuentes con credenciales, autorización o licencia pendiente se mantienen como bloqueadas hasta habilitar su acceso. No se declara adquisición de ANA/SNIRH, SENAMHI, PISCO, ERA5-Land, GSMaP, IMERG o SEAS5 cuando no existen archivos fuente locales verificados. Los artefactos MINEM/OSINERGMIN de Actions son temporales y deben archivarse localmente; no son almacenamiento permanente.
+
 # SINELEC 2026 — P02
 ## Pronóstico probabilístico de generación hidroeléctrica en centrales seleccionadas del SEIN, condicionado por variables hidrológicas y régimen de regulación
 
