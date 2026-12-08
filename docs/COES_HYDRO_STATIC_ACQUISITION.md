@@ -30,6 +30,16 @@ Rebuild tables without new web requests after acquisition:
 
     .\.venv\Scripts\python.exe scripts/acquire_coes_hydro_static.py --extract-only
 
+Generate the 44-variable completeness profile from the central wide CSV:
+
+    .\.venv\Scripts\python.exe scripts/profile_coes_central_ficha.py
+
+The profile writes `coes_hydro_central_ficha_coverage.csv` and
+`coes_hydro_central_ficha_profile_summary.json`. Coverage excludes blanks,
+dashes and common missing-value tokens; numeric zero remains an observed value.
+The profile reports numeric candidates and text values separately and does not
+approve any variable for model use.
+
 The --overwrite option is deliberately opt-in. Existing JSON is reused only when its manifest identity and SHA-256 match. The script does not replace invalid or untracked RAW files automatically. A run that finds zero units is now marked INCOMPLETE_UNIT_DISCOVERY rather than successful.
 
 ## Output layout
@@ -42,6 +52,8 @@ The --overwrite option is deliberately opt-in. Existing JSON is reused only when
 - data/interim/coes/technical_sheets/coes_hydro_central_ficha_wide.csv: one row per central, readable field keys, and one column per technical attribute. This is the primary 77-central CSV.
 - data/interim/coes/technical_sheets/coes_hydro_central_ficha_long.csv: one row per central technical attribute, preserving raw value, label, unit, hierarchy and source hash.
 - data/interim/coes/technical_sheets/coes_hydro_central_ficha_dictionary.csv: field keys, COES property IDs, labels, declared units and central coverage.
+- data/interim/coes/technical_sheets/coes_hydro_central_ficha_coverage.csv: non-missing value coverage, numeric/text candidates, zero counts and coverage bands for each central attribute.
+- data/interim/coes/technical_sheets/coes_hydro_central_ficha_profile_summary.json: population checks and profile totals.
 - data/interim/coes/technical_sheets/coes_hydro_technical_items_long.csv: all central and unit properties in long form.
 - data/interim/coes/technical_sheets/coes_hydro_plant_static_candidates_wide.csv: one row per central using source property IDs as column keys.
 - data/interim/coes/technical_sheets/coes_hydro_unit_static_candidates_wide.csv: one row per unit.
