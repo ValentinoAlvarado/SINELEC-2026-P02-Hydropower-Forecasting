@@ -51,8 +51,7 @@ def month_windows(start: date, end: date):
 
 def inspect_netcdf(path: Path, expected_hours: int) -> dict[str, Any]:
     try:
-        from netCDF4 import Dataset, num2date
-    except ImportError as exc:
+            except ImportError as exc:
         raise AcquisitionError("Install netCDF4>=1.7.2.") from exc
     with Dataset(path, mode="r") as dataset:
         coordinates = [
@@ -122,7 +121,7 @@ def acquire(
     raw_dir.mkdir(parents=True, exist_ok=True)
     manifest_dir.mkdir(parents=True, exist_ok=True)
     client = cdsapi.Client(
-        url=os.environ.get("CDSAPI_URL", "https://cds.climate.ecmwf.int/api"),
+        url=os.environ.get("CDSAPI_URL") or "https://cds.climate.ecmwf.int/api",
         key=api_key,
     )
     area_tag = f"N{north}_W{west}_S{south}_E{east}".replace("-", "m").replace(".", "p")
