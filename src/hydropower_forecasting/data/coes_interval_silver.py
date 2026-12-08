@@ -458,7 +458,16 @@ def build_coes_interval_silver(
             "first_positive_date_candidate": (
                 pd.Timestamp(first_positive).date().isoformat() if first_positive else None
             ),
+            "candidate_operating_start_date": (
+                pd.Timestamp(first_positive).date().isoformat() if first_positive else None
+            ),
+            "official_operation_start_date": None,
+            "official_operation_start_status": "NOT_AVAILABLE",
             "operating_start_status": "PROXY_ONLY_NOT_OFFICIAL",
+            "entity_id": None,
+            "plant_id": None,
+            "unit_id": None,
+            "crosswalk_status": "UNMAPPED",
             "unit_status": "UNVERIFIED",
             "interval_statistic_status": "UNVERIFIED",
             "measurement_boundary_status": "UNVERIFIED",
