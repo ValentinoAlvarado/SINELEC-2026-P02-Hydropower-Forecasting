@@ -56,6 +56,17 @@ def _iso(value: pd.Timestamp) -> str:
     return value.isoformat(sep=" ")
 
 
+def _candidate_operating_date(
+    timestamp: str | None, diagnostic_shift_minutes: int
+) -> str | None:
+    if timestamp is None:
+        return None
+    interval_start = pd.Timestamp(timestamp) - pd.Timedelta(
+        minutes=diagnostic_shift_minutes
+    )
+    return interval_start.date().isoformat()
+
+
 def _parse_source_number(value: str, decimal_separator: str) -> float | None:
     raw = str(value or "").strip()
     if not raw:
@@ -489,7 +500,7 @@ def build_coes_interval_silver(
             meta = series_meta[series_id]
             first_positive = meta["first_positive_timestamp"]
             first_positive_date = (
-                pd.Timestamp(first_positive).date().isoformat() if first_positive else None
+                _candidate_operating_date(first_positive, diagnostic_shift_minutes)
             )
             current_day = first_day
             while current_day <= last_day:
@@ -540,7 +551,7 @@ def build_coes_interval_silver(
     for series_id, meta in sorted(series_meta.items()):
         first_positive = meta["first_positive_timestamp"]
         first_positive_date = (
-            pd.Timestamp(first_positive).date().isoformat() if first_positive else None
+            _candidate_operating_date(first_positive, diagnostic_shift_minutes)
         )
         catalog_rows.append({
             **meta,
