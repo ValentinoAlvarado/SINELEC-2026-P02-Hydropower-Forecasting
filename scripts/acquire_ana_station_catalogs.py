@@ -156,10 +156,20 @@ def validate_layer_metadata(metadata: dict[str, Any], source: LayerSource) -> tu
 
 
 def classify_station(source_id: str, properties: dict[str, Any]) -> str:
-    """Return a conservative candidate class; never infer rain-gauge status."""
+    """Classify candidates using both ANA station type and declared subtype.
+
+    TIP_EST=CLIMATICA alone is not enough to classify a station as a rain gauge.
+    TIP_SUBEST=PLUVIOMETRICA or PLUVIOGRAFICA is explicit candidate evidence.
+    """
     if source_id == "ana_snirh_mantaro_hydrometric_candidates":
         return "HYDROMETRIC_CANDIDATE"
     station_type = str(properties.get("TIP_EST") or "").strip().upper()
+    subtype = str(properties.get("TIP_SUBEST") or "").strip().upper()
+
+    if subtype in {"LIMNIMETRICA", "LIMNIGRAFICA"}:
+        return "HYDROMETRIC_CANDIDATE"
+    if subtype in {"PLUVIOMETRICA", "PLUVIOGRAFICA"}:
+        return "PLUVIOMETRIC_CANDIDATE"
     if station_type == "HIDROMETRICA":
         return "HYDROMETRIC_CANDIDATE"
     if station_type == "CLIMATICA":
