@@ -74,13 +74,18 @@ def test_duplicate_headers_remain_separate_candidate_series(tmp_path):
     report = build_coes_interval_silver([source], output)
     panel = _read_panel(output / "silver_coes_15min_panel.csv.gz")
     catalog = pd.read_csv(output / "silver_coes_series_catalog.csv")
-    series_ids = catalog["source_series_id"].tolist()
+    occurrence_one = catalog.loc[
+        catalog["duplicate_label_occurrence"].eq(1), "source_series_id"
+    ].iloc[0]
+    occurrence_two = catalog.loc[
+        catalog["duplicate_label_occurrence"].eq(2), "source_series_id"
+    ].iloc[0]
 
     assert report["candidate_series_count"] == 2
-    assert all(series_id in panel.columns for series_id in series_ids)
+    assert occurrence_one in panel.columns and occurrence_two in panel.columns
     assert len(panel) == 2
-    assert pd.to_numeric(panel[series_ids[0]]).tolist() == [1, 3]
-    assert pd.to_numeric(panel[series_ids[1]]).tolist() == [2, 4]
+    assert pd.to_numeric(panel[occurrence_one]).tolist() == [1, 3]
+    assert pd.to_numeric(panel[occurrence_two]).tolist() == [2, 4]
 
 
 def test_missing_nonnumeric_nonfinite_and_negative_values_are_distinguished(tmp_path):
