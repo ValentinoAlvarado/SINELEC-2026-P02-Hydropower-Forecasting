@@ -52,8 +52,7 @@ Cada recurso tiene bytes, SHA-256, URL de consulta, cantidad de ObjectIDs, entid
 Si el CSV nacional ya existe, no vuelvas a ejecutar el descargador. Clasifica el archivo existente y genera un CSV derivado y un JSON de auditoría:
 
 ```powershell
-python scripts/profile_ana_station_catalog.py \\
-  --input data/interim/ana/ana_station_candidates_20261208T082255.334171Z.csv
+python scripts/profile_ana_station_catalog.py --input data/interim/ana/ana_station_candidates_20261208T082255.334171Z.csv
 ```
 
 El perfilador conserva el CSV original, añade `station_class_candidate_reviewed` y `classification_basis`, y resume clase, subtipo, estado, datos faltantes y códigos repetidos. No filtra automáticamente estaciones cerradas o paralizadas y no descarga series históricas. Los resultados se guardan en `data/interim/ana/catalog_audits/`.
