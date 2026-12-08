@@ -16,11 +16,21 @@ A one-central smoke test is available:
 
     .\.venv\Scripts\python.exe scripts/acquire_coes_hydro_static.py --max-centrals 1
 
+If the run reports zero units, do not treat that as a successful extraction. The
+central HTML cache may be stale. Refresh only the 77 central HTML pages while retaining
+validated central JSON responses, then discover and acquire the unit sheets:
+
+    .\.venv\Scripts\python.exe scripts/acquire_coes_hydro_static.py --refresh-central-pages
+
+This option updates central HTML pages without replacing validated central JSON.
+The parser checks href values, inline event attributes such as onclick, and JavaScript
+calls across the complete page.
+
 Rebuild tables without new web requests after acquisition:
 
     .\.venv\Scripts\python.exe scripts/acquire_coes_hydro_static.py --extract-only
 
-The --overwrite option is deliberately opt-in. Existing JSON is reused only when its manifest identity and SHA-256 match. The script does not replace invalid or untracked RAW files automatically.
+The --overwrite option is deliberately opt-in. Existing JSON is reused only when its manifest identity and SHA-256 match. The script does not replace invalid or untracked RAW files automatically. A run that finds zero units is now marked INCOMPLETE_UNIT_DISCOVERY rather than successful.
 
 ## Output layout
 
