@@ -645,7 +645,8 @@ def extract_all(catalog: dict[str, Any], raw_root: Path, output_dir: Path) -> di
                         "field_labels": set(),
                         "section_paths": set(),
                         "declared_units": set(),
-                        "central_ids_present": set(),
+                        "central_ids_with_property": set(),
+                        "central_ids_with_value": set(),
                     })
                     if label or item.get("Ftitnombre"):
                         field_entry["field_labels"].add(label or str(item.get("Ftitnombre")))
@@ -653,7 +654,9 @@ def extract_all(catalog: dict[str, Any], raw_root: Path, output_dir: Path) -> di
                         field_entry["section_paths"].add(section_path)
                     if unit:
                         field_entry["declared_units"].add(unit)
-                    field_entry["central_ids_present"].add(entity_id)
+                    field_entry["central_ids_with_property"].add(entity_id)
+                    if clean_text(raw_display_value) is not None:
+                        field_entry["central_ids_with_value"].add(entity_id)
                 dictionary = feature_dictionary.setdefault(key, {
                     "feature_key": key,
                     "property_id": property_id,
@@ -753,10 +756,14 @@ def extract_all(catalog: dict[str, Any], raw_root: Path, output_dir: Path) -> di
         "field_labels": sorted(row["field_labels"]),
         "section_paths": sorted(row["section_paths"]),
         "declared_units": sorted(row["declared_units"]),
-        "n_centrals_present": len(row["central_ids_present"]),
-        "central_ids_present": sorted(row["central_ids_present"]),
+        "n_centrals_present": len(row["central_ids_with_value"]),
+        "central_ids_present": sorted(row["central_ids_with_value"]),
+        "n_centrals_with_property": len(row["central_ids_with_property"]),
+        "central_ids_with_property": sorted(row["central_ids_with_property"]),
+        "n_centrals_with_value": len(row["central_ids_with_value"]),
+        "central_ids_with_value": sorted(row["central_ids_with_value"]),
         "coverage_fraction": (
-            len(row["central_ids_present"]) / len(central_inventory)
+            len(row["central_ids_with_value"]) / len(central_inventory)
             if central_inventory else 0.0
         ),
         "model_role": "STATIC_CANDIDATE_REQUIRES_ENGINEERING_REVIEW",
