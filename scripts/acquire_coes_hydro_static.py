@@ -428,6 +428,23 @@ def slug(text: str) -> str:
     return re.sub(r"[^A-Za-z0-9]+", "_", normalized).strip("_").lower() or "unnamed"
 
 
+def central_field_key(
+    section_path: str,
+    label: str,
+    property_id: Any,
+    node_label: Any,
+    item_id: Any,
+) -> str:
+    """Create a stable, readable CSV column key without inventing semantics."""
+    display_label = str(label or node_label or "unnamed").strip()
+    if property_id not in (None, "", 0, "0"):
+        return f"p{slug(str(property_id))}_{slug(display_label)}"
+    return (
+        f"item_{slug(section_path or 'unsectioned')}_"
+        f"{slug(display_label)}_{slug(str(item_id or 'unknown'))}"
+    )
+
+
 def write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fieldnames = list(dict.fromkeys(key for row in rows for key in row.keys()))
@@ -494,6 +511,8 @@ def extract_all(catalog: dict[str, Any], raw_root: Path, output_dir: Path) -> di
     metadata_rows: list[dict[str, Any]] = []
     errors: list[dict[str, Any]] = []
     feature_dictionary: dict[str, dict[str, Any]] = {}
+    central_field_dictionary: dict[str, dict[str, Any]] = {}
+    central_ficha_wide_by_id: dict[int, dict[str, Any]] = {}
     wide_by_type: dict[str, dict[int, dict[str, Any]]] = {"central": {}, "unit": {}}
 
     entity_files: list[tuple[str, int, Path, dict[str, Any]]] = []
@@ -565,6 +584,7 @@ def extract_all(catalog: dict[str, Any], raw_root: Path, output_dir: Path) -> di
                 "source_sha256": actual_hash,
             }
             values_by_key: dict[str, list[str | None]] = defaultdict(list)
+            central_values_by_key: dict[str, list[str | None]] = defaultdict(list)
             for hierarchy_path, hierarchy_ids, item in walk_items(collection):
                 raw_value = item.get("Valor")
                 label = str(item.get("Propnomb") or item.get("Ftpropnomb") or item.get("Concepdesc") or item.get("Ftitnombre") or "").strip()
@@ -573,6 +593,9 @@ def extract_all(catalog: dict[str, Any], raw_root: Path, output_dir: Path) -> di
                 concept_id = item.get("Concepcodi")
                 unit = resolve_unit(item)
                 clean = clean_text(raw_value)
+                field_key = central_field_key(
+                    section_path, label, property_id, item.get("Ftitnombre"), item.get("Ftitcodi")
+                )
                 long_rows.append({
                     "entity_type": entity_type,
                     "entity_id": entity_id,
@@ -588,6 +611,7 @@ def extract_all(catalog: dict[str, Any], raw_root: Path, output_dir: Path) -> di
                     "property_id": property_id,
                     "concept_id": concept_id,
                     "property_label_raw": label,
+                    "field_key": field_key,
                     "node_label_raw": item.get("Ftitnombre"),
                     "value_raw": raw_value,
                     "value_clean": clean,
@@ -605,6 +629,26 @@ def extract_all(catalog: dict[str, Any], raw_root: Path, output_dir: Path) -> di
 
                 key = f"property_{property_id}" if property_id not in (None, "", 0, "0") else "label_" + slug(section_path + "_" + label)
                 values_by_key[key].append(clean)
+                if entity_type == "central":
+                    # Keep the displayed source text (including literal dashes);
+                    # the long candidate table separately stores normalized values.
+                    raw_display_value = None if raw_value is None else str(raw_value).strip()
+                    central_values_by_key[field_key].append(raw_display_value)
+                    field_entry = central_field_dictionary.setdefault(field_key, {
+                        "field_key": field_key,
+                        "property_id": property_id,
+                        "field_labels": set(),
+                        "section_paths": set(),
+                        "declared_units": set(),
+                        "central_ids_present": set(),
+                    })
+                    if label or item.get("Ftitnombre"):
+                        field_entry["field_labels"].add(label or str(item.get("Ftitnombre")))
+                    if section_path:
+                        field_entry["section_paths"].add(section_path)
+                    if unit:
+                        field_entry["declared_units"].add(unit)
+                    field_entry["central_ids_present"].add(entity_id)
                 dictionary = feature_dictionary.setdefault(key, {
                     "feature_key": key,
                     "property_id": property_id,
@@ -632,6 +676,25 @@ def extract_all(catalog: dict[str, Any], raw_root: Path, output_dir: Path) -> di
                 nonempty = [value for value in values if value is not None]
                 wide_row[key] = nonempty[0] if len(nonempty) == 1 else (json.dumps(nonempty, ensure_ascii=False) if nonempty else None)
             wide_by_type[entity_type][entity_id] = wide_row
+
+            if entity_type == "central":
+                central_wide_row: dict[str, Any] = {
+                    "central_id": entity_id,
+                    "central_name": entity_name,
+                    "company": company,
+                    "ficha_id": ficha_id,
+                    "source_file": raw_path.name,
+                    "source_sha256": actual_hash,
+                }
+                for field_key, values in central_values_by_key.items():
+                    observed = [value for value in values if value is not None]
+                    if not observed:
+                        central_wide_row[field_key] = None
+                    elif len(observed) == 1:
+                        central_wide_row[field_key] = observed[0]
+                    else:
+                        central_wide_row[field_key] = json.dumps(observed, ensure_ascii=False)
+                central_ficha_wide_by_id[entity_id] = central_wide_row
 
             for collection_key in ("ListaEquipo", "ListaGrupo"):
                 rows = payload.get(collection_key) or []
@@ -673,7 +736,31 @@ def extract_all(catalog: dict[str, Any], raw_root: Path, output_dir: Path) -> di
             "model_role": "STATIC_CANDIDATE_REQUIRES_ENGINEERING_REVIEW",
         })
 
+    central_field_keys = list(central_field_dictionary)
+    for row in central_ficha_wide_by_id.values():
+        for field_key in central_field_keys:
+            row.setdefault(field_key, None)
+
+    central_ficha_long_rows = [row for row in long_rows if row["entity_type"] == "central"]
+    central_ficha_dictionary_rows = [{
+        "field_key": row["field_key"],
+        "property_id": row["property_id"],
+        "field_labels": sorted(row["field_labels"]),
+        "section_paths": sorted(row["section_paths"]),
+        "declared_units": sorted(row["declared_units"]),
+        "n_centrals_present": len(row["central_ids_present"]),
+        "central_ids_present": sorted(row["central_ids_present"]),
+        "coverage_fraction": (
+            len(row["central_ids_present"]) / len(central_inventory)
+            if central_inventory else 0.0
+        ),
+        "model_role": "STATIC_CANDIDATE_REQUIRES_ENGINEERING_REVIEW",
+    } for row in central_field_dictionary.values()]
+
     write_csv(output_dir / "coes_hydro_technical_items_long.csv", long_rows)
+    write_csv(output_dir / "coes_hydro_central_ficha_long.csv", central_ficha_long_rows)
+    write_csv(output_dir / "coes_hydro_central_ficha_wide.csv", list(central_ficha_wide_by_id.values()))
+    write_csv(output_dir / "coes_hydro_central_ficha_dictionary.csv", central_ficha_dictionary_rows)
     write_csv(output_dir / "coes_hydro_equipment_long.csv", equipment_rows)
     write_csv(output_dir / "coes_hydro_ficha_metadata.csv", metadata_rows)
     write_csv(output_dir / "coes_hydro_plant_static_candidates_wide.csv", list(wide_by_type["central"].values()))
@@ -707,6 +794,9 @@ def extract_all(catalog: dict[str, Any], raw_root: Path, output_dir: Path) -> di
         "units_extracted": len(extracted_units),
         "units_missing": sorted(expected_units - extracted_units),
         "technical_item_rows": len(long_rows),
+        "central_ficha_long_rows": len(central_ficha_long_rows),
+        "central_ficha_wide_rows": len(central_ficha_wide_by_id),
+        "central_ficha_fields": len(central_ficha_dictionary_rows),
         "candidate_static_features": len(dictionary_rows),
         "equipment_or_group_rows": len(equipment_rows),
         "extraction_errors": errors,
@@ -724,6 +814,9 @@ def extract_all(catalog: dict[str, Any], raw_root: Path, output_dir: Path) -> di
         "warning": "Los valores son candidatos extraídos. Revisar semántica, unidades, granularidad, vigencia y comparabilidad. No promover automáticamente a static_features.",
         "outputs": [
             "coes_hydro_technical_items_long.csv",
+            "coes_hydro_central_ficha_long.csv",
+            "coes_hydro_central_ficha_wide.csv",
+            "coes_hydro_central_ficha_dictionary.csv",
             "coes_hydro_equipment_long.csv",
             "coes_hydro_ficha_metadata.csv",
             "coes_hydro_plant_static_candidates_wide.csv",
