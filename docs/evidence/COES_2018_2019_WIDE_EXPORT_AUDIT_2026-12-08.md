@@ -84,3 +84,13 @@ Expected outputs:
 - `data/processed/coes_wide/silver_2018_2019/silver_manifest.json`
 
 These steps build Bronze structural evidence and Silver coverage diagnostics only. They intentionally do not compute MWh, approve identity, or authorize training.
+
+
+## Follow-up on the Carhuac header family
+
+A value-validity inspection of the three Carhuac-labelled series shows that they do **not** have simultaneous non-null measurements in this file:
+- `ANDEAN POWER S.A.C. -CH_CARHUAC`: 26,208 values, from 2018-10-01 00:15 through 2019-07-01 00:00;
+- `ANDEAN POWER S.A.C. -G1_CH_CARHUAC`: 17,664 values, from 2019-07-01 00:15 through 2020-01-01 00:00;
+- `ANDEAN POWER S.A.C. -G2_CH_CARHUAC`: 17,664 values, over the same later period.
+
+This is consistent with a source point/label change near 2019-07-01, but it does not prove the metering boundary or that the first series equals the sum of the later units. Preserve these as three distinct source series until COES technical-sheet evidence establishes continuity and parent/child semantics. Do not sum the first series with G1/G2 across a common date window; there is no common non-null overlap in this file to validate that arithmetic relationship.
