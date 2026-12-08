@@ -113,3 +113,27 @@ These steps generate structural Bronze and diagnostic Silver outputs only; they 
 - **PISCOp v3:** the public Figshare v2 record currently displays a GPL 3.0+ licence and a national daily gridded rainfall product for 1981–2025 at 0.1°; the prior workflow had a false-negative licence allowlist that accepted only CC BY/CC0. The allowlist now includes the record's GPL-3.0 URL, and the 1.5-GB workflow is manual-dispatch only to prevent accidental downloads on every code push. Run it explicitly after verifying the article/version file-level licence metadata. PISCOp is gridded precipitation, not a station series; after acquisition, choose a hydrological basin/AOI, extract or area-average the relevant grid cells, audit missingness and grid/time coordinates, and separately establish historical `available_at` before causal backtesting.
 
 **Current gate:** PISCOp acquisition has not yet been run; ANA/SENAMHI station series have not yet been acquired. The workflow and configuration changes improve the acquisition route but do not mean the data are already local or Gold-ready.
+
+
+## Correction — COES full historical wide-export scope
+
+The COES wide export candidate is **not limited to `2018-2019.csv`**. The user's local project screenshot confirms these five partitions already exist in `data/raw/coes/energy_daily/`:
+
+- `2018-2019.csv`
+- `2020-2021.csv`
+- `2022-2023.csv`
+- `2024-2025.csv`
+- `2026.csv`
+
+The user reports the combined time span as **2018-01-01 00:15 through 2026-11-01 00:00**. If every quarter-hour timestamp is present, the expected total is 309,696 rows. This is an expected count derived from the endpoints; it is not a substitute for running the audit on all five files.
+
+The prior numerical metrics in `COES_2018_2019_WIDE_EXPORT_AUDIT_2026-12-08.md` refer only to the first partition. The other four partitions and aggregate boundaries have not been inspected by this runtime. The local screenshot confirms their presence, not their byte-level integrity or coverage.
+
+Run the full-history configurations, not the single-partition configurations:
+
+```powershell
+python scripts/audit_coes_wide_exports.py --config configs/coes_wide_exports_2018_2026.yaml
+python scripts/build_coes_wide_silver.py --config configs/coes_wide_silver_2018_2026.yaml
+```
+
+Gold and training remain HOLD pending unit/statistic provenance, timestamp semantics, exact point-to-unit-to-plant identity, parent/child duplicate prevention, and measurement boundary verification.
