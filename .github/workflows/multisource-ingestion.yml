@@ -1,12 +1,17 @@
 name: p02-multisource-ingestion
+
 on:
   workflow_dispatch:
   push:
     branches:
-      - feature/p02-multisource-data-ingestion\n      - integration/p02-unified-research-pipeline
+      - feature/coes-meter-export-ingestion-gate
+      - feature/p02-multisource-data-ingestion
+      - integration/p02-unified-research-pipeline
+
 permissions:
   contents: read
   actions: write
+
 jobs:
   acquire-official-data:
     runs-on: ubuntu-latest
