@@ -977,6 +977,19 @@ def main() -> int:
         "extraction": {
             "expected_centrals": extraction["expected_centrals"],
             "centrals_extracted": extraction["centrals_extracted"],
+            "central_ficha_csv": {
+                "expected_rows": extraction["expected_centrals"],
+                "rows": extraction["central_ficha_wide_rows"],
+                "attributes": extraction["central_ficha_fields"],
+                "long_records": extraction["central_ficha_long_rows"],
+                "status": (
+                    "COMPLETE" if extraction["central_ficha_wide_rows"] == extraction["expected_centrals"]
+                    else "INCOMPLETE"
+                ),
+                "wide_file": "coes_hydro_central_ficha_wide.csv",
+                "long_file": "coes_hydro_central_ficha_long.csv",
+                "dictionary_file": "coes_hydro_central_ficha_dictionary.csv",
+            },
             "discovered_units": extraction["discovered_units"],
             "units_extracted": extraction["units_extracted"],
             "candidate_static_features": extraction["candidate_static_features"],
