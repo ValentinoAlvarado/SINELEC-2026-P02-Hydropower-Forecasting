@@ -49,9 +49,9 @@
     },
     {
       "id": "coes_wide_15min_active_power_candidate",
-      "acquisition": "USER_FILE_RECEIVED_STRUCTURAL_AUDIT_PASS",
-      "bronze": "STRUCTURAL_AUDIT_METRICS_RECORDED_CONFIG_ADDED_NOT_YET_RUN_IN_REPO",
-      "silver": "CONFIG_ADDED_NOT_YET_RUN_IN_REPO",
+      "acquisition": "FIVE_LOCAL_PARTITIONS_PRESENT_USER_CONFIRMED",
+      "bronze": "FULL_PERIOD_AUDIT_PENDING",
+      "silver": "FULL_PERIOD_AUDIT_PENDING",
       "gold": "HOLD_PENDING_UNIT_STATISTIC_IDENTITY_BOUNDARY_AND_PARENT_CHILD_AUDIT",
       "artifact_ids": [],
       "expected_local_path": "data/raw/coes/energy_daily/2018-2019.csv",
@@ -72,13 +72,34 @@
       "partial_series": 47,
       "missing_measurement_cells": 1759008,
       "blockers": [
-        "per_file_export_provenance_not_embedded",
+        "five_partition_full_period_Bronze_and_Silver_audit_not_yet_run",
+        "parameter_and_unit_provenance_for_all_partitions",
         "interval_average_statistic_not_verified",
         "point_to_unit_to_plant_crosswalk",
         "parent_child_or_duplicate_meter_scope",
         "measurement_boundary",
         "causal_availability"
-      ]
+      ],
+      "expected_period": [
+        "2018-01-01T00:15:00",
+        "2026-11-01T00:00:00"
+      ],
+      "partition_files": [
+        "data/raw/coes/energy_daily/2018-2019.csv",
+        "data/raw/coes/energy_daily/2020-2021.csv",
+        "data/raw/coes/energy_daily/2022-2023.csv",
+        "data/raw/coes/energy_daily/2024-2025.csv",
+        "data/raw/coes/energy_daily/2026.csv"
+      ],
+      "expected_rows_if_no_gaps_or_overlaps": 309696,
+      "full_period_metrics_verified": false,
+      "verified_single_partition_metrics": {
+        "file": "2018-2019.csv",
+        "bytes": 89918425,
+        "sha256": "f17b30bc90097cb685e292a7f55026a5a03e73a49761891701397917be06af11",
+        "rows": 70080,
+        "measurement_columns": 173
+      }
     },
     {
       "id": "ana_snirh",
@@ -305,17 +326,34 @@
     "2027-01-07T04:12:27Z"
   ],
   "coes_wide_candidate_audit": {
-    "file": "2018-2019.csv",
-    "sha256": "f17b30bc90097cb685e292a7f55026a5a03e73a49761891701397917be06af11",
-    "expected_local_path": "data/raw/coes/energy_daily/2018-2019.csv",
+    "file_partitions": [
+      "data/raw/coes/energy_daily/2018-2019.csv",
+      "data/raw/coes/energy_daily/2020-2021.csv",
+      "data/raw/coes/energy_daily/2022-2023.csv",
+      "data/raw/coes/energy_daily/2024-2025.csv",
+      "data/raw/coes/energy_daily/2026.csv"
+    ],
+    "reported_period": [
+      "2018-01-01T00:15:00",
+      "2026-11-01T00:00:00"
+    ],
+    "expected_rows_if_contiguous": 309696,
+    "aggregate_audit_status": "PENDING_LOCAL_EXECUTION",
+    "only_individually_audited_partition": {
+      "file": "2018-2019.csv",
+      "bytes": 89918425,
+      "sha256": "f17b30bc90097cb685e292a7f55026a5a03e73a49761891701397917be06af11",
+      "rows": 70080,
+      "measurement_columns": 173
+    },
     "conditional_energy_formula": "MWh/day = 0.25 * sum(96 interval-average active-power values in MW)",
     "conditions": [
-      "prove file exported with Potencia Activa (MW)",
-      "verify interval-average statistic and interval-end timestamp",
-      "verify exact point/unit/plant mapping and measurement boundary",
-      "prevent parent/child or duplicate meter double count"
-    ],
-    "status": "CANDIDATE_NOT_GOLD"
+      "verify active-power MW parameter for every partition",
+      "verify interval-average statistic",
+      "verify interval-end timestamp and timezone",
+      "verify point/unit/plant mapping and metering boundary",
+      "prevent parent/child and duplicate-point double counting"
+    ]
   },
   "piscop_workflow": {
     "mode": "workflow_dispatch_only",
