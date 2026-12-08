@@ -192,7 +192,10 @@ def test_extract_all_builds_central_and_unit_static_candidates(tmp_path):
     plant = pd.read_csv(output_dir / "coes_hydro_plant_static_candidates_wide.csv")
     unit = pd.read_csv(output_dir / "coes_hydro_unit_static_candidates_wide.csv")
     long = pd.read_csv(output_dir / "coes_hydro_technical_items_long.csv")
-    central_wide = pd.read_csv(output_dir / "coes_hydro_central_ficha_wide.csv")
+    central_wide = pd.read_csv(
+        output_dir / "coes_hydro_central_ficha_wide.csv",
+        dtype={"p150_potencia_efectiva": str},
+    )
     central_long = pd.read_csv(output_dir / "coes_hydro_central_ficha_long.csv")
     central_dictionary = pd.read_csv(output_dir / "coes_hydro_central_ficha_dictionary.csv")
     assert plant.loc[0, "entity_id"] == central_id
