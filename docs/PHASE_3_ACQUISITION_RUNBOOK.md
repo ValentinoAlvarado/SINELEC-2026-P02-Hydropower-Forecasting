@@ -137,3 +137,46 @@ Los artifacts de GitHub Actions tienen retención temporal (30 días en los work
 6. Grillas PISCO/ERA5: AOI/aggregación/crosswalk pendientes.
 7. Licencias OSINERGMIN/ANA/SENAMHI y otros releases: revisar por recurso.
 8. Gold y entrenamiento: no autorizados; no se ejecutan en esta fase.
+
+
+## 10. Resultados efectivamente producidos en Actions
+
+### Silver MINEM/OSINERGMIN
+
+La ejecución \`47983976262\` finalizó **SUCCESS**. Restauró el artefacto histórico \`47971561569\` y validó los cinco originales contra el manifiesto antes de construir Silver. No ejecutó \`ingest_official_sources.py\` ni solicitó datos a los portales.
+
+| Artefacto | Artifact ID | ZIP (bytes) | SHA-256 ZIP | Contenido principal |
+|---|---:|---:|---|---|
+| \`p02-osinergmin-bronze-silver-47983976262\` | 16134445491 | 28.452 | \`c06e64560dc7b9cabe7d6c2ad0930bde9e9ac6303e022c9c86fb9af8e15d4a27\` | GeoJSON Bronze, manifiesto, Silver GIS, informe de calidad |
+| \`p02-minem-capacity-bronze-silver-47983976262\` | 16134221622 | 50.527 | \`85f2c6335f15c7b339fe13961948ec88ae54d7f203017abd308b4fa871cd272b\` | CSV/XLSX Bronze, manifiestos, Silver de capacidad |
+| \`p02-minem-company-directory-bronze-silver-47983976262\` | 16134350931 | 986.200 | \`09ceed3ee1a289164b03ac86c71b4b8e787880d81834f2c97081ade5753d8d66\` | CSV/XLSX Bronze, manifiestos, Silver con contactos suprimidos |
+| \`p02-multisource-crosswalk-audit-47983976262\` | 16133168407 | 1.926 | \`62116c982ceeddd03b93b2a7fe61c0265869cd0a82fa1bd46cfe01b3c48bfaa6\` | Crosswalk candidates, Silver manifest y quality report |
+
+Los cuatro artefactos expiran el **2027-01-07 UTC**. Descárgalos antes de esa fecha.
+
+### Hashes SHA-256 de originales y salidas Silver
+
+| Proveedor/dataset | Archivo original (bytes) | SHA-256 original | Silver (bytes) | SHA-256 Silver |
+|---|---|---|---:|---|
+| OSINERGMIN GIS 2014 | \`osinergmin_hydro_plants_2014.geojson\` (80.699) | \`259c7ee0855bbcd0a024a4ce88c9751e8e3d16f93b6d47c664d551bd17cbba05\` | \`silver_osinergmin_hydro_inventory.csv\` (90.066) | \`d00e214f7af4c0aa37b793759d4f0f4686e4c300273646f02b26ca32f73c395b\` |
+| MINEM capacidad | CSV (46.337) | \`769b44e96f99bfd0abaa13d7aa666420dd78e2a5addb4e46fadb08719dcb01ff\` | \`silver_minem_installed_capacity.csv\` (167.279) | \`d1e59774ba64f613b69bda96219d6bdc39a19ef5a85ae3ab7ba9d464952a405b\` |
+| MINEM capacidad | XLSX (29.448) | \`312133070be63e535cc6c84f4c29aff79ec9f3a835e6b1f5ed0b89fba9573e17\` | Igual salida Silver anterior | \`d1e59774ba64f613b69bda96219d6bdc39a19ef5a85ae3ab7ba9d464952a405b\` |
+| MINEM directorio | CSV (725.041) | \`7312f06cb138a5bbb712c37d130f9a1939a6222fda7e6b7d4a02715bd69ab9ca\` | \`silver_minem_company_directory_redacted.csv\` (2.447.246) | \`30fa61e2598de7b95fc7d74ccdbb6c8e21b2bd731689277b94b283fa2150220e\` |
+| MINEM directorio | XLSX (536.847) | \`d026730d3a22327fd47d79d7db9a97d941fcabd80ed5ec84e2b4238d84e9fa97\` | Igual salida Silver anterior | \`30fa61e2598de7b95fc7d74ccdbb6c8e21b2bd731689277b94b283fa2150220e\` |
+
+Silver manifest SHA-256: \`silver_manifest.json\` and report are included in each source artifact. Shared Silver output checksums recorded by that manifest:
+- \`crosswalk_minem_osinergmin_candidates.csv\`: \`784aa7854a857961bbe6d8833d93025c05a6ce59fa4507b26f59b7a55fd27328\`
+- \`quality_report.json\`: \`d17f0fed56aa60ab111885434df15267414e4fab17913f389b553260c0897ea6\`
+
+### Interpretación de los controles de calidad
+
+- Bronze: 5/5 originales verificados por SHA-256.
+- MINEM capacidad: 482 filas; 198 hidráulicas según etiqueta de origen (146 interconectadas y 52 aisladas); unidad **UNVERIFIED**, vigencia temporal no proporcionada.
+- MINEM directorio: 8.840 filas; 8.747 nombres normalizados únicos; 197 sin número de documento; 8 filas marcadas como duplicados de documento; 4 registros CSV malformados; campos de contacto ausentes del Silver.
+- OSINERGMIN: 125 features; 112 sistema interconectado y 13 aislados; vintage declarado 2014; 1 capacidad instalada faltante, 3 valores fuera de escala (>1000 en unidad fuente no verificada), 3 capacidades efectivas faltantes y 11 caudales faltantes. La capa incluye fecha de puesta en operación hasta 2025 aunque se declara vintage 2014, limitación que debe aclararse.
+- Crosswalk: 0 pares por nombre normalizado y 0 relaciones verificadas. No se infiere ninguna asociación MINEM–OSINERGMIN ni planta–cuenca.
+- Estado global: \`SILVER_BUILT_WITH_EXPLICIT_SEMANTIC_HOLDS\`. Gold y entrenamiento permanecen desautorizados.
+
+### PISCO — resultado del intento
+
+Run \`47983785287\`, artifact \`16133671559\`, ZIP SHA-256 \`660444110eb2a424e725071fca47ed8ae85599ec7d5e5a163869cbff2eca077a\`, 496 bytes: únicamente contiene \`manifests/pisco/acquisition_status.json\` con \`BLOCKED_OR_FAILED\`. No existe original NetCDF en ese artefacto. Motivo: el API Figshare no devolvió licencia explícita en detalle de artículo ni de versión. Requiere aclaración escrita del SENAMHI o corrección del registro Figshare.
