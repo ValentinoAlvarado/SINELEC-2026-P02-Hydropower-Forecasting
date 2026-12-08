@@ -1,0 +1,28 @@
+source_id: coes_portal_wide_timestamp_exports
+source_contract: COES_WIDE_TIMESTAMPED_CSV
+inputs:
+  - data/raw/coes/energy_daily/2018-2019.csv
+  - data/raw/coes/energy_daily/2020-2021.csv
+  - data/raw/coes/energy_daily/2022-2023.csv
+  - data/raw/coes/energy_daily/2024-2025.csv
+  - data/raw/coes/energy_daily/2026.csv
+timestamp_column: fechahora
+expected_interval_minutes: 15
+expected_intervals_per_day: 96
+decimal_separator: "."
+output_dir: data/interim/coes_wide/bronze_2018_2026
+expected_first_timestamp: "2018-01-01 00:15"
+expected_last_timestamp: "2026-11-01 00:00"
+expected_rows_if_contiguous: 309696
+timestamp_convention: interval_end_candidate
+timezone: America/Lima_candidate
+generation_type: HIDROELÉCTRICA_candidate
+parameter: Potencia Activa (MW)_candidate
+parameter_code: "1"
+physical_unit: UNVERIFIED_PER_FILE_PROVENANCE
+interval_statistic: UNVERIFIED
+measurement_boundary: UNVERIFIED
+identity_policy: distinct_source_series_per_file_and_column_position
+cross_partition_continuity_required: true
+gold_authorized: false
+training_authorized: false
