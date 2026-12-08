@@ -51,7 +51,8 @@ def month_windows(start: date, end: date):
 
 def inspect_netcdf(path: Path, expected_hours: int) -> dict[str, Any]:
     try:
-            except ImportError as exc:
+        from netCDF4 import Dataset, num2date
+    except ImportError as exc:
         raise AcquisitionError("Install netCDF4>=1.7.2.") from exc
     with Dataset(path, mode="r") as dataset:
         coordinates = [
