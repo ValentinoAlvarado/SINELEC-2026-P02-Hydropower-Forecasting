@@ -8,7 +8,7 @@ Each central detail page is inspected for unit links of the form verDetalle('<un
 
 ## Run
 
-**Recommended:** open [`notebooks/01b_coes_static_ficha_audit.ipynb`](../notebooks/01b_coes_static_ficha_audit.ipynb) from the repository root and execute all cells. The notebook runs the acquisition, deterministic extraction, profile and 44-variable engineering assessment, displays pandas DataFrames, and writes a local SHA-256 run manifest. On a clean clone, keep `RUN_COES_ACQUISITION=True`; set `REFRESH_CENTRAL_PAGES=True` to refresh central HTML and retry unit discovery. Open it with PyCharm/VS Code using the project kernel, or install `jupyterlab` and run `jupyter lab`. RAW and generated CSV files remain local and are not committed.
+**Recommended:** open [`notebooks/01_raw_bronze_silver.ipynb`](../notebooks/01_raw_bronze_silver.ipynb), sección 6 (SICOES) from the repository root and execute all cells. The notebook runs the acquisition, deterministic extraction, profile and 44-variable engineering assessment, displays pandas DataFrames, and writes a local SHA-256 run manifest. On a clean clone, keep `RUN_COES_ACQUISITION=True`; set `REFRESH_CENTRAL_PAGES=True` to refresh central HTML and retry unit discovery. Open it with PyCharm/VS Code using the project kernel, or install `jupyterlab` and run `jupyter lab`. RAW and generated CSV files remain local and are not committed.
 
 The equivalent CLI sequence is:
 
