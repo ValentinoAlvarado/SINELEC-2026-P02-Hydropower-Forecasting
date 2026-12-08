@@ -130,3 +130,16 @@ def test_first_positive_date_candidate_uses_shifted_operating_day(tmp_path):
     assert daily.loc[0, "first_positive_date_candidate"] == "2025-01-01"
     assert bool(daily.loc[0, "pre_first_positive_candidate"])
     assert catalog.loc[0, "first_positive_date_candidate"] == "2025-01-01"
+
+def test_accepts_whitespace_around_timestamp_header(tmp_path):
+    stamps = pd.date_range("2025-01-01 00:15", periods=4, freq="15min")
+    source = tmp_path / "whitespace_header.csv"
+    _write_wide(source, stamps, [["1", "2", "3", "4"]])
+    text = source.read_text(encoding="utf-8")
+    source.write_text(text.replace("fechahora,PLANT A", " fechahora ,PLANT A", 1), encoding="utf-8")
+
+    output = tmp_path / "silver"
+    report = build_coes_interval_silver([source], output)
+
+    assert report["timestamp_rows"] == 4
+    assert report["candidate_series_count"] == 1
