@@ -57,6 +57,29 @@ python scripts/profile_ana_station_catalog.py --input data/interim/ana/ana_stati
 
 El perfilador conserva el CSV original, añade `station_class_candidate_reviewed` y `classification_basis`, y resume clase, subtipo, estado, datos faltantes y códigos repetidos. No filtra automáticamente estaciones cerradas o paralizadas y no descarga series históricas. Los resultados se guardan en `data/interim/ana/catalog_audits/`.
 
+
+## Historical period and station-identity audit
+
+The ANA Plan Nacional de Recursos Hídricos (Memoria 2013, printed pages 170–171) reported 1,680 meteorological stations and 589 hydrometric stations, including 453 limnimetric, 79 limnigraphic and 57 unclassified hydrometric stations. It reported 145 hydrometric stations in operation and warned of station-code identification problems, station renaming and different stations carrying identical historical series. The acquired IDEP layer has 1,680 climatic records and 586 hydrometric records (453/79/54 by subtype), with 145 records marked FUNCIONANDO. This close match is evidence that the layer may reproduce a legacy inventory; it is not proof of a current 2026 station register.
+
+ANA's published plan also reports variable series lengths and different start/end years. Therefore, do not interpret \`ANO_FINAL=0\` or a blank as evidence that a station remains active, and do not equate \`ESTADO=FUNCIONANDO\` with verified operation in 2026. These are source metadata fields whose exact update policy and relationship to actual observation availability must be confirmed.
+
+Run the profile against an already-acquired catalog (no network request):
+
+~~~powershell
+python scripts/profile_ana_station_catalog.py --input data/interim/ana/ana_station_candidates_20261208T082255.334171Z.csv
+~~~
+
+The profile now adds:
+- \`declared_start_year_candidate\`, \`declared_end_year_candidate\` and \`declared_period_status_2018_2026_candidate\`;
+- aggregate period counts, with zero and blank treated as unknown/sentinel;
+- a separate CSV containing every record whose station code appears more than once;
+- a count of duplicate-code groups with different identity signatures (station name, river and coordinates).
+
+The period result is only a metadata screening signal. \`DECLARED_YEARS_INTERSECT_STUDY_WINDOW\` does not prove that a continuous observation series exists. Duplicate station codes are not merged or discarded; source ObjectID, location, name, river and official station documentation must be considered together.
+
+Reference: ANA, *Plan Nacional de Recursos Hídricos del Perú — Memoria 2013*, printed pp. 170–171: https://www.ana.gob.pe/sites/default/files/plannacionalrecursoshidricos2013.pdf
+
 ## Interpretación y límites
 
 - \`HYDROMETRIC_CANDIDATE\` identifica registros tipificados como hidrométricos; no confirma disponibilidad ni calidad de caudal diario.
