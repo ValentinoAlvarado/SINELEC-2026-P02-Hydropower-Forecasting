@@ -8,6 +8,10 @@ Each central detail page is inspected for unit links of the form verDetalle('<un
 
 ## Run
 
+**Recommended:** open [`notebooks/01b_coes_static_ficha_audit.ipynb`](../notebooks/01b_coes_static_ficha_audit.ipynb) from the repository root and execute all cells. The notebook runs the acquisition, deterministic extraction, profile and 44-variable engineering assessment, displays pandas DataFrames, and writes a local SHA-256 run manifest. On a clean clone, keep `RUN_COES_ACQUISITION=True`; set `REFRESH_CENTRAL_PAGES=True` to refresh central HTML and retry unit discovery. RAW and generated CSV files remain local and are not committed.
+
+The equivalent CLI sequence is:
+
 From the repository root, execute:
 
     .\.venv\Scripts\python.exe scripts/acquire_coes_hydro_static.py
