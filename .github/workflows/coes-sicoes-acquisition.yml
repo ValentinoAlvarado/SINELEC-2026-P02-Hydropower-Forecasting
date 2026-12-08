@@ -19,6 +19,9 @@ on:
     paths:
       - .github/workflows/coes-sicoes-acquisition.yml
       - scripts/acquire_coes_sicoes_probe.py
+      - scripts/build_coes_sicoes_silver.py
+      - src/hydropower_forecasting/data/coes_sicoes_silver.py
+      - tests/test_coes_sicoes_silver.py
       - scripts/download_sicoes_hydro_monthly.py
       - scripts/parse_coes_sicoes_meter_html.py
       - scripts/build_sicoes_hydro_daily_profiles.py
