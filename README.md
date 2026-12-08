@@ -93,7 +93,7 @@ Después de descargar el catálogo nacional, reutiliza el CSV existente para cla
 python scripts/profile_ana_station_catalog.py --input data/interim/ana/ana_station_candidates_20261208T082255.334171Z.csv
 ```
 
-Genera una versión derivada y un perfil JSON en `data/interim/ana/catalog_audits/`; conserva intacto el CSV original. Distingue candidatos hidrométricos, pluviométricos y climáticos no confirmados como pluviométricos. No adquiere series históricas ni autoriza entrenamiento.
+Genera una versión derivada y un perfil JSON en `data/interim/ana/catalog_audits/`; conserva intacto el CSV original. Distingue candidatos hidrométricos, pluviométricos y climáticos no confirmados como pluviométricos. También clasifica los años `ANO_INICIO/ANO_FINAL` como metadatos candidatos para la ventana 2018–2026 y genera un CSV separado de códigos de estación duplicados. La intersección de años no demuestra disponibilidad de observaciones. No adquiere series históricas ni autoriza entrenamiento. El inventario presenta una coincidencia estrecha con conteos publicados por ANA en su Plan Nacional de Recursos Hídricos de 2013; revisar el runbook antes de tratarlo como red vigente.
 
 ## Auditoría del inventario descargado
 
