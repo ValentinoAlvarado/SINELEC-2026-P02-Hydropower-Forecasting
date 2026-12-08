@@ -13,20 +13,6 @@ on:
         required: true
         default: "2026-11-30"
         type: string
-  push:
-    branches:
-      - feature/coes-meter-export-ingestion-gate
-    paths:
-      - .github/workflows/coes-sicoes-acquisition.yml
-      - scripts/acquire_coes_sicoes_probe.py
-      - scripts/build_coes_sicoes_silver.py
-      - src/hydropower_forecasting/data/coes_sicoes_silver.py
-      - tests/test_coes_sicoes_silver.py
-      - scripts/download_sicoes_hydro_monthly.py
-      - scripts/parse_coes_sicoes_meter_html.py
-      - scripts/build_sicoes_hydro_daily_profiles.py
-      - scripts/prepare_sicoes_hydro_intervals.py
-      - src/hydropower_forecasting/sources/coes_sicoes.py
 
 permissions:
   contents: read

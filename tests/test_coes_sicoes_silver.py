@@ -60,7 +60,7 @@ def test_build_coes_source_native_silver_preserves_hold_and_excludes_bess_candid
         },
         "raw_pages": [
             {"file": "page1.html", "bytes": 9, "sha256": _sha(raw / "page1.html"), "page": 1},
-            {"file": "page2.html", "bytes": 24, "sha256": _sha(raw / "page2.html"), "page": 2},
+            {"file": "page2.html", "bytes": (raw / "page2.html").stat().st_size, "sha256": _sha(raw / "page2.html"), "page": 2},
         ],
         "daily_profile": {"output_sha256": _sha(profile)},
     }
