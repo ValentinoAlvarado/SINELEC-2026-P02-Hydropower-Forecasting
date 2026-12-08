@@ -108,7 +108,7 @@ def test_run_writes_assessment_outputs(tmp_path):
         writer.writeheader()
         writer.writerows([{"central_id": "1", "p46_power": "10"}, {"central_id": "2", "p46_power": "20"}])
 
-    summary = run(input_dir, output_dir)
+    summary = run(input_dir, output_dir, expected_variables=1)
     assert summary["variables_assessed"] == 1
     assert (output_dir / "coes_hydro_central_ficha_assessment.csv").is_file()
     assert (output_dir / "coes_hydro_static_feature_shortlist.csv").is_file()
