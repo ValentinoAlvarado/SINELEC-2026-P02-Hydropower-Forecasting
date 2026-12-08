@@ -88,13 +88,19 @@ sources:
     acquisition_status: acquired_Bronze_verified_in_artifact_16128402558
     artifact_run_id: 47971561569
     license: Open_Data_Commons_Attribution
-    silver_status: not_in_original_artifact_rebuild_workflow_available
+    silver_status: built_and_checksums_verified_semantics_hold
+    silver_build_run_id: 47983976262
+    silver_artifact_id: 16134221622
+    silver_artifact_zip_sha256: 85f2c6335f15c7b339fe13961948ec88ae54d7f203017abd308b4fa871cd272b
   osinergmin:
     acquisition_status: acquired_Bronze_verified_in_artifact_16128402558
     artifact_run_id: 47971561569
     catalog_vintage: 2014
     license_status: no_explicit_license_reuse_HOLD
-    silver_status: not_in_original_artifact_rebuild_workflow_available
+    silver_status: built_but_reuse_rights_hold
+    silver_build_run_id: 47983976262
+    silver_artifact_id: 16134445491
+    silver_artifact_zip_sha256: c06e64560dc7b9cabe7d6c2ad0930bde9e9ac6303e022c9c86fb9af8e15d4a27
 policy:
   target: generation_energy_mwh
   target_unit: MWh/day
