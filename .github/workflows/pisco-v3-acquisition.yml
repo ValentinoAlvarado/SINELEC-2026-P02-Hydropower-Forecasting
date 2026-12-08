@@ -1,0 +1,41 @@
+name: p02-pisco-v3-acquisition
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/coes-meter-export-ingestion-gate]
+    paths:
+      - scripts/acquire_piscop_v3.py
+      - .github/workflows/pisco-v3-acquisition.yml
+permissions:
+  contents: read
+jobs:
+  acquire-piscop-v3:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install PISCO dependencies
+        run: python -m pip install "requests>=2.32" "netCDF4>=1.7.2"
+      - name: Acquire PISCOp v3.0 (licence and integrity gates)
+        id: acquire
+        continue-on-error: true
+        run: python scripts/acquire_piscop_v3.py
+      - name: Upload PISCO original and manifest
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p02-pisco-v3-\${{ github.run_id }}
+          path: |
+            data/raw/pisco/**
+            data/manifests/pisco/**
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 30
+      - name: Fail closed when acquisition did not validate
+        if: steps.acquire.outcome != 'success'
+        run: |
+          echo "::error::PISCO was not acquired; inspect the acquisition_status.json artifact."
+          exit 1
