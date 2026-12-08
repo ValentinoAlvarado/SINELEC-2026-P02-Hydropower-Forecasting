@@ -1,0 +1,68 @@
+# Flujo de tres notebooks — SINELEC-2026-P02
+
+## Estado del repositorio al 2026-12-08
+
+Rama inspeccionada: `feature/coes-meter-export-ingestion-gate`. PR #10 permanece abierto y sin fusionar. El commit de partida fue `2ab0c71508961fe4efdfef1daf853f33c30b83e4`; el workflow `quality` #638 asociado a ese SHA terminó en `success`.
+
+## Interfaz principal
+
+| Notebook | Responsabilidad | Implementaciones existentes reutilizadas |
+|---|---|---|
+| `01_raw_bronze_silver.ipynb` | Adquisición RAW opt-in, inventario SHA-256, BRONZE/SILVER COES wide opt-in | `scripts/acquire_raw_sources.py`, `scripts/audit_coes_wide_exports.py`, `scripts/build_coes_wide_silver.py` |
+| `02_silver_gold.ipynb` | Construcción/inspección GOLD COES y compuerta de target | `scripts/build_coes_gold_daily.py`, `configs/coes_gold.yaml` |
+| `03_gold_model_evaluation.ipynb` | Baseline, readiness y entrenamiento tabular opt-in | `scripts/run_experiment.py`, `scripts/train_coes_daily_tabular.py` |
+
+Los notebooks son deliberadamente cortos y no contienen implementaciones duplicadas. La adquisición y el entrenamiento están desactivados por defecto. Ejecuta desde la raíz del repositorio y utiliza el intérprete del entorno activo.
+
+## Lo que sí existe
+
+- Adaptadores y adquisidores separados por fuente, parsers SICOES y auditorías de payload.
+- Preservación de RAW y manifiestos/hash en distintos flujos de adquisición.
+- Perfiles fuente-nativos para SICOES y procesamiento de calidad para exportaciones COES wide.
+- Una compuerta Gold que exige una tabla de energía diaria oficial y dimensión estática/crosswalk.
+- Runners de experimento y entrenamiento con readiness y particiones cronológicas.
+- Pruebas automatizadas y workflow de calidad.
+
+## Lo que todavía NO debe declararse terminado
+
+1. **Pipeline transversal completo:** las implementaciones disponibles son específicas por fuente; no hay un orquestador único RAW→BRONZE→SILVER→GOLD que procese todas las fuentes con contratos comunes.
+2. **Parquet/DuckDB:** no hay una capa persistente transversal Parquet/DuckDB conectada a los tres notebooks. Los flujos actuales conservan artefactos CSV/JSON y datos originales. Los DataFrames de notebook no sustituyen esa persistencia.
+3. **Gold y features:** no hay integración validada de fuentes hidrológicas/metereológicas ni un dataset Gold elegible para el target científico general.
+4. **Horizontes:** el runner Tabular diario configurado actualmente trabaja D+1, D+3 y D+7; no cubre D+14.
+5. **Evaluación probabilística integral:** no declarar CRPS, cobertura, calibración o pinball por horizonte/central hasta comprobar que el modelo emite distribuciones/quantiles y que los evaluadores consumen esas salidas.
+6. **CLI unificada:** existen comandos específicos por etapa/fuente, no la interfaz `python -m hydropower_forecasting.cli {raw,bronze,silver,gold,train,evaluate}`.
+7. **Notebook execution:** el workflow CI valida formato nbformat y sintaxis AST de celdas, pero no ejecuta los notebooks end-to-end con los datos/credenciales del usuario.
+
+## Estado científico de fuentes
+
+- **COES SICOES H1–H96:** preservar los campos originales y perfiles; no asumir semántica física, estadístico, unidad ni frontera. La coincidencia numérica con total diario no prueba por sí sola la definición.
+- **COES CDispatch LECT6:** mantener separado de SICOES; no asumir que MW representa energía ni que la medición corresponde a generación neta de central.
+- **COES waMediciones/MedidoresGeneracion:** payload sin fecha utilizable o identidad suficiente permanece fuera de series temporales.
+- **COES Portal:** páginas de error no son datos. El CSV debe validarse y su metadata documentarse.
+- **MINEM:** capacidad/directorio son contexto estático; no son generación histórica. Unidades/vigencia requieren evidencia.
+- **OSINERGMIN:** el inventario conocido tiene vintage 2014; no presentarlo como vigente.
+- **ANA/SNIRH, SENAMHI, PISCO y ERA5-Land:** no integrar sin exportaciones válidas, metadata espacial/temporal, licencia/condiciones y área de influencia documentadas.
+
+## Instalación y ejecución (PowerShell)
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+python -m pip install -e ".[dev]"
+python -m pip check
+python -m pytest -q
+python scripts/validate_notebook_syntax.py
+jupyter lab
+```
+
+Ejecuta en orden los tres notebooks. Cada acción externa o entrenamiento tiene un interruptor explícito; primero revisa periodo, fuente, configuración y credenciales. Para procesar RAW local, deja adquisición desactivada.
+
+## Fuentes de verdad
+
+- `docs/RAW_ACQUISITION_RUNBOOK.md`
+- `docs/COES_SICOES_METER_LIST_ACQUISITION.md`
+- `docs/COES_WIDE_BRONZE_SILVER_GOLD.md`
+- `docs/COES_MEDIDORES_GENERACION_RUNBOOK.md`
+- `docs/PHASE_3_EXECUTION_STATUS_2026-12-07.md`
+- `docs/evidence/COES_POINT_CATALOG_CROSSWALK_2026-12-06.md`
+
+Este documento separa capacidades existentes de trabajo pendiente. Un archivo presente, un parser exitoso o una ejecución CI verde no demuestran validez científica del target.

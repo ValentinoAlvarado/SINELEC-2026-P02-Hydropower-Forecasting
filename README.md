@@ -1,6 +1,6 @@
 ## Adquisición automatizada RAW (flujo recomendado)
 
-El flujo operativo de adquisición es **[notebooks/02_raw_acquisition.ipynb](notebooks/02_raw_acquisition.ipynb)**. El notebook orquesta código reutilizable y no requiere descargar/copiar ZIPs manualmente.
+El flujo operativo de adquisición es **[notebooks/01_raw_bronze_silver.ipynb](notebooks/01_raw_bronze_silver.ipynb)**. El notebook orquesta código reutilizable y no requiere descargar/copiar ZIPs manualmente.
 
 ```powershell
 .\.venv\Scripts\Activate.ps1
@@ -16,7 +16,7 @@ python scripts/acquire_raw_sources.py --source all --date-from 2018-01-01 --date
 
 El orquestador utiliza los clientes COES SICOES y COES Portal existentes, conserva archivos originales y manifiestos en `data/raw/`, y genera un inventario SHA-256 por corrida. No sobrescribe originales. **No construye Bronze, Silver, Gold, features ni entrena modelos.**
 
-Runbook: [docs/RAW_ACQUISITION_RUNBOOK.md](docs/RAW_ACQUISITION_RUNBOOK.md). El notebook anterior [02_bronze_silver_processing.ipynb](notebooks/02_bronze_silver_processing.ipynb) queda como herramienta de procesamiento opcional y fuera del flujo RAW recomendado.
+Runbook: [docs/RAW_ACQUISITION_RUNBOOK.md](docs/RAW_ACQUISITION_RUNBOOK.md). El notebook anterior [02_bronze_silver_processing.ipynb](notebooks/02_silver_gold.ipynb) queda como herramienta de procesamiento opcional y fuera del flujo RAW recomendado.
 
 Fuentes con credenciales, autorización o licencia pendiente se mantienen como bloqueadas hasta habilitar su acceso. No se declara adquisición de ANA/SNIRH, SENAMHI, PISCO, ERA5-Land, GSMaP, IMERG o SEAS5 cuando no existen archivos fuente locales verificados. Los artefactos MINEM/OSINERGMIN de Actions son temporales y deben archivarse localmente; no son almacenamiento permanente.
 
@@ -46,7 +46,7 @@ Los tests de contrato pueden ejecutarse sin GPU; el entrenamiento real requiere 
 
 ## Procesamiento posterior (opcional)
 
-El notebook `notebooks/02_bronze_silver_processing.ipynb` se conserva únicamente como flujo de procesamiento opcional para cuando decidas construir Bronze/Silver. No forma parte de la adquisición RAW ni es requisito para conservar los originales. No ejecutarlo si el objetivo de la corrida es solo adquisición.
+El notebook `notebooks/02_silver_gold.ipynb` se conserva únicamente como flujo de procesamiento opcional para cuando decidas construir Bronze/Silver. No forma parte de la adquisición RAW ni es requisito para conservar los originales. No ejecutarlo si el objetivo de la corrida es solo adquisición.
 
 ## Ejecución
 ```bash
@@ -109,8 +109,8 @@ La validación interna es cronológica y queda dentro del train externo; se desh
 - `src/`: lógica reusable.
 - `scripts/`: puntos de entrada.
 - `configs/`: configuración YAML.
-- `notebooks/01_experimentation.ipynb`: orquestación de experimentos, gated por Gold.
-- `notebooks/02_bronze_silver_processing.ipynb`: ingesta RAW y transformación Bronze → Silver.
+- `notebooks/03_gold_model_evaluation.ipynb`: orquestación de experimentos, gated por Gold.
+- `notebooks/02_silver_gold.ipynb`: ingesta RAW y transformación Bronze → Silver.
 - `tests/`: pruebas.
 - `data/raw/`: fuentes originales inmutables y excluidas de Git.
 - `data/manifests/`: trazabilidad.
@@ -303,3 +303,12 @@ La auditoría de fuentes, el runbook de importación ANA/SENAMHI, los crosswalks
 - docs/evidence/PHASE2_OFFICIAL_SOURCE_EVIDENCE.md
 
 La fase mantiene Gold y entrenamiento en HOLD hasta aprobar el target diario oficial COES, su identidad física y los vínculos estación/cuenca/central.
+
+
+## Interfaz oficial de notebooks (tres etapas)
+
+1. [01_raw_bronze_silver.ipynb](notebooks/01_raw_bronze_silver.ipynb) — adquisición RAW opt-in, inventario SHA-256 y procesamiento BRONZE/SILVER disponible.
+2. [02_silver_gold.ipynb](notebooks/02_silver_gold.ipynb) — compuerta y construcción GOLD desde energía diaria oficial validada.
+3. [03_gold_model_evaluation.ipynb](notebooks/03_gold_model_evaluation.ipynb) — baseline, readiness y entrenamiento opt-in.
+
+Estado, limitaciones científicas y componentes todavía pendientes: [docs/THREE_NOTEBOOK_WORKFLOW.md](docs/THREE_NOTEBOOK_WORKFLOW.md). La interfaz de tres notebooks no implica que el pipeline multisource Parquet/DuckDB o el target estén completos.
