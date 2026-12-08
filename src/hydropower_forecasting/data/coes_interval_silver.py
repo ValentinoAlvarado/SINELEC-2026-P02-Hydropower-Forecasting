@@ -19,7 +19,6 @@ import pandas as pd
 
 from hydropower_forecasting.data.coes_wide_exports import (
     _dialect_and_header,
-    _number,
     _timestamp,
     sha256_file,
 )
@@ -48,9 +47,25 @@ def _iso(value: pd.Timestamp) -> str:
     return value.isoformat(sep=" ")
 
 
+def _parse_source_number(value: str, decimal_separator: str) -> float | None:
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    if decimal_separator == ",":
+        raw = raw.replace(".", "").replace(",", ".")
+    else:
+        raw = raw.replace(",", "")
+    try:
+        return float(raw)
+    except ValueError:
+        return math.nan
+
+
 def _new_daily_counts() -> dict[str, int]:
     return {
         "interval_rows_present": 0,
+        "duplicate_interval_timestamps": 0,
+        "nonstandard_cadence_intervals": 0,
         "valid_numeric_intervals": 0,
         "missing_intervals": 0,
         "non_numeric_intervals": 0,
@@ -161,6 +176,7 @@ def build_coes_interval_silver(
     daily_min_timestamp: dict[str, str] = {}
     daily_max_timestamp: dict[str, str] = {}
     zero_state: dict[str, dict[str, Any]] = {}
+    series_previous_timestamp: dict[str, pd.Timestamp] = {}
     global_previous_timestamp: pd.Timestamp | None = None
     timestamp_row_count = 0
     duplicate_timestamp_count = 0
@@ -229,6 +245,9 @@ def build_coes_interval_silver(
             for series_id in list(zero_state):
                 if series_id not in current_ids:
                     emit_zero_run(zero_writer, series_id, zero_state.pop(series_id))
+            for series_id in list(series_previous_timestamp):
+                if series_id not in current_ids:
+                    series_previous_timestamp.pop(series_id, None)
 
             with source.open("r", encoding="utf-8-sig", newline="") as stream:
                 reader = csv.reader(stream, delimiter=file_spec["delimiter"])
@@ -269,7 +288,17 @@ def build_coes_interval_silver(
                     for spec in file_spec["columns"]:
                         series_id = spec["source_series_id"]
                         raw_value = str(row[spec["column_position"] - 1]).strip()
-                        number = _number(raw_value, decimal_separator)
+                        number = _parse_source_number(raw_value, decimal_separator)
+                        key = (series_id, operating_date)
+                        counts = daily_counts[key]
+                        previous_series_timestamp = series_previous_timestamp.get(series_id)
+                        if previous_series_timestamp is not None:
+                            series_delta = stamp - previous_series_timestamp
+                            if series_delta == pd.Timedelta(0):
+                                counts["duplicate_interval_timestamps"] += 1
+                            elif series_delta != pd.Timedelta(minutes=interval_minutes):
+                                counts["nonstandard_cadence_intervals"] += 1
+                        series_previous_timestamp[series_id] = stamp
                         if raw_value == "":
                             quality = "MISSING"
                             value_text = ""
@@ -334,8 +363,6 @@ def build_coes_interval_silver(
                                 emit_zero_run(zero_writer, series_id, state)
                                 zero_state.pop(series_id, None)
 
-                        key = (series_id, operating_date)
-                        counts = daily_counts[key]
                         counts["interval_rows_present"] += 1
                         daily_first_timestamp.setdefault(key, interval_end_text)
                         daily_last_timestamp[key] = interval_end_text
@@ -399,7 +426,10 @@ def build_coes_interval_silver(
                 zeros = counts["zero_intervals"]
                 ratio = zeros / valid if valid else None
                 numeric_complete = (
-                    counts["interval_rows_present"] == 96 and valid == 96
+                    counts["interval_rows_present"] == 96
+                    and counts["duplicate_interval_timestamps"] == 0
+                    and counts["nonstandard_cadence_intervals"] == 0
+                    and valid == 96
                 )
                 first_positive = meta["first_positive_timestamp"]
                 first_positive_date = (
@@ -412,7 +442,7 @@ def build_coes_interval_silver(
                     **counts,
                     "valid_interval_coverage_ratio": valid / 96.0,
                     "exact_zero_ratio_of_valid_intervals": ratio,
-                    "complete_96_valid_intervals": numeric_complete,
+                    "complete_96_unique_regular_valid_intervals": numeric_complete,
                     "complete_zero_day": numeric_complete and zeros == 96,
                     "zero_share_review_flag": (
                         numeric_complete and ratio is not None
