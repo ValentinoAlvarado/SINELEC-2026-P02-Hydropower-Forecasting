@@ -89,7 +89,7 @@ def _scan_file_date_bounds(
     row_count = 0
     with path.open("r", encoding="utf-8-sig", newline="") as stream:
         reader = csv.reader(stream, delimiter=delimiter)
-        header = [str(value).strip().lstrip("\\ufeff") for value in (next(reader, None) or [])]
+        header = [str(value).strip() for value in (next(reader, None) or [])]
         if not header or header[0].casefold() != timestamp_column.strip().casefold():
             raise ValueError(
                 f"{path.name}: missing timestamp column {timestamp_column!r}; "
