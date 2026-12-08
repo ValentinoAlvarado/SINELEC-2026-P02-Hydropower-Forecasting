@@ -10,6 +10,9 @@ on:
     paths:
       - .github/workflows/multisource-ingestion.yml
       - scripts/ingest_official_sources.py
+      - scripts/build_static_multisource_silver.py
+      - src/hydropower_forecasting/data/static_multisource_silver.py
+      - tests/test_static_multisource_silver.py
 
 permissions:
   contents: read
@@ -28,7 +31,20 @@ jobs:
         id: ingest
         continue-on-error: true
         run: python scripts/ingest_official_sources.py --source all
-      - name: Upload raw data and provenance manifests
+      - name: Build Silver MINEM and OSINERGMIN tables with checksum and redaction gates
+        id: silver
+        continue-on-error: true
+        run: |
+          if [ -f data/manifests/external/multisource_ingestion_summary.json ]; then
+            python scripts/build_static_multisource_silver.py \
+              --raw-dir data/raw/external \
+              --summary data/manifests/external/multisource_ingestion_summary.json \
+              --output-dir data/interim/external/silver
+          else
+            echo "No acquisition summary; Silver build not attempted."
+            exit 2
+          fi
+      - name: Upload raw data, Silver tables and provenance manifests
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -36,6 +52,7 @@ jobs:
           path: |
             data/raw/external/**
             data/manifests/external/**
+            data/interim/external/silver/**
           if-no-files-found: warn
           retention-days: 30
       - name: Report acquisition outcome
