@@ -45,8 +45,8 @@ def build_horizon_examples(
     entity_columns: tuple[str, ...] = ("company_id", "plant_id", "unit_id"),
 ) -> pd.DataFrame:
     """Build lag-only examples; labels may occur after their example origin."""
-    if horizon_days not in (1, 3, 7):
-        raise DailyTabularForecastError("Only D+1, D+3 and D+7 are configured.")
+    if horizon_days not in (1, 3, 7, 14):
+        raise DailyTabularForecastError("Only D+1, D+3, D+7 and D+14 are configured.")
     required = set(entity_columns) | {
         "date", TARGET, "available_at", "quality_flag", "target_source",
         "energy_unit", "measurement_boundary", "identity_crosswalk_ref", "source_sha256",
@@ -222,7 +222,7 @@ def training_readiness(gold_csv: str, *, minimum_days_per_entity: int = 365) -> 
             "status": "BLOCKED",
             "reason": "gold_dataset_has_no_verified_daily_targets",
             "rows": 0,
-            "horizons": [1, 3, 7],
+            "horizons": [1, 3, 7, 14],
             "time_limit_seconds_per_training": 1200,
             "training_performed": False,
         }

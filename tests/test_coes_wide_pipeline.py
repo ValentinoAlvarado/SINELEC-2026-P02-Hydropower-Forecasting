@@ -222,3 +222,18 @@ def test_missing_calendar_date_breaks_consecutive_zero_run(tmp_path):
     assert series["complete_zero_days"] == 2
     assert series["longest_consecutive_complete_zero_days"] == 1
     assert json.loads(series["zero_run_counts_at_threshold"])["1"] == 2
+
+
+def test_horizon_examples_support_d_plus_14_without_changing_target_semantics():
+    dates = pd.date_range("2025-01-01", periods=40, freq="D")
+    frame = pd.DataFrame({
+        "company_id": "1", "plant_id": "P", "unit_id": "U",
+        "date": dates, "generation_energy_mwh": range(40),
+        "available_at": [f"{d.date()}T23:00:00Z" for d in dates],
+        "quality_flag": "VERIFIED", "target_source": "COES_OFFICIAL_DAILY_ENERGY",
+        "energy_unit": "MWh/day", "measurement_boundary": "generator_terminal",
+        "identity_crosswalk_ref": "crosswalk.csv#1", "source_sha256": "abc123",
+    })
+    examples = build_horizon_examples(frame, horizon_days=14)
+    assert not examples.empty
+    assert examples["horizon_days"].eq(14).all()

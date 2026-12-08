@@ -28,7 +28,7 @@ Los notebooks son deliberadamente cortos y no contienen implementaciones duplica
 1. **Pipeline transversal completo:** las implementaciones disponibles son específicas por fuente; no hay un orquestador único RAW→BRONZE→SILVER→GOLD que procese todas las fuentes con contratos comunes.
 2. **Parquet/DuckDB:** no hay una capa persistente transversal Parquet/DuckDB conectada a los tres notebooks. Los flujos actuales conservan artefactos CSV/JSON y datos originales. Los DataFrames de notebook no sustituyen esa persistencia.
 3. **Gold y features:** no hay integración validada de fuentes hidrológicas/metereológicas ni un dataset Gold elegible para el target científico general.
-4. **Horizontes:** el runner Tabular diario configurado actualmente trabaja D+1, D+3 y D+7; no cubre D+14.
+4. **Horizontes:** el runner Tabular diario está configurado para D+1, D+3, D+7 y D+14.
 5. **Evaluación probabilística integral:** no declarar CRPS, cobertura, calibración o pinball por horizonte/central hasta comprobar que el modelo emite distribuciones/quantiles y que los evaluadores consumen esas salidas.
 6. **CLI unificada:** existen comandos específicos por etapa/fuente, no la interfaz `python -m hydropower_forecasting.cli {raw,bronze,silver,gold,train,evaluate}`.
 7. **Notebook execution:** el workflow CI valida formato nbformat y sintaxis AST de celdas, pero no ejecuta los notebooks end-to-end con los datos/credenciales del usuario.
