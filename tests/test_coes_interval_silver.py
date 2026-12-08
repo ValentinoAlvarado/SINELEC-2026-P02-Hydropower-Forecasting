@@ -20,7 +20,12 @@ def _write_wide(path, stamps, values_by_column, labels=("PLANT A",)):
             ])
 
 
-def test_builds_one_long_master_table_and_flags_zero_runs_without_deleting(tmp_path):
+def _read_panel(path):
+    with gzip.open(path, "rt", encoding="utf-8", newline="") as stream:
+        return pd.read_csv(stream)
+
+
+def test_builds_one_wide_master_table_and_flags_zero_runs_without_deleting(tmp_path):
     stamps_1 = pd.date_range("2025-01-01 00:15", periods=96, freq="15min")
     stamps_2 = pd.date_range("2025-01-02 00:15", periods=96, freq="15min")
     first_values = ["0"] * 4 + ["10"] * 92
@@ -33,17 +38,15 @@ def test_builds_one_long_master_table_and_flags_zero_runs_without_deleting(tmp_p
     output = tmp_path / "silver"
     report = build_coes_interval_silver([first, second], output)
 
-    panel_path = output / "silver_coes_15min_panel.csv.gz"
-    with gzip.open(panel_path, "rt", encoding="utf-8", newline="") as stream:
-        panel = pd.read_csv(stream)
+    panel = _read_panel(output / "silver_coes_15min_panel.csv.gz")
     daily = pd.read_csv(output / "silver_coes_daily_quality.csv")
     catalog = pd.read_csv(output / "silver_coes_series_catalog.csv")
     zero_runs = pd.read_csv(output / "silver_coes_zero_runs_ge_threshold.csv")
 
+    series_id = catalog.loc[0, "source_series_id"]
     assert len(panel) == 192
-    assert panel["source_series_id"].nunique() == 1
-    assert panel["quality_flag"].eq("EXACT_ZERO").sum() == 100
-    assert panel["zero_run_ge_review_threshold"].sum() == 100
+    assert series_id in panel.columns
+    assert pd.to_numeric(panel[series_id]).eq(0).sum() == 100
     assert len(zero_runs) == 2
     assert report["daily_energy_derived"] is False
     assert daily["complete_96_unique_regular_valid_intervals"].all()
@@ -65,12 +68,15 @@ def test_duplicate_headers_remain_separate_candidate_series(tmp_path):
 
     output = tmp_path / "silver"
     report = build_coes_interval_silver([source], output)
-    with gzip.open(output / "silver_coes_15min_panel.csv.gz", "rt", encoding="utf-8") as stream:
-        panel = pd.read_csv(stream)
+    panel = _read_panel(output / "silver_coes_15min_panel.csv.gz")
+    catalog = pd.read_csv(output / "silver_coes_series_catalog.csv")
+    series_ids = catalog["source_series_id"].tolist()
 
     assert report["candidate_series_count"] == 2
-    assert panel["source_series_id"].nunique() == 2
-    assert panel.groupby("source_series_id")["value_numeric_candidate"].count().eq(2).all()
+    assert all(series_id in panel.columns for series_id in series_ids)
+    assert len(panel) == 2
+    assert pd.to_numeric(panel[series_ids[0]]).tolist() == [1, 3]
+    assert pd.to_numeric(panel[series_ids[1]]).tolist() == [2, 4]
 
 
 def test_missing_nonnumeric_nonfinite_and_negative_values_are_distinguished(tmp_path):
@@ -80,14 +86,19 @@ def test_missing_nonnumeric_nonfinite_and_negative_values_are_distinguished(tmp_
 
     output = tmp_path / "silver"
     report = build_coes_interval_silver([source], output)
-    with gzip.open(output / "silver_coes_15min_panel.csv.gz", "rt", encoding="utf-8") as stream:
-        panel = pd.read_csv(stream)
+    panel = _read_panel(output / "silver_coes_15min_panel.csv.gz")
+    catalog = pd.read_csv(output / "silver_coes_series_catalog.csv")
+    series_id = catalog.loc[0, "source_series_id"]
+    issues = pd.read_csv(output / "silver_coes_cell_issues.csv.gz")
 
-    assert panel["quality_flag"].tolist() == [
-        "MISSING", "NON_NUMERIC", "NON_FINITE", "NEGATIVE_REVIEW", "EXACT_ZERO"
+    assert pd.to_numeric(panel[series_id], errors="coerce").tolist() == [
+        float("nan"), float("nan"), float("nan"), -1.0, 0.0
     ]
-    assert report["quality_flag_counts"]["MISSING"] == 1
-    assert report["quality_flag_counts"]["NON_NUMERIC"] == 1
-    assert report["quality_flag_counts"]["NON_FINITE"] == 1
-    assert report["quality_flag_counts"]["NEGATIVE_REVIEW"] == 1
-    assert report["quality_flag_counts"]["EXACT_ZERO"] == 1
+    assert issues["quality_flag"].tolist() == [
+        "MISSING", "NON_NUMERIC", "NON_FINITE", "NEGATIVE_REVIEW"
+    ]
+    assert report["cell_quality_counts"]["MISSING"] == 1
+    assert report["cell_quality_counts"]["NON_NUMERIC"] == 1
+    assert report["cell_quality_counts"]["NON_FINITE"] == 1
+    assert report["cell_quality_counts"]["NEGATIVE_REVIEW"] == 1
+    assert report["cell_quality_counts"]["EXACT_ZERO"] == 1
