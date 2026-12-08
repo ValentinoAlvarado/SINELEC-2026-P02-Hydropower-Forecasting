@@ -85,6 +85,17 @@ python scripts/acquire_ana_station_catalogs.py
 
 El cliente obtiene el inventario de puntos de ANA_WMS/IDEP y la capa específica de aforos del Mantaro, conserva las respuestas originales por lotes, genera CSV candidato y manifiesto SHA-256. Es un catálogo geográfico, no una serie histórica de caudal o precipitación; la completitud nacional, los derechos de reutilización y el crosswalk estación-central permanecen en HOLD. Runbook: [docs/ANA_NATIONAL_STATION_CATALOG_ACQUISITION.md](docs/ANA_NATIONAL_STATION_CATALOG_ACQUISITION.md).
 
+### Perfilado del catálogo ANA ya adquirido
+
+Después de descargar el catálogo nacional, reutiliza el CSV existente para clasificar estaciones por tipo y subtipo, sin volver a consultar ANA:
+
+```powershell
+python scripts/profile_ana_station_catalog.py \
+  --input data/interim/ana/ana_station_candidates_20261208T082255.334171Z.csv
+```
+
+Genera una versión derivada y un perfil JSON en `data/interim/ana/catalog_audits/`; conserva intacto el CSV original. Distingue candidatos hidrométricos, pluviométricos y climáticos no confirmados como pluviométricos. No adquiere series históricas ni autoriza entrenamiento.
+
 ## Auditoría del inventario descargado
 
 Tras descargar OSINERGMIN y MINEM, inspecciona integridad, estructura de archivos, encabezados, hojas y duplicados:
