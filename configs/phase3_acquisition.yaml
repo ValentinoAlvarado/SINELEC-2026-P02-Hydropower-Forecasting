@@ -10,7 +10,16 @@ sources:
   ana_snirh:
     institution: ANA
     portal: https://snirh.ana.gob.pe/observatoriosnirh/Index.aspx
-    acquisition_status: blocked_manual_station_export_not_present
+    acquisition_status: blocked_public_gis_endpoint_connection_timeout
+    candidate_layer: OA_Mantaro/SW_Estaciones_Aforo/FeatureServer/0
+    catalog_feature_count_reported_by_layer_description: 37
+    latest_attempt_run_id: 47984607015
+    latest_status_artifact_id: 16134311257
+    latest_status_artifact_sha256: c6f824f6ec3fff5662737e2cbf76fe3448021a1a2375a604a3fc66658a93d7d8
+    latest_status_artifact_bytes: 639
+    raw_station_catalogue_generated: false
+    historical_series_obtained: false
+    license_status: no_explicit_reuse_license_in_layer_metadata
     access: public_observatory_layer_specific_export_conditions
     required_metadata: [station_id, basin_id, variable, declared_unit, frequency, period, retrieval_time, license]
     variables_to_discover: [streamflow, river_level, reservoir_level, basin_metadata, station_metadata]
