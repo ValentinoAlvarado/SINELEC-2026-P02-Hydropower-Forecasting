@@ -7,6 +7,9 @@ on:
       - feature/coes-meter-export-ingestion-gate
       - feature/p02-multisource-data-ingestion
       - integration/p02-unified-research-pipeline
+    paths:
+      - .github/workflows/multisource-ingestion.yml
+      - scripts/ingest_official_sources.py
 
 permissions:
   contents: read

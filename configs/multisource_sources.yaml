@@ -58,12 +58,19 @@ sources:
       sein_system_feature_count: 112
       sha256: 259c7ee0855bbcd0a024a4ce88c9751e8e3d16f93b6d47c664d551bd17cbba05
     fields:
-      POT_INST: installed_capacity_MW_layer_alias
+      POT_INST: installed_capacity_MW_as_layer_alias_scale_anomalies_present
       POT_EFEC: effective_capacity_unit_unconfirmed
       CAUDAL_M3: flow_volume_m3_time_basis_unconfirmed
       SALTO: head_m_string_field
+      PUEST_OPER: esriFieldTypeDate_epoch_milliseconds
+      ESTADO: coded_value_ES_means_EN_SERVICIO_current_validity_unconfirmed
       LATITUD: latitude
       LONGITUD: longitude
+    field_metadata_url: https://gisem.osinergmin.gob.pe/serverch/rest/services/Electricidad/Electricidad/MapServer/3?f=pjson
+    field_metadata_observed_on: "2026-12-08"
+    metadata_conflicts:
+      - declared_layer_vintage_2014_vs_PUEST_OPER_values_decoding_through_2025
+      - POT_INST_alias_MW_vs_values_up_to_98316
     spatial_reference: EPSG:4326
     access: public_arcgis_rest_query
     license_status: no_explicit_license_found_review_required

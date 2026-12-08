@@ -164,7 +164,27 @@
       "pot_inst_over_1000": 3,
       "source_vintage": "2014",
       "license_status": "HOLD_FOR_REUSE_REVIEW",
-      "normalization_status": "HOLD"
+      "normalization_status": "HOLD",
+      "metadata_url": "https://gisem.osinergmin.gob.pe/serverch/rest/services/Electricidad/Electricidad/MapServer/3?f=pjson",
+      "metadata_observed_at_utc": "2026-12-08",
+      "POT_INST_alias_declares_unit": "MW",
+      "POT_INST_unit_semantic_status": "DECLARED_BY_ALIAS_BUT_NUMERIC_SCALE_REQUIRES_RECONCILIATION",
+      "PUEST_OPER_source_field_type": "esriFieldTypeDate",
+      "PUEST_OPER_non_null_count": 118,
+      "PUEST_OPER_epoch_ms_interpreted_min_utc": "1912-01-01T00:00:00Z",
+      "PUEST_OPER_epoch_ms_interpreted_max_utc": "2025-07-23T00:00:00Z",
+      "PUEST_OPER_conflicts_with_layer_declared_vintage_2014": true,
+      "ESTADO_domain_code_ES": "EN SERVICIO",
+      "ESTADO_observed_ES_count": 125,
+      "ESTADO_current_2026_validity": "NOT_ESTABLISHED",
+      "notes": [
+        "ArcGIS field alias declares POT_INST as installed capacity in MW, but raw snapshot has three values >1,000 and maximum 98,316; reconcile scale and records before use.",
+        "ArcGIS schema declares PUEST_OPER as esriFieldTypeDate; raw epoch-millisecond values decode from 1912-01-01 through 2025-07-23, conflicting with the layer description vintage 2014.",
+        "Coded-value domain maps ESTADO=ES to EN SERVICIO; all 125 rows carry ES, but this does not establish current 2026 operational validity.",
+        "The service does not explicitly specify a reuse license; rights remain on hold.",
+        "Geometry coordinates agree with LATITUD/LONGITUD attributes within approximately 5.1e-9 degrees.",
+        "Not a current definitive plant register or a validated crosswalk."
+      ]
     }
   },
   "readiness": {

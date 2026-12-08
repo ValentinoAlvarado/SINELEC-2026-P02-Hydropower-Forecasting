@@ -55,9 +55,9 @@ El XLSX es preferible al CSV para lectura estructural, aunque no queda normaliza
 - `POT_INST`: un nulo; 124 valores numéricos; mediana 1.996; máximo 98,316; tres valores mayores de 1,000.
 - `POT_EFEC`: tres nulos; `CAUDAL_M3`: once nulos.
 
-La descripción de la capa dice que el inventario representa centrales existentes en 2014. La presencia de números en campos como `PUEST_OPER` no se interpretó como fecha porque no hay diccionario de campo. El máximo de `POT_INST` y otros valores extremos sugieren problemas de escala/unidad, pero no se convierte kW↔MW ni se asume que el valor es erróneo sin evidencia.
+La descripción de la capa dice que el inventario representa centrales existentes en 2014. El diccionario de la capa declara `POT_INST` con alias `Potencial Instalado(MW)`, pero los valores observados incluyen tres registros >1,000 y un máximo de 98,316; la escala/unidad declarada debe reconciliarse con los registros antes de uso. El campo `PUEST_OPER` es `esriFieldTypeDate`; sus valores epoch-millisecond decodifican a fechas entre 1912-01-01 y 2025-07-23, lo que contradice la descripción de vintage 2014. `ESTADO=ES` significa `EN SERVICIO` según el dominio de códigos y aparece en los 125 features, pero no demuestra vigencia operativa actual al 2026.
 
-La licencia no está explícita en el servicio. Mantener `rights_status=HOLD_FOR_REUSE_REVIEW`. La capa puede servir como evidencia histórica auxiliar, no como parque de centrales operativas actual ni crosswalk verificado.
+La licencia no está explícita en el servicio. Mantener `rights_status=HOLD_FOR_REUSE_REVIEW`. La capa puede servir como evidencia histórica auxiliar, no como parque de centrales operativas actual ni crosswalk verificado. El diccionario se consultó en https://gisem.osinergmin.gob.pe/serverch/rest/services/Electricidad/Electricidad/MapServer/3?f=pjson.
 
 ## 5. Decisiones de integración
 
