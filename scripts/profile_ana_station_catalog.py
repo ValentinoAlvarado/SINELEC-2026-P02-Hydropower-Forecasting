@@ -31,12 +31,12 @@ def _counts(series: pd.Series) -> dict[str, int]:
 def _classification_basis(source_id: str, station_type: str, subtype: str, category: str) -> str:
     if source_id == "ana_snirh_mantaro_hydrometric_candidates":
         return "source_layer_is_mantaro_hydrometric_gauges"
-    if subtype in {"LIMNIMETRICA", "LIMNIGRAFICA"}:
+    if category == "HYDROMETRIC_CANDIDATE" and station_type == "HIDROMETRICA":
+        return "TIP_EST_declares_hydrometric_station"
+    if category == "HYDROMETRIC_CANDIDATE" and subtype in {"LIMNIMETRICA", "LIMNIGRAFICA"}:
         return "TIP_SUBEST_declares_limnimetric_or_limnigraphic"
-    if subtype in {"PLUVIOMETRICA", "PLUVIOGRAFICA"}:
+    if category == "PLUVIOMETRIC_CANDIDATE" and subtype in {"PLUVIOMETRICA", "PLUVIOGRAFICA"}:
         return "TIP_SUBEST_declares_pluviometric_or_pluviographic"
-    if station_type == "HIDROMETRICA":
-        return "TIP_EST_declares_hydrometric_no_specific_subtype"
     if category == "CLIMATIC_CANDIDATE_NOT_CONFIRMED_AS_PLUVIOMETRIC":
         return "TIP_EST_is_climatic_but_subtype_does_not_confirm_precipitation"
     return "source_type_and_subtype_do_not_support_a_specific_class"
