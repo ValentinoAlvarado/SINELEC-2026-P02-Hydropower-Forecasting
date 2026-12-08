@@ -90,12 +90,36 @@ def test_query_layer_fails_when_a_page_returns_fewer_features_than_requested(tmp
         query_layer(FakeSession(mismatch=True), SOURCES["national"], tmp_path, batch_size=2)
 
 
-def test_climatic_station_is_not_assumed_to_be_a_rain_gauge() -> None:
+def test_pluviometric_subtype_is_classified_as_pluviometric_candidate() -> None:
     classification = classify_station(
         SOURCES["national"].source_id,
         {"TIP_EST": "CLIMATICA", "TIP_SUBEST": "PLUVIOMETRICA"},
     )
+    assert classification == "PLUVIOMETRIC_CANDIDATE"
+
+
+def test_pluviographic_subtype_is_classified_as_pluviometric_candidate() -> None:
+    classification = classify_station(
+        SOURCES["national"].source_id,
+        {"TIP_EST": "CLIMATICA", "TIP_SUBEST": "PLUVIOGRAFICA"},
+    )
+    assert classification == "PLUVIOMETRIC_CANDIDATE"
+
+
+def test_climatic_ordinary_station_is_not_assumed_to_be_pluviometric() -> None:
+    classification = classify_station(
+        SOURCES["national"].source_id,
+        {"TIP_EST": "CLIMATICA", "TIP_SUBEST": "CLIMATICA ORDINARIA"},
+    )
     assert classification == "CLIMATIC_CANDIDATE_NOT_CONFIRMED_AS_PLUVIOMETRIC"
+
+
+def test_liminimetric_subtype_is_classified_as_hydrometric_candidate() -> None:
+    classification = classify_station(
+        SOURCES["national"].source_id,
+        {"TIP_EST": "CLIMATICA", "TIP_SUBEST": "LIMNIMETRICA"},
+    )
+    assert classification == "HYDROMETRIC_CANDIDATE"
 
 
 def test_run_acquisition_writes_csv_manifest_and_keeps_training_on_hold(tmp_path: Path) -> None:
