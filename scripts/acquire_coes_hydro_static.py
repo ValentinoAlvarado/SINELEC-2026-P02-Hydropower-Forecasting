@@ -75,13 +75,13 @@ class UnitLinkParser(HTMLParser):
             self.in_row = True
             self.cells = []
             self.hrefs = []
-        elif self.in_row and tag in {"td", "th"}:
-            self.in_cell = True
-            self.cell_text = ""
-        elif self.in_row and tag == "a":
-            href = attrs_dict.get("href")
-            if href:
-                self.hrefs.append(str(href))
+        elif self.in_row:
+            # COES has exposed the unit action through href and inline event
+            # attributes (for example onclick). Collect all attribute values.
+            self.hrefs.extend(str(value) for value in attrs_dict.values() if value)
+            if tag in {"td", "th"}:
+                self.in_cell = True
+                self.cell_text = ""
 
     def handle_data(self, data: str) -> None:
         if self.in_row and self.in_cell:
@@ -93,20 +93,18 @@ class UnitLinkParser(HTMLParser):
             self.cells.append(" ".join(self.cell_text.split()))
             self.in_cell = False
         elif tag == "tr" and self.in_row:
-            for href in self.hrefs:
-                match = UNIT_LINK_RE.search(href)
-                if not match:
-                    continue
-                ficha_id = int(match.group("ficha"))
-                element_id = int(match.group("element"))
-                name = self.cells[1].strip() if len(self.cells) > 1 else ""
-                abbreviation = self.cells[2].strip() if len(self.cells) > 2 else ""
-                self.units.append({
-                    "unit_ficha_id": ficha_id,
-                    "unit_element_id": element_id,
-                    "unit_name": name or None,
-                    "unit_abbreviation": abbreviation or None,
-                })
+            for reference in self.hrefs:
+                for match in UNIT_LINK_RE.finditer(reference):
+                    ficha_id = int(match.group("ficha"))
+                    element_id = int(match.group("element"))
+                    name = self.cells[1].strip() if len(self.cells) > 1 else ""
+                    abbreviation = self.cells[2].strip() if len(self.cells) > 2 else ""
+                    self.units.append({
+                        "unit_ficha_id": ficha_id,
+                        "unit_element_id": element_id,
+                        "unit_name": name or None,
+                        "unit_abbreviation": abbreviation or None,
+                    })
             self.in_row = False
             self.in_cell = False
             self.cells = []
@@ -125,6 +123,18 @@ def parse_unit_links(html: str) -> list[dict[str, Any]]:
     unique: dict[tuple[int, int], dict[str, Any]] = {}
     for row in parser.units:
         unique[(row["unit_ficha_id"], row["unit_element_id"])] = row
+
+    # Fallback across the complete HTML: some SICOES pages place the JavaScript
+    # action outside an anchor/table cell or inside a script block.
+    for match in UNIT_LINK_RE.finditer(html):
+        ficha_id = int(match.group("ficha"))
+        element_id = int(match.group("element"))
+        unique.setdefault((ficha_id, element_id), {
+            "unit_ficha_id": ficha_id,
+            "unit_element_id": element_id,
+            "unit_name": None,
+            "unit_abbreviation": None,
+        })
     return [unique[key] for key in sorted(unique)]
 
 
@@ -236,7 +246,8 @@ def _valid_cached_raw(raw_path: Path, manifest_path: Path, entity_type: str,
 
 def acquire_entity(session: requests.Session, raw_root: Path, entity_type: str,
                    element_id: int, ficha_id: int, name: str | None,
-                   central_id: int | None, timeout: float, overwrite: bool) -> dict[str, Any]:
+                   central_id: int | None, timeout: float, overwrite: bool,
+                   refresh_page: bool = False) -> dict[str, Any]:
     page_path, raw_path, manifest_path = _paths(raw_root, entity_type, element_id)
     page_path.parent.mkdir(parents=True, exist_ok=True)
     raw_path.parent.mkdir(parents=True, exist_ok=True)
@@ -249,7 +260,8 @@ def acquire_entity(session: requests.Session, raw_root: Path, entity_type: str,
             f"Ya existe {raw_path}, pero su manifiesto/identidad/SHA-256 no es válido. "
             "No se sobrescribe automáticamente; inspecciona el RAW o usa --overwrite deliberadamente."
         )
-    if page_path.exists() and not overwrite:
+    page_refreshed = False
+    if page_path.exists() and not overwrite and not refresh_page:
         page_bytes = page_path.read_bytes()
         page_text = page_bytes.decode("utf-8", errors="replace")
         page_url = f"{BASE_URL}{DETAIL_PATH}?idFicha={ficha_id}&idElemento={element_id}"
@@ -261,8 +273,8 @@ def acquire_entity(session: requests.Session, raw_root: Path, entity_type: str,
         page_bytes = page_response.content
         page_text = page_response.text
         page_status = page_response.status_code
-        if not page_path.exists() or overwrite:
-            page_path.write_bytes(page_bytes)
+        page_path.write_bytes(page_bytes)
+        page_refreshed = True
 
     hidden = parse_hidden_fields(page_text)
     payload = build_payload(hidden, element_id, ficha_id)
@@ -270,6 +282,17 @@ def acquire_entity(session: requests.Session, raw_root: Path, entity_type: str,
     if cached_valid and not overwrite:
         raw_body = raw_path.read_bytes()
         json.loads(raw_body)
+        if page_refreshed:
+            cached_manifest.update({
+                "page_http_status": page_status,
+                "page_bytes": len(page_bytes),
+                "page_sha256": sha256_bytes(page_bytes),
+                "page_refreshed_at_utc": utc_now(),
+            })
+            manifest_path.write_text(
+                json.dumps(cached_manifest, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
         return {
             "entity_type": entity_type, "id_elemento": element_id,
             "central_id": central_id, "name": name, "status": "REUSED",
@@ -673,6 +696,7 @@ def extract_all(catalog: dict[str, Any], raw_root: Path, output_dir: Path) -> di
     extracted_centrals = set(wide_by_type["central"])
     expected_units = set(unit_inventory)
     extracted_units = set(wide_by_type["unit"])
+    unit_discovery_gap = bool(expected_centrals) and not expected_units
     summary = {
         "source": "COES SICOES Fichas Técnicas de Central y Unidad de Generación",
         "central_ficha_id": CENTRAL_FICHA_ID,
@@ -686,7 +710,17 @@ def extract_all(catalog: dict[str, Any], raw_root: Path, output_dir: Path) -> di
         "candidate_static_features": len(dictionary_rows),
         "equipment_or_group_rows": len(equipment_rows),
         "extraction_errors": errors,
-        "status": "EXTRACTED_REQUIRES_ENGINEERING_REVIEW" if not errors and expected_centrals == extracted_centrals and expected_units == extracted_units else "INCOMPLETE_REQUIRES_REVIEW",
+        "status": (
+            "INCOMPLETE_UNIT_DISCOVERY" if unit_discovery_gap else
+            "EXTRACTED_REQUIRES_ENGINEERING_REVIEW"
+            if not errors and expected_centrals == extracted_centrals and expected_units == extracted_units
+            else "INCOMPLETE_REQUIRES_REVIEW"
+        ),
+        "unit_discovery_warning": (
+            "No se detectó ninguna unidad generadora para el inventario de centrales. "
+            "La extracción no puede considerarse completa; revisar/actualizar los HTML de origen."
+            if unit_discovery_gap else None
+        ),
         "warning": "Los valores son candidatos extraídos. Revisar semántica, unidades, granularidad, vigencia y comparabilidad. No promover automáticamente a static_features.",
         "outputs": [
             "coes_hydro_technical_items_long.csv",
@@ -707,7 +741,8 @@ def extract_all(catalog: dict[str, Any], raw_root: Path, output_dir: Path) -> di
 
 def acquire_all(catalog: dict[str, Any], raw_root: Path, output_dir: Path,
                 timeout: float, pause: float, overwrite: bool,
-                max_centrals: int | None) -> dict[str, Any]:
+                max_centrals: int | None,
+                refresh_central_pages: bool = False) -> dict[str, Any]:
     raw_root.mkdir(parents=True, exist_ok=True)
     (raw_root / "json").mkdir(parents=True, exist_ok=True)
     (raw_root / "unit_pages").mkdir(parents=True, exist_ok=True)
@@ -725,6 +760,7 @@ def acquire_all(catalog: dict[str, Any], raw_root: Path, output_dir: Path,
             result = acquire_entity(
                 session, raw_root, "central", central_id, CENTRAL_FICHA_ID,
                 element.get("name"), central_id, timeout, overwrite,
+                refresh_page=refresh_central_pages,
             )
             central_results.append(result)
             unit_links = result.get("unit_links") or []
@@ -791,6 +827,10 @@ def acquire_all(catalog: dict[str, Any], raw_root: Path, output_dir: Path,
         "units_discovered": len(units),
         "units_downloaded": sum(row["status"] == "DOWNLOADED" for row in unit_results),
         "units_reused": sum(row["status"] == "REUSED" for row in unit_results),
+        "unit_discovery_warning": (
+            "No se detectó ninguna unidad generadora en las fichas centrales."
+            if elements and not units else None
+        ),
         "errors": errors,
         "central_results": central_results,
         "unit_results": unit_results,
@@ -813,6 +853,8 @@ def main() -> int:
                         help="Límite de centrales para una prueba inicial; omitir para todo el catálogo.")
     parser.add_argument("--overwrite", action="store_true",
                         help="Vuelve a consultar y reemplaza respuestas RAW; úsalo solo deliberadamente.")
+    parser.add_argument("--refresh-central-pages", action="store_true",
+                        help="Actualiza solo los HTML de fichas centrales; conserva/reutiliza JSON central validado y descubre unidades con la página vigente.")
     parser.add_argument("--extract-only", action="store_true",
                         help="No consulta COES; reconstruye las tablas desde los RAW y páginas ya existentes.")
     args = parser.parse_args()
@@ -825,6 +867,7 @@ def main() -> int:
         acquisition = acquire_all(
             catalog, args.raw_root, args.output_dir,
             args.timeout, args.pause_seconds, args.overwrite, args.max_centrals,
+            args.refresh_central_pages,
         )
 
     extraction_catalog = catalog
@@ -836,6 +879,7 @@ def main() -> int:
             "centrals_attempted": acquisition["centrals_attempted"],
             "units_discovered": acquisition["units_discovered"],
             "errors": len(acquisition["errors"]),
+            "unit_discovery_warning": acquisition["unit_discovery_warning"],
         } if acquisition else "SKIPPED_EXTRACT_ONLY",
         "extraction": {
             "expected_centrals": extraction["expected_centrals"],
