@@ -8,7 +8,7 @@
 
 ## 1. Reproducible execution
 
-**Recommended interface:** [`notebooks/01b_coes_static_ficha_audit.ipynb`](../notebooks/01b_coes_static_ficha_audit.ipynb). It orchestrates acquisition, extraction, profiling and engineering classification, then presents the aggregated results as pandas DataFrames and writes a local SHA-256 run manifest. Start Jupyter from the repository root:
+**Notebook interface:** [`notebooks/01_raw_bronze_silver.ipynb`](../notebooks/01_raw_bronze_silver.ipynb), sección 6 (SICOES). It orchestrates acquisition, extraction, profiling and engineering classification, then presents the aggregated results as pandas DataFrames and writes a local SHA-256 run manifest. Start Jupyter from the repository root:
 
 ```powershell
 python -m pip install -e ".[dev]"
@@ -17,7 +17,7 @@ python -m pip install jupyterlab
 jupyter lab
 ```
 
-Open the notebook and run all cells. For a clean clone, `RUN_COES_ACQUISITION=True` downloads/reuses validated source evidence. Set `REFRESH_CENTRAL_PAGES=True` to refresh the central HTML and retry unit discovery. Do not enable RAW overwrite for ordinary replication.
+Open notebook 01 and execute the SICOES section (or run all cells when the interval RAW inputs are also available). For a clean clone, `RUN_COES_ACQUISITION=True` downloads/reuses validated source evidence. Set `REFRESH_CENTRAL_PAGES=True` to refresh the central HTML and retry unit discovery. Do not enable RAW overwrite for ordinary replication.
 
 The notebook is the analysis interface; scripts remain the reusable execution layer. The notebook reads no user-specific absolute paths. It shows only the variable-level aggregate matrix, not the central-level wide table. RAW files, intermediate CSVs and the run manifest remain local and are excluded from Git. The manifest records input/code/output hashes, runtime versions and gate states without embedding central measurements.
 
