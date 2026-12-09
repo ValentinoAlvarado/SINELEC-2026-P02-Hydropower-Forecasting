@@ -29,13 +29,10 @@ CENTRAL_BRIDGE_REQUIRED = {
     "candidate_central_element_id",
 }
 UNIT_CATALOG_REQUIRED = {
-    "central_id",
     "unit_ficha_id",
     "unit_element_id",
     "unit_name",
     "unit_abbreviation",
-    "unit_equipadre",
-    "unit_equicodi",
 }
 UNIT_STATIC_REQUIRED = {
     "entity_type",
@@ -212,6 +209,31 @@ def build_series_unit_static_bridge(
             f"extra bridge={sorted(bridge_ids - identity_ids)[:10]}"
         )
 
+    # The extraction stage currently serializes a compact catalog with
+    # central_ids=[...], while older acquisition outputs may carry central_id.
+    # Expand either representation without manufacturing an equipment code:
+    # Equicodi and Equipadre are validated below against ListaEquipo.
+    expanded_catalog_rows: list[dict[str, Any]] = []
+    for catalog_row in catalog.to_dict("records"):
+        parent_ids = _parse_list(catalog_row.get("central_ids"))
+        direct_parent = str(catalog_row.get("central_id", "")).strip()
+        if not parent_ids and direct_parent:
+            parent_ids = [direct_parent]
+        if not parent_ids:
+            raise ValueError(
+                "COES unit catalog must contain central_id or central_ids "
+                "to scope every unit under its parent central."
+            )
+        normalized_parent_ids = sorted({
+            _as_int(value, "unit_catalog.central_ids")
+            for value in parent_ids
+        })
+        for parent_id in normalized_parent_ids:
+            expanded_row = dict(catalog_row)
+            expanded_row["central_id"] = parent_id
+            expanded_catalog_rows.append(expanded_row)
+
+    catalog = pd.DataFrame(expanded_catalog_rows)
     catalog["central_id_int"] = catalog["central_id"].map(
         lambda value: _as_int(value, "unit_catalog.central_id")
     )
@@ -221,18 +243,8 @@ def build_series_unit_static_bridge(
     catalog["unit_ficha_id_int"] = catalog["unit_ficha_id"].map(
         lambda value: _as_int(value, "unit_catalog.unit_ficha_id")
     )
-    catalog["unit_parent_int"] = catalog["unit_equipadre"].map(
-        lambda value: _as_int(value, "unit_catalog.unit_equipadre")
-    )
-    catalog["unit_equicodi_int"] = catalog["unit_equicodi"].map(
-        lambda value: _as_int(value, "unit_catalog.unit_equicodi")
-    )
     if catalog.duplicated(["central_id_int", "unit_id_int", "unit_ficha_id_int"]).any():
         raise ValueError("COES unit catalog contains duplicate central/unit/ficha triples.")
-    if not catalog.empty and not (
-        catalog["unit_id_int"] == catalog["unit_equicodi_int"]
-    ).all():
-        raise ValueError("COES unit catalog Equicodi differs from unit_element_id.")
 
     if not unit_static["entity_type"].astype(str).str.casefold().eq("unit").all():
         raise ValueError("Unit static wide contains non-unit entity rows.")
@@ -245,6 +257,18 @@ def build_series_unit_static_bridge(
     unit_metadata["entity_id_int"] = unit_metadata["entity_id"].map(
         lambda value: _as_int(value, "unit_metadata.entity_id")
     )
+    central_metadata = metadata.loc[
+        metadata["entity_type"].astype(str).str.casefold().eq("central")
+    ].copy()
+    central_metadata["entity_id_int"] = central_metadata["entity_id"].map(
+        lambda value: _as_int(value, "central_metadata.entity_id")
+    )
+    if central_metadata["entity_id_int"].duplicated().any():
+        raise ValueError("COES central ficha metadata contains duplicate entity IDs.")
+    central_metadata_by_id = {
+        int(row["entity_id_int"]): row
+        for row in central_metadata.to_dict("records")
+    }
 
     if unit_static["entity_id_int"].duplicated().any():
         raise ValueError("Unit static wide contains duplicate entity IDs.")
@@ -383,24 +407,41 @@ def build_series_unit_static_bridge(
                         catalog_equipment_rows[0]
                         if len(catalog_equipment_rows) == 1 else {}
                     )
-                    central_hashes = set(_parse_list(unit_row.get("source_json_sha256s")))
                     unit_central_ids = {
                         _as_int(value, "unit_catalog.source central ID")
                         for value in _parse_list(unit_row.get("central_ids"))
                     } or {expected_central_id}
+                    central_metadata_row = central_metadata_by_id.get(expected_central_id)
 
                     check_values = {
-                        "catalog_parent_matches_central": int(unit_row["unit_parent_int"]) == expected_central_id,
+                        "catalog_parent_matches_central": (
+                            int(unit_row["central_id_int"]) == expected_central_id
+                            and bool(source_equipment)
+                            and int(source_equipment.get("parent_int", -1)) == expected_central_id
+                        ),
                         "catalog_ficha_is_unit_32": unit_ficha_id == 32,
-                        "catalog_equicodi_matches_unit_id": int(unit_row["unit_equicodi_int"]) == unit_id,
+                        "catalog_equicodi_matches_unit_id": (
+                            bool(source_equipment)
+                            and int(source_equipment.get("equicodi_int", -1)) == unit_id
+                        ),
                         "central_lista_equipo_unique": len(catalog_equipment_rows) == 1,
                         "central_lista_equipo_parent_matches": (
                             bool(source_equipment)
                             and int(source_equipment.get("parent_int", -1)) == expected_central_id
                         ),
-                        "central_lista_equipo_hash_matches_catalog": (
+                        "central_lista_equipo_hash_matches_central_metadata": (
                             bool(source_equipment)
-                            and str(source_equipment.get("source_sha256", "")) in central_hashes
+                            and central_metadata_row is not None
+                            and str(source_equipment.get("source_sha256", ""))
+                            == str(central_metadata_row.get("source_sha256", ""))
+                        ),
+                        "central_source_metadata_provenance_present": (
+                            central_metadata_row is not None
+                            and bool(str(central_metadata_row.get("source_file", "")).strip())
+                            and bool(re.fullmatch(
+                                r"[0-9a-fA-F]{64}",
+                                str(central_metadata_row.get("source_sha256", "")),
+                            ))
                         ),
                         "unit_static_row_exists": static_row is not None,
                         "unit_metadata_row_exists": metadata_row is not None,
@@ -449,9 +490,8 @@ def build_series_unit_static_bridge(
                             and _normalise(metadata_row["entity_name"])
                             == _normalise(unit_row["unit_name"])
                         ),
-                        "catalog_source_page_evidence_present": bool(
-                            str(unit_row.get("source_page_files", "")).strip()
-                            and str(unit_row.get("source_page_sha256s", "")).strip()
+                        "catalog_central_scope_present": (
+                            expected_central_id in unit_central_ids
                         ),
                     }
                     failed_checks = [key for key, passed in check_values.items() if not passed]
