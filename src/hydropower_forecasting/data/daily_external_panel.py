@@ -109,6 +109,11 @@ def validate_external_records(
             raise DailyExternalPanelError(f"dataset_id absent from registry: {unknown}")
         for dataset_id, group in data.groupby("dataset_id", sort=False):
             entry = registry[str(dataset_id)]
+            if entry.get("panel_eligible") is not True:
+                raise DailyExternalPanelError(
+                    f"{dataset_id} is not cleared for panel use; review acquisition, rights, units, "
+                    "coverage, product vintage and historical availability, then set panel_eligible: true."
+                )
             if str(entry.get("temporal_kind")) != kind:
                 raise DailyExternalPanelError(
                     f"{dataset_id} is registered as {entry.get('temporal_kind')}, not {kind}."
