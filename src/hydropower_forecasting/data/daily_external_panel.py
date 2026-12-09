@@ -19,7 +19,8 @@ import yaml
 
 COMMON_REQUIRED = {
     "dataset_id", "source_id", "source_record_id", "entity_key", "entity_id",
-    "spatial_id", "spatial_id_type", "crosswalk_id", "crosswalk_version",
+    "spatial_id", "spatial_id_type", "source_spatial_id_type", "source_spatial_ids",
+    "crosswalk_id", "crosswalk_version",
     "crosswalk_evidence_ref", "entity_mapping_method", "variable", "value", "unit",
 }
 OBSERVATION_REQUIRED = COMMON_REQUIRED | {"observed_at", "available_at"}
@@ -90,7 +91,8 @@ def validate_external_records(
     data = frame.copy()
     text_columns = (
         "dataset_id", "source_id", "source_record_id", "entity_key", "entity_id",
-        "spatial_id", "spatial_id_type", "crosswalk_id", "crosswalk_version",
+        "spatial_id", "spatial_id_type", "source_spatial_id_type", "source_spatial_ids",
+        "crosswalk_id", "crosswalk_version",
         "crosswalk_evidence_ref", "entity_mapping_method", "variable", "unit",
     )
     for col in text_columns:
@@ -113,14 +115,35 @@ def validate_external_records(
                 )
             if group["source_id"].nunique() != 1 or group["source_id"].iloc[0] != str(entry["source_id"]):
                 raise DailyExternalPanelError(f"source_id does not match registry for {dataset_id}.")
-            if group["spatial_id_type"].nunique() != 1 or group["spatial_id_type"].iloc[0] != str(entry["spatial_id"]):
-                raise DailyExternalPanelError(f"spatial_id_type does not match registry for {dataset_id}.")
+            if group["source_spatial_id_type"].nunique() != 1 or group["source_spatial_id_type"].iloc[0] != str(entry["spatial_id"]):
+                raise DailyExternalPanelError(f"source_spatial_id_type does not match registry for {dataset_id}.")
+            allowed_panel_spatial_types = set(map(
+                str, entry.get("panel_spatial_id_types", [entry["spatial_id"]])
+            ))
+            unexpected_panel_types = sorted(set(group["spatial_id_type"]) - allowed_panel_spatial_types)
+            if unexpected_panel_types:
+                raise DailyExternalPanelError(
+                    f"spatial_id_type not allowed for {dataset_id}: {unexpected_panel_types}"
+                )
             if group["entity_key"].nunique() != 1 or group["entity_key"].iloc[0] != str(entry["entity_link_id"]):
                 raise DailyExternalPanelError(f"entity_key does not match registry for {dataset_id}.")
             allowed_variables = set(map(str, entry.get("variables", [])))
             unexpected = sorted(set(group["variable"]) - allowed_variables)
             if unexpected:
                 raise DailyExternalPanelError(f"Variables not registered for {dataset_id}: {unexpected}")
+    def valid_spatial_contributors(value: str) -> bool:
+        try:
+            contributors = json.loads(str(value))
+        except (TypeError, json.JSONDecodeError):
+            return False
+        return (
+            isinstance(contributors, list)
+            and bool(contributors)
+            and all(isinstance(item, str) and item.strip() for item in contributors)
+        )
+
+    if not data["source_spatial_ids"].map(valid_spatial_contributors).all():
+        raise DailyExternalPanelError("source_spatial_ids must be a non-empty JSON array of native spatial IDs.")
     if data.duplicated(["dataset_id", "source_record_id"]).any():
         raise DailyExternalPanelError("source_record_id must be unique within dataset_id.")
 
@@ -237,7 +260,7 @@ def build_daily_external_candidate_panel(
             prefix = _feature_prefix(str(dataset_id), str(variable), str(unit))
             provenance_columns = [
                 prefix, f"{prefix}__observed_at", f"{prefix}__available_at",
-                f"{prefix}__spatial_id", f"{prefix}__crosswalk_id",
+                f"{prefix}__spatial_id", f"{prefix}__source_spatial_ids", f"{prefix}__crosswalk_id",
                 f"{prefix}__crosswalk_version", f"{prefix}__entity_mapping_method",
             ]
             if any(column in result.columns for column in provenance_columns):
@@ -252,7 +275,7 @@ def build_daily_external_candidate_panel(
                     left[["_target_row_id", entity_key, "forecast_origin", target_date_column]],
                     right[[
                         "observed_at", "available_at", "value", "spatial_id",
-                        "crosswalk_id", "crosswalk_version", "entity_mapping_method",
+                        "source_spatial_ids", "crosswalk_id", "crosswalk_version", "entity_mapping_method",
                     ]].sort_values("available_at"),
                     left_on="forecast_origin", right_on="available_at", direction="backward",
                 )
@@ -267,6 +290,7 @@ def build_daily_external_candidate_panel(
                     "value": prefix, "observed_at": f"{prefix}__observed_at",
                     "available_at": f"{prefix}__available_at",
                     "spatial_id": f"{prefix}__spatial_id",
+                    "source_spatial_ids": f"{prefix}__source_spatial_ids",
                     "crosswalk_id": f"{prefix}__crosswalk_id",
                     "crosswalk_version": f"{prefix}__crosswalk_version",
                     "entity_mapping_method": f"{prefix}__entity_mapping_method",
@@ -335,6 +359,7 @@ def build_daily_external_candidate_panel(
                         f"{prefix}__issue_at": ("forecast_issue_at", "max"),
                         f"{prefix}__available_at": ("available_at", "max"),
                         f"{prefix}__spatial_id": ("spatial_id", "first"),
+                        f"{prefix}__source_spatial_ids": ("source_spatial_ids", "first"),
                         f"{prefix}__crosswalk_id": ("crosswalk_id", "first"),
                         f"{prefix}__crosswalk_version": ("crosswalk_version", "first"),
                         f"{prefix}__entity_mapping_method": ("entity_mapping_method", "first"),
@@ -344,7 +369,8 @@ def build_daily_external_candidate_panel(
                 member_rows = pd.DataFrame(columns=key + [
                     prefix, f"{prefix}__ensemble_members", f"{prefix}__issue_at",
                     f"{prefix}__available_at", f"{prefix}__spatial_id",
-                    f"{prefix}__crosswalk_id", f"{prefix}__crosswalk_version",
+                    f"{prefix}__source_spatial_ids", f"{prefix}__crosswalk_id",
+                    f"{prefix}__crosswalk_version",
                     f"{prefix}__entity_mapping_method",
                 ])
             result = result.merge(member_rows, on=key, how="left", validate="one_to_one")
