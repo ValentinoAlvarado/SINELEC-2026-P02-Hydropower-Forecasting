@@ -2,17 +2,6 @@ name: p02-public-hydromet-acquisition
 
 on:
   workflow_dispatch:
-  push:
-    branches: [feature/coes-meter-export-ingestion-gate]
-    paths:
-      - .github/workflows/p02-public-hydromet-acquisition.yml
-      - scripts/acquire_ana_station_catalogs.py
-      - scripts/acquire_ana_hydrographic_units.py
-      - scripts/acquire_piscop_v3.py
-      - scripts/acquire_pisco_arnovic.py
-      - scripts/acquire_senamhi_station_catalogue.py
-      - scripts/summarize_hydromet_acquisition.py
-      - configs/daily_external_sources.yaml
 
 permissions:
   contents: read
