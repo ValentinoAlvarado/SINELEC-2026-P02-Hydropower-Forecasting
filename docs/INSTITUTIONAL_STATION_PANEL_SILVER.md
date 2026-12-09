@@ -21,3 +21,16 @@ Build standardized station records:
 The output is basin-keyed (entity_key=basin_id) while preserving the native station identifier in spatial_id/source_spatial_ids. This edge does not claim that the station is a plant sensor. The resulting Silver remains a candidate: missing historical available_at, missing measurements, source rights, product-specific panel_eligible, freshness, and forecast-origin compatibility must be checked independently.
 
 PISCOp and ERA5-Land have the separate gridded-to-basin route in scripts/build_gridded_hydromet_silver.py. Supply an official WGS84 basin AOI and an explicit variable/temporal mode. Their manifests deliberately keep available_at unestablished, so retrospective basin series do not automatically become causal backtest features.
+
+
+## Gridded PISCOp / ERA5-Land basin Silver
+
+The GeoJSON AOI passed to scripts/build_gridded_hydromet_silver.py must provide, for every feature, entity_id, basin_id, aoi_id (or basin_id), crosswalk_id, crosswalk_version, crosswalk_evidence_ref, and entity_mapping_method. The builder preserves:
+
+- the registry dataset_id and source_id;
+- one deterministic source_record_id per basin, variable, source valid time and RAW checksum;
+- basin_aoi_id as the aggregated spatial identifier;
+- native grid-cell centre IDs in source_spatial_ids;
+- the AOI crosswalk ID/version/evidence and geodesic aggregation method.
+
+The output still has available_at empty and training_authorized=false. Do not add it to the daily causal observation inputs until the historical release/availability vintage and maximum event age are supported by source documentation. This Silver is suitable for spatial aggregation and retrospective profiling only until that gate is cleared.
