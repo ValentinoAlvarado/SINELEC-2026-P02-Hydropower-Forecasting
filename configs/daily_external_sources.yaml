@@ -241,7 +241,8 @@ sources:
     temporal_kind: static
     product_class: terrain_derived_basin_attributes
     record_id_recipe: dem_product_version + basin_aoi_id + derived_variable + processing_version
-    spatial_id: basin_aoi_id
+    spatial_id: grid_cell_id
+    panel_spatial_id_types: [basin_aoi_id]
     entity_link_id: basin_id
     variables: [elevation_mean, elevation_min, elevation_max, mean_slope, hypsometric_mean]
     temporal_fields: [valid_from, valid_to, available_at]
