@@ -1,58 +1,103 @@
-# P02 — Daily external datasets and Gold merge contract
+# P02 — External time-varying datasets and daily Gold candidate merge
 
-## Decision
+## Architecture decision
 
-External covariates are time-varying records. Do not append their columns to the COES static technical-sheet dimension. Keep each source in its own RAW/Bronze/Silver lineage, then assemble a daily candidate feature panel at the forecast origin. The target and covariates meet only through an evidence-backed canonical entity key and date/valid time.
+External predictors are not part of the COES static technical-sheet dimension. Each product keeps its own RAW/Bronze/Silver lineage and immutable dataset identity. Notebook 02 assembles the time-varying Silver records with the canonical daily target at an explicit forecast origin. The result is a **candidate Gold feature panel**, not an authorization to train.
 
-## Stable identifiers
+The merge is origin-indexed. A feature is eligible for a forecast row only when it was genuinely observable or published by that row's `forecast_origin`. A daily value downloaded today is not automatically a historically available feature.
 
-Every external row preserves four distinct identities:
+## Identity model
 
-- `dataset_id`: immutable product/dataset identity, including version and vintage where applicable.
-- `source_id`: provider/product family namespace used for feature prefixes.
-- `source_record_id`: unique source-native observation/forecast record (not a generated row number).
-- `spatial_id`: source-native station, grid-cell, river-reach, or measurement-point identifier.
+Every standardized external record preserves:
 
-A separate `entity_id` is the canonical plant or basin key supplied by an approved, evidence-backed crosswalk. It must never be inferred from nearest distance or fuzzy name matching. Preserve the original spatial ID and crosswalk version/evidence in Silver.
+- `dataset_id`: immutable product identity; includes product version and, where applicable, vintage (e.g. IMERG Early/Late/Final).
+- `source_id`: provider/product-family namespace.
+- `source_record_id`: unique source-native record key, not a generated row number.
+- `spatial_id` and `spatial_id_type`: source or approved aggregate spatial support identifier.
+- `entity_key`: the target column used for joining that dataset (normally `basin_id` for hydrometeorology; `canonical_plant_id` only for plant-specific data).
+- `entity_id`: identifier in that target key's namespace.
+- `crosswalk_id`, `crosswalk_version`, `crosswalk_evidence_ref`, `entity_mapping_method`: evidence for the spatial/entity mapping.
+- `variable`, `value`, `unit`: unambiguous measurement value and unit.
 
-## Temporal schemas
+The target panel remains plant-level and can contain several plants with the same `basin_id`. The builder maps each source by the source record's declared `entity_key` and retains the original plant row using an internal row key. A basin covariate is therefore replicated to the relevant plant rows without aggregating or collapsing the plants.
 
-Observation covariates require `observed_at` and `available_at`. A value can be used only if both are no later than `forecast_origin`. Download time is not a substitute for historical publication/availability time.
+A station/grid/reach identifier is never silently replaced with a plant identifier. Multiple stations or grid cells cannot be reduced to one basin value by this merge. If spatial aggregation is needed, it must be performed upstream using a documented basin polygon/AOI, method, weights, missing-cell policy, and contributor list. The daily panel builder rejects multiple spatial IDs per entity unless the input has already been explicitly aggregated to one spatial support.
 
-Forecast covariates (SEAS5) require `forecast_issue_at`, `available_at`, `ensemble_member`, and `valid_time`. Select only forecast runs issued and available by the origin, with valid time matching the target date. Preserve the ensemble dimension and issue vintage.
+## Temporal contracts
 
-The daily target contract is `canonical_plant_id × target_date`, target `generation_energy_mwh` in MWh/day, with explicit `forecast_origin`. The current H1-H96-derived value remains a candidate and cannot be silently substituted for the canonical target.
+### Observations, analyses, reanalysis and modelled hydrology
 
-## Dataset identity registry
+Rows require `observed_at` and `available_at`. The builder performs an as-of join and permits a value only when both timestamps are no later than `forecast_origin`. The registry's `product_class` preserves the scientific distinction between gauge observations, gridded precipitation/temperature estimates, satellite estimates, hydrological model simulations and reanalysis. These are not interchangeable measurements.
 
-See `configs/daily_external_sources.yaml`. It gives each product a stable `dataset_id`, a source namespace, record-key recipe, spatial key and temporal schema.
+For products without a defensible historical publication/availability timestamp, retrospective values remain diagnostic only; they must not be backdated by setting `available_at = observed_at`.
 
-| Product | dataset_id | Native spatial ID | Kind |
-|---|---|---|---|
-| ANA SNIRH station observations | `ana_snirh_station_observations` | `station_id` | observation |
-| SENAMHI station observations | `senamhi_station_observations` | `station_id` | observation |
-| PISCOp v3 daily precipitation | `senamhi_piscop_v3_daily_precipitation` | `grid_cell_id` | observation |
-| PISCOt v1.2 | `piscot_v1_2_daily_temperature` | `grid_cell_id` | observation |
-| PISCO-ARNOVIC v1.1 | `pisco_arnovic_v1_1_simulated_streamflow` | `river_reach_id` | modelled observation |
-| ERA5-Land | `era5_land_reanalysis` | `grid_cell_id` | reanalysis |
-| SM2RAIN-ASCAT v2.1.2 | `sm2rain_ascat_v2_1_2` | `grid_cell_id` | observation |
-| GSMaP v8 | `gsmap_v8` | `grid_cell_id` | observation |
-| IMERG V07 | `imerg_v07` | `grid_cell_id` | observation; Early/Late/Final require distinct vintage IDs |
-| SEAS5 | `ecmwf_seas5_forecast` | `grid_cell_id` | forecast |
+### Forecasts
+
+SEAS5 rows require `forecast_issue_at`, `available_at`, `ensemble_member` and `valid_time`. For each target row the builder selects the latest forecast issue that was actually issued and available by the origin, then averages only the members from that selected issue. It preserves issue time, availability, member count and spatial/crosswalk provenance. It does not combine different issues or vintages.
+
+Forecast origin must precede target date in `America/Lima`. Daily `valid_time` in the standardized forecast file is interpreted as a UTC calendar date; a source adapter must normalize daily conventions before writing Silver.
+
+## Registry of external products
+
+The machine-readable registry is `configs/daily_external_sources.yaml`. It records immutable IDs, product classes, spatial keys, target entity-link keys, variables, temporal schema and acquisition status.
+
+| Product | dataset_id | Class / schema | Native spatial key | Target join key |
+|---|---|---|---|---|
+| ANA SNIRH | `ana_snirh_station_observations` | Gauge observations / observation | `station_id` | `basin_id` |
+| SENAMHI stations | `senamhi_station_observations` | Station observations / observation | `station_id` | `basin_id` |
+| PISCOp v3.0 daily | `senamhi_piscop_v3_daily_precipitation` | Gridded precipitation analysis / observation schema | `grid_cell_id` | `basin_id` |
+| PISCOt v1.2 | `piscot_v1_2_daily_temperature` | Gridded temperature analysis / observation schema | `grid_cell_id` | `basin_id` |
+| PISCO-ARNOVIC v1.1 | `pisco_arnovic_v1_1_simulated_streamflow` | Hydrological model simulation / observation schema | `river_reach_id` | `basin_id` |
+| ERA5-Land | `era5_land_reanalysis` | Reanalysis / observation schema | `grid_cell_id` | `basin_id` |
+| SM2RAIN-ASCAT v2.1.2 | `sm2rain_ascat_v2_1_2` | Satellite precipitation estimate / observation schema | `grid_cell_id` | `basin_id` |
+| GSMaP v8 | `gsmap_v8` | Satellite precipitation estimate / observation schema | `grid_cell_id` | `basin_id` |
+| GPM IMERG V07 Early | `gpm_imerg_v07_early` | Satellite estimate / observation schema | `grid_cell_id` | `basin_id` |
+| GPM IMERG V07 Late | `gpm_imerg_v07_late` | Satellite estimate / observation schema | `grid_cell_id` | `basin_id` |
+| GPM IMERG V07 Final | `gpm_imerg_v07_final` | Retrospective satellite estimate / observation schema | `grid_cell_id` | `basin_id` |
+| ECMWF SEAS5 | `ecmwf_seas5_forecast` | Seasonal ensemble forecast / forecast | `grid_cell_id` | `basin_id` |
+| COES daily target | `coes_official_daily_generation` | Official target / target | `measurement_point_id` | `canonical_plant_id` |
+
+A catalogue entry is not proof that data have been acquired. Status fields remain explicit. In particular, PISCOp licensing/acquisition, ERA5-Land access/AOI, ANA/SENAMHI time-series exports, and SEAS5 historical operational vintages remain gates. The registry does not fabricate data or trigger downloads.
+
+## Standardized Silver input contracts
+
+Observation CSVs contain at least:
+
+```text
+dataset_id,source_id,source_record_id,entity_key,entity_id,
+spatial_id,spatial_id_type,crosswalk_id,crosswalk_version,
+crosswalk_evidence_ref,entity_mapping_method,variable,value,unit,
+observed_at,available_at
+```
+
+Forecast CSVs use the same identity/provenance fields and replace the event timestamp with:
+
+```text
+forecast_issue_at,available_at,ensemble_member,valid_time
+```
+
+The `dataset_id` and `source_id` must match the registry. `spatial_id_type`, `entity_key`, and variable names are checked against the registry. Every row needs crosswalk evidence. A single `entity_id × available_at` may not have duplicate records for one dataset/variable; any aggregation is performed and documented upstream.
 
 ## Current implementation
 
-`src/hydropower_forecasting/data/daily_external_panel.py` validates source identifiers, source-native record IDs, units, spatial IDs, event/availability times, and forecast vintage fields. The CLI is `scripts/build_daily_external_candidate_panel.py`.
+- `configs/daily_external_sources.yaml`: product registry and acquisition/readiness gates.
+- `src/hydropower_forecasting/data/daily_external_panel.py`: row-contract validation, registry validation, causal as-of joins, forecast vintage selection, entity-key-specific merging and hash manifests.
+- `scripts/build_daily_external_candidate_panel.py`: command-line interface.
+- Notebook 02: shows the registry; accepts standardized Silver observation/forecast file paths; checks dataset IDs and target entity columns; reuses output only when target, every source file, registry and output hashes match.
+- Notebook 03: reuses a completed AutoGluon run only if Gold/config hashes and horizon model artifacts are unchanged.
 
-The builder refuses the current COES daily candidate as a canonical target because it has `source_series_id` and `generation_energy_mwh_candidate`, not a verified `canonical_plant_id` and `generation_energy_mwh`. It also requires explicit `forecast_origin`. This is intentional: current series-to-unit links and meter boundaries are still candidates.
+The current COES daily candidate contains `source_series_id` and `generation_energy_mwh_candidate`, not a verified `canonical_plant_id` and `generation_energy_mwh`. It cannot be silently substituted as the canonical target. The external panel remains skipped/blocked until an official target and crosswalked external series exist.
 
-## Promotion gates
+## Gold promotion gates
 
-1. Acquire and checksum source-native data; catalogue entries alone are not data.
-2. Confirm product version, licence, units, temporal semantics, coverage and spatial reference.
-3. Preserve provider IDs and a versioned station/grid/reach-to-basin/plant crosswalk.
-4. Establish historical `available_at` or forecast issue/availability timestamps.
-5. Aggregate gridded sources to approved basin AOIs using a documented method; do not pick nearest grid cell as a plant link.
-6. Keep ANA/SENAMHI gauge observations distinct from PISCO-ARNOVIC simulated streamflow and ERA5-Land reanalysis.
-7. Compare overlapping precipitation products by ablation; do not stack all products by default.
-8. Gold remains HOLD and training remains disabled until the canonical COES target and all entity/causal/rights gates pass.
+1. Acquire source-native records and preserve immutable originals/checksums.
+2. Confirm product/version/vintage, licence, variable definitions, units, spatial reference, period and coverage.
+3. Version station/grid/reach-to-basin crosswalks with documentary or hydrographic evidence.
+4. For gridded sources, precompute and document basin AOI aggregation; preserve cell contributor IDs, weights, and missing-cell treatment.
+5. Establish historical `available_at` for observations/reanalysis/simulations, or retain those products as retrospective diagnostics.
+6. For forecasts, retain issue time, operational availability, lead, member, valid time and product vintage.
+7. Keep gauge observations separate from satellite estimates, modelled hydrology and reanalysis; compare overlapping precipitation products through ablation rather than stacking indiscriminately.
+8. Verify COES meter/measurement-point identity, target quantity, engineering unit, measurement boundary, interval semantics and target availability.
+9. Only then promote the origin-indexed candidate panel into the Gold contract and authorize chronological training.
+
+No source in the registry is promoted just because it has a stable ID. Gold and training remain HOLD until all target, spatial, temporal, rights and quality gates pass.
