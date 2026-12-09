@@ -96,3 +96,16 @@ def test_repository_has_exactly_three_experiment_notebooks() -> None:
     }
     assert actual == expected, f"Notebook inventory mismatch: {sorted(actual)}"
     assert all(not path.exists() for path in RETIRED_NOTEBOOKS)
+
+def test_notebook_01_uses_the_declared_cli_runner() -> None:
+    code = notebook_source(NOTEBOOK_01, "code")
+
+    assert "def run_static_audit_cli(" in code
+    assert "run_cli(" not in code
+    for script in (
+        "scripts/audit_coes_wide_exports.py",
+        "scripts/build_coes_interval_silver.py",
+        "scripts/build_coes_daily_energy_candidates.py",
+    ):
+        assert script in code
+
