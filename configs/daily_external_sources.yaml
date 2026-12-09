@@ -33,12 +33,15 @@ sources:
     dataset_id: ana_snirh_station_observations
     source_id: ana_snirh
     temporal_kind: observation
+    data_class: time_varying
+    panel_eligible: false
     product_class: gauge_observations
     record_id_recipe: station_id + variable + observed_at + provider_revision
     spatial_id: station_id
     entity_link_id: basin_id
     variables: [streamflow, river_level, reservoir_level]
     temporal_fields: [observed_at, available_at]
+    max_event_age: null  # Set only after reviewing cadence and release latency.
     status: NOT_ACQUIRED
     notes: Station-to-basin/plant links require hydrographic and documentary evidence. Keep gauge observations distinct from modelled streamflow.
 
@@ -46,18 +49,23 @@ sources:
     dataset_id: senamhi_station_observations
     source_id: senamhi_station
     temporal_kind: observation
+    data_class: time_varying
+    panel_eligible: false
     product_class: gauge_and_station_observations
     record_id_recipe: station_id + variable + observed_at + provider_revision
     spatial_id: station_id
     entity_link_id: basin_id
     variables: [precipitation, temperature_max, temperature_min]
     temporal_fields: [observed_at, available_at]
+    max_event_age: null  # Set only after reviewing cadence and release latency.
     status: AUTHORIZED_EXPORT_REQUIRED
 
   piscop_v3:
     dataset_id: senamhi_piscop_v3_daily_precipitation
     source_id: piscop_v3
     temporal_kind: observation
+    data_class: time_varying
+    panel_eligible: false
     product_class: gridded_precipitation_analysis
     record_id_recipe: product_version + grid_cell_id + valid_date + product_revision
     spatial_id: grid_cell_id
@@ -65,6 +73,7 @@ sources:
     entity_link_id: basin_id
     variables: [precipitation]
     temporal_fields: [observed_at, available_at]
+    max_event_age: null  # Set only after reviewing cadence and release latency.
     status: LICENSE_AND_ACQUISITION_HOLD
     notes: Daily gridded estimate, not a forecast. Record product vintage and evidence of publication/availability at each historical forecast origin.
 
@@ -72,6 +81,8 @@ sources:
     dataset_id: piscot_v1_2_daily_temperature
     source_id: piscot_v1_2
     temporal_kind: observation
+    data_class: time_varying
+    panel_eligible: false
     product_class: gridded_temperature_analysis
     record_id_recipe: product_version + grid_cell_id + valid_date + product_revision
     spatial_id: grid_cell_id
@@ -79,6 +90,7 @@ sources:
     entity_link_id: basin_id
     variables: [temperature_max, temperature_min]
     temporal_fields: [observed_at, available_at]
+    max_event_age: null  # Set only after reviewing cadence and release latency.
     status: NOT_ACQUIRED
     notes: Verify exact product version, variables, units, licence and historical release time before forecasting use.
 
@@ -86,12 +98,15 @@ sources:
     dataset_id: pisco_arnovic_v1_1_simulated_streamflow
     source_id: pisco_arnovic_v1_1
     temporal_kind: observation
+    data_class: time_varying
+    panel_eligible: false
     product_class: hydrological_model_simulation
     record_id_recipe: product_version + river_reach_id + valid_date + product_revision
     spatial_id: river_reach_id
     entity_link_id: basin_id
     variables: [simulated_mean_daily_streamflow]
     temporal_fields: [observed_at, available_at]
+    max_event_age: null  # Set only after reviewing cadence and release latency.
     status: NOT_ACQUIRED
     notes: Simulated hydrology, never label as gauge observation. Verify model version and whether historic outputs were available at the simulated forecast origin.
 
@@ -99,6 +114,8 @@ sources:
     dataset_id: era5_land_reanalysis
     source_id: era5_land
     temporal_kind: observation
+    data_class: time_varying
+    panel_eligible: false
     product_class: reanalysis
     record_id_recipe: product_version + grid_cell_id + valid_time + stream_or_revision
     spatial_id: grid_cell_id
@@ -106,6 +123,7 @@ sources:
     entity_link_id: basin_id
     variables: [temperature_2m, total_precipitation, total_evaporation, potential_evaporation, runoff, wind_u10, wind_v10]
     temporal_fields: [observed_at, available_at]
+    max_event_age: null  # Set only after reviewing cadence and release latency.
     status: CDS_CREDENTIALS_AND_AOI_HOLD
     notes: Reanalysis, not forecast. Historical values are not automatically available in real time; use only with documented release/vintage availability or classify as retrospective analysis.
 
@@ -113,6 +131,8 @@ sources:
     dataset_id: sm2rain_ascat_v2_1_2
     source_id: sm2rain_ascat
     temporal_kind: observation
+    data_class: time_varying
+    panel_eligible: false
     product_class: satellite_precipitation_estimate
     record_id_recipe: product_version + grid_cell_id + valid_date + product_revision
     spatial_id: grid_cell_id
@@ -120,6 +140,7 @@ sources:
     entity_link_id: basin_id
     variables: [satellite_precipitation]
     temporal_fields: [observed_at, available_at]
+    max_event_age: null  # Set only after reviewing cadence and release latency.
     status: DEFERRED
     notes: Verify release vintage, grid, units and latency.
 
@@ -127,6 +148,8 @@ sources:
     dataset_id: gsmap_v8
     source_id: gsmap
     temporal_kind: observation
+    data_class: time_varying
+    panel_eligible: false
     product_class: satellite_precipitation_estimate
     record_id_recipe: product_variant + grid_cell_id + valid_time + product_revision
     spatial_id: grid_cell_id
@@ -134,6 +157,7 @@ sources:
     entity_link_id: basin_id
     variables: [precipitation]
     temporal_fields: [observed_at, available_at]
+    max_event_age: null  # Set only after reviewing cadence and release latency.
     status: JAXA_ACCESS_AND_VARIANT_HOLD
     notes: Product variant must be fixed in the dataset manifest; do not mix near-real-time and gauge-adjusted variants in one dataset_id.
 
@@ -143,6 +167,8 @@ sources:
     product_version: V07
     product_vintage: Early
     temporal_kind: observation
+    data_class: time_varying
+    panel_eligible: false
     product_class: satellite_precipitation_estimate
     record_id_recipe: product_vintage + granule_id + grid_cell_id + valid_time
     spatial_id: grid_cell_id
@@ -150,6 +176,7 @@ sources:
     entity_link_id: basin_id
     variables: [precipitation_rate, precipitation]
     temporal_fields: [observed_at, available_at]
+    max_event_age: null  # Set only after reviewing cadence and release latency.
     status: EARTHDATA_ACCESS_AND_VINTAGE_HOLD
 
   imerg_v07_late:
@@ -158,6 +185,8 @@ sources:
     product_version: V07
     product_vintage: Late
     temporal_kind: observation
+    data_class: time_varying
+    panel_eligible: false
     product_class: satellite_precipitation_estimate
     record_id_recipe: product_vintage + granule_id + grid_cell_id + valid_time
     spatial_id: grid_cell_id
@@ -165,6 +194,7 @@ sources:
     entity_link_id: basin_id
     variables: [precipitation_rate, precipitation]
     temporal_fields: [observed_at, available_at]
+    max_event_age: null  # Set only after reviewing cadence and release latency.
     status: EARTHDATA_ACCESS_AND_VINTAGE_HOLD
 
   imerg_v07_final:
@@ -173,6 +203,8 @@ sources:
     product_version: V07
     product_vintage: Final
     temporal_kind: observation
+    data_class: time_varying
+    panel_eligible: false
     product_class: satellite_precipitation_estimate
     record_id_recipe: product_vintage + granule_id + grid_cell_id + valid_time
     spatial_id: grid_cell_id
@@ -180,6 +212,7 @@ sources:
     entity_link_id: basin_id
     variables: [precipitation_rate, precipitation]
     temporal_fields: [observed_at, available_at]
+    max_event_age: null  # Set only after reviewing cadence and release latency.
     status: EARTHDATA_ACCESS_AND_VINTAGE_HOLD
     notes: Final is a retrospectively processed vintage; do not use as if it had been available at the Early/Late release date.
 
@@ -187,6 +220,8 @@ sources:
     dataset_id: ecmwf_seas5_forecast
     source_id: seas5
     temporal_kind: forecast
+    data_class: time_varying
+    panel_eligible: false
     product_class: seasonal_ensemble_forecast
     record_id_recipe: model_version + forecast_issue_at + ensemble_member + grid_cell_id + valid_time
     spatial_id: grid_cell_id
@@ -231,11 +266,9 @@ sources:
   coes_daily_target:
     dataset_id: coes_official_daily_generation
     source_id: coes
-    data_class: time_varying
-    panel_eligible: false
-    temporal_kind: target
     data_class: target_series
     panel_eligible: false
+    temporal_kind: target
     product_class: official_generation_target
     record_id_recipe: measurement_point_id + target_date + provider_revision
     spatial_id: measurement_point_id
@@ -244,10 +277,6 @@ sources:
     temporal_fields: [target_date, available_at]
     status: TARGET_IDENTITY_AND_QUANTITY_HOLD
 
-
-# Acquired or staged snapshots kept outside the feature panel. They are not
-# longitudinal series and are not declared static predictors unless the
-# specific attribute is proven invariant or has valid_from/valid_to history.
 snapshot_catalogue:
   minem_installed_capacity:
     dataset_id: minem_installed_capacity_2026_12_snapshot
