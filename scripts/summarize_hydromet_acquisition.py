@@ -240,6 +240,7 @@ def build_summary(root: Path) -> dict[str, Any]:
                 }
             complete = (
                 set(component_status) == {
+                    "PISCO_ARNOVIC_v1.1_header_info.txt",
                     "PISCO_ARNOVIC_v1.1.nc",
                     "riv_pisco_arnovic_v1.1.gpkg",
                     "cat_pisco_arnovic_v1.1.gpkg",
@@ -251,6 +252,11 @@ def build_summary(root: Path) -> dict[str, Any]:
                 "manifest": str(arno_manifest_path.relative_to(root)),
                 "components": component_status,
                 "validation": payload.get("validation"),
+                "data_quality": payload.get("data_quality"),
+                "data_quality_status": payload.get(
+                    "data_quality_status",
+                    (payload.get("data_quality") or {}).get("status", "NOT_REPORTED"),
+                ),
                 "product_class": payload.get("hydrology_product_class"),
                 "variable": payload.get("variable"),
                 "unit": payload.get("unit"),
