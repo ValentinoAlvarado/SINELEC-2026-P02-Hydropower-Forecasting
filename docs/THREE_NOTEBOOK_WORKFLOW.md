@@ -1,69 +1,97 @@
 # Flujo de notebooks — SINELEC-2026-P02
 
-## Estado del repositorio al 2026-12-08
+**Estado actualizado:** 2026-12-09  
+**Rama:** \`feature/coes-meter-export-ingestion-gate\`  
+**PR #10:** abierto; no fusionado.
 
-Rama inspeccionada: `feature/coes-meter-export-ingestion-gate`. PR #10 permanece abierto y sin fusionar. El commit de partida fue `2ab0c71508961fe4efdfef1daf853f33c30b83e4`; el workflow `quality` #638 asociado a ese SHA terminó en `success`.
+El repositorio mantiene exactamente tres notebooks experimentales. La lógica de transformación está en módulos y scripts versionados; los datos RAW, los derivados locales y los manifiestos de ejecución no se suben a Git.
 
 ## Interfaz principal
 
-| Notebook | Responsabilidad | Implementaciones existentes reutilizadas |
+| Notebook | Responsabilidad | Flujo |
 |---|---|---|
-| `01_raw_bronze_silver.ipynb` | Auditoría BRONZE/SILVER de las cinco particiones COES 2018–2026 **y** auditoría SICOES de fichas técnicas centrales: extracción, perfil de 44 atributos, cruces wide/long/dictionary, paneles pandas y manifiesto SHA-256 local | `scripts/audit_coes_wide_exports.py`, `scripts/build_coes_interval_silver.py`, `scripts/acquire_coes_hydro_static.py`, `scripts/profile_coes_central_ficha.py`, `scripts/assess_coes_central_static_features.py`, `scripts/audit_coes_charcani.py`, `scripts/compare_coes_charcani.py` |
-| `02_silver_gold.ipynb` | Screening de cobertura/calidad de series, auditoría/priorización con crosswalk y compuerta de target GOLD | `scripts/analyze_coes_series_readiness.py`, `scripts/build_coes_series_audit.py`, `scripts/build_coes_gold_daily.py`, `configs/coes_gold.yaml` |
-| `03_gold_model_evaluation.ipynb` | Baseline, readiness y entrenamiento tabular opt-in | `scripts/run_experiment.py`, `scripts/train_coes_daily_tabular.py` |
+| \`01_raw_bronze_silver.ipynb\` | Adquisición/reutilización de evidencia SICOES, ingestión de las 154 fichas CSV, auditoría BRONZE/SILVER de las cinco particiones COES 15-min y target diario candidato | \`data/raw\` → auditoría/extracción → BRONZE → SILVER → target candidato |
+| \`02_silver_gold.ipynb\` | Screening y priorización de 230 series, revisión documental de identidad, unión estática central/unidad y panel diario candidato | Silver + fichas CSV → identity review → crosswalk → panel estático-temporal candidato → compuerta Gold HOLD |
+| \`03_gold_model_evaluation.ipynb\` | Readiness, baselines, entrenamiento opt-in y evaluación experimental | Solo procede tras aprobación científica de Gold |
 
-Los notebooks son interfaces de ejecución y análisis; la lógica reutilizable reside en scripts y módulos probados. La sección SICOES del notebook 01 adquiere/reutiliza RAW de fichas técnicas por defecto (`RUN_COES_ACQUISITION=True`) y presenta únicamente matrices agregadas por atributo. La auditoría CDispatch Charcani es opt-in mediante `RUN_CHARCANI_AUDIT=True` y requiere los JSON RAW locales. No publica los CSV fuente ni filas por central. Ejecuta desde la raíz del repositorio y utiliza el intérprete del entorno activo.
+No se crean notebooks auxiliares. La prueba \`tests/test_p02_three_notebook_workflow.py\` valida el inventario y la sintaxis de los tres.
 
-## Lo que sí existe
+## Notebook 01 — adquisición, extracción y preparación
 
-- Adaptadores y adquisidores separados por fuente, parsers SICOES y auditorías de payload.
-- Preservación de RAW y manifiestos/hash en distintos flujos de adquisición.
-- Perfiles fuente-nativos para SICOES y una tabla Silver maestra ancha que consolida las cinco particiones COES de 15 minutos, con catálogo, cobertura diaria, anomalías y rachas de ceros auditables.
-- La compuerta Gold permanece desactivada: no se adquirió el CSV diario separado y las semánticas de los valores de 15 minutos siguen sin verificar.
-- Runners de experimento y entrenamiento con readiness y particiones cronológicas.
-- Pruebas automatizadas y workflow de calidad.
+### Fichas técnicas
 
-## Lo que todavía NO debe declararse terminado
+La adquisición de red del extractor SICOES existente está desactivada por defecto (\`RUN_COES_ACQUISITION=False\`). Se extrae lo que ya existe localmente sin descargar de nuevo.
 
-1. **Pipeline transversal completo:** las implementaciones disponibles son específicas por fuente; no hay un orquestador único RAW→BRONZE→SILVER→GOLD que procese todas las fuentes con contratos comunes.
-2. **Parquet/DuckDB:** no hay una capa persistente transversal Parquet/DuckDB conectada a estos notebooks. Los flujos actuales conservan artefactos CSV/JSON y datos originales. Los DataFrames de notebook no sustituyen esa persistencia.
-3. **Gold y features:** el panel Silver de intervalos no es todavía un target Gold. Unidad MW, estadístico de intervalo, timestamp, frontera de medición, identidad de serie y fecha oficial de operación requieren evidencia. No se ha derivado MWh/día ni integrado covariables hidrológicas/metereológicas.
-4. **Horizontes:** el runner Tabular diario está configurado para D+1, D+3, D+7 y D+14.
-5. **Evaluación probabilística integral:** no declarar CRPS, cobertura, calibración o pinball por horizonte/central hasta comprobar que el modelo emite distribuciones/quantiles y que los evaluadores consumen esas salidas.
-6. **CLI unificada:** existen comandos específicos por etapa/fuente, no la interfaz `python -m hydropower_forecasting.cli {raw,bronze,silver,gold,train,evaluate}`.
-7. **Notebook execution:** el workflow CI valida formato nbformat y sintaxis AST de celdas, pero no ejecuta los notebooks end-to-end con los datos/credenciales del usuario.
+La segunda entrada son los 154 CSV exportados localmente desde 77 libros Excel:
 
-## Estado científico de fuentes
+- 77 hojas \`CENTRALES\`;
+- 77 hojas \`UNIDADES DE GENERACIÓN\`;
+- origen: \`data/raw/coes/technical_sheets/\`.
 
-- **COES SICOES H1–H96:** preservar los campos originales y perfiles; no asumir semántica física, estadístico, unidad ni frontera. La coincidencia numérica con total diario no prueba por sí sola la definición.
-- **COES CDispatch LECT6:** mantener separado de SICOES; no asumir que MW representa energía ni que la medición corresponde a generación neta de central.
-- **COES waMediciones/MedidoresGeneracion:** payload sin fecha utilizable o identidad suficiente permanece fuera de series temporales.
-- **COES Portal:** se seleccionaron cinco particiones wide históricas (2018–2026). El panel Silver unificado conserva el timestamp fuente, series candidatas, valores cero y faltantes. La exportación diaria separada con el campo `Total Energía Activa (MWh)` no fue adquirida; su ruta fue retirada de la configuración Gold.
-- **MINEM:** capacidad/directorio son contexto estático; no son generación histórica. Unidades/vigencia requieren evidencia.
-- **OSINERGMIN:** el inventario conocido tiene vintage 2014; no presentarlo como vigente.
-- **ANA/SNIRH, SENAMHI, PISCO y ERA5-Land:** no integrar sin exportaciones válidas, metadata espacial/temporal, licencia/condiciones y área de influencia documentadas.
+Se ejecuta \`scripts/ingest_coes_technical_sheet_exports.py\`. Valida los 77 IDs centrales contra \`configs/coes_hydro_technical_sheets.json\`, identifica los IDs de unidad del encabezado, asocia cada libro central/unidades por prefijo de archivo o por pareja única y exacta (empresa, central), y conserva atributos jerárquicos, códigos, unidades declaradas, valores originales y SHA-256.
 
-## Instalación y ejecución (PowerShell)
+Los derivados quedan en \`data/interim/coes/technical_sheet_exports/\`:
 
-```powershell
+- \`central_dimension.csv\`: una fila por central;
+- \`unit_dimension.csv\`: una fila por unidad con ID del padre;
+- tablas \`central_attributes_long.csv\` y \`unit_attributes_long.csv\`;
+- \`attribute_dictionary.csv\`;
+- \`technical_sheet_exports_manifest.json\`.
+
+Los hashes de las entradas y salidas se verifican antes de parsear. Si todo coincide, se reutiliza la dimensión (\`REUSED_VALID_CACHE\`). Los CSV/Excel originales y las dimensiones derivadas permanecen locales.
+
+### Series temporales
+
+Las cinco particiones 2018–2026 se mantienen como RAW inmutable. BRONZE y SILVER reutilizan manifiestos y salidas solo cuando coinciden los hashes, los parámetros y los checksums. El target diario continúa siendo candidato: 96 valores y la fórmula de integración no verifican por sí solos unidad, estadístico ni frontera de medición.
+
+## Notebook 02 — integración estática y temporal
+
+El notebook conserva la revisión de calidad y cobertura de las series, la priorización y la revisión documental explícita. Reutiliza screening, auditoría e identity review cuando sus entradas/salidas y hashes coinciden.
+
+La integración estática-temporal:
+
+1. Conserva las 230 filas de series del identity review; no elimina las que quedan sin correspondencia.
+2. Resuelve el central mediante regla documental única e ID COES configurado, y valida nombre y empresa contra \`central_dimension.csv\`.
+3. Cuando está disponible, reutiliza el puente de unidad COES previamente validado por IDs de ficha/equipo, relación padre y hashes; contrasta el ID exacto contra \`unit_dimension.csv\`. Si no existe ese puente, usa solo los alias explícitos configurados y una coincidencia exacta del código de unidad dentro de la central.
+4. Mantiene BESS separado del conjunto hidroeléctrico.
+5. Une los atributos estáticos candidatos con la tabla diaria de target candidato por \`source_series_id\`.
+
+Salidas en \`data/processed/coes_static_temporal_bridge_2018_2026/\`:
+
+- \`P02_COES_series_static_candidate_crosswalk.csv\`: una fila por serie y estado de correspondencia;
+- \`P02_COES_series_static_candidate_features.csv\`: atributos de central/unidad por serie;
+- \`P02_COES_static_target_candidate_panel.csv.gz\`: filas serie-fecha con target diario candidato y atributos estáticos;
+- \`P02_COES_static_temporal_candidate_manifest.json\`: trazabilidad y compuertas.
+
+El bridge vuelve a usar sus salidas solo si coinciden los SHA-256 de identity review, dimensiones, reglas, puente de unidad opcional y target diario opcional.
+
+## Notebook 03 — entrenamiento y evaluación
+
+El entrenamiento y los experimentos siguen siendo opt-in. No se activa automáticamente por el hecho de que se haya construido el panel candidato. La elegibilidad del target y de los predictores debe estar aprobada antes de ejecutar AutoGluon.
+
+## Restricciones científicas que siguen vigentes
+
+- Las 77 fichas CSV son snapshots consultados en diciembre de 2026. No demuestran disponibilidad histórica de cada atributo en los orígenes de pronóstico 2018–2026.
+- La unión serie-unidad es candidata y no demuestra identidad del medidor físico ni del punto de medida.
+- Punto/medidor, frontera de medición, estadístico temporal y unidad de ingeniería siguen sin verificación.
+- El target sigue siendo \`generation_energy_mwh_candidate\`, calculado bajo el supuesto de potencia activa media MW por intervalo de 15 minutos. No está autorizado como target Gold.
+- \`static_predictors_authorized=False\`, \`gold_authorized=False\` y \`training_authorized=False\` permanecen explícitos.
+- El panel estático-temporal no reemplaza ni modifica la Silver maestra de 15 minutos.
+
+Runbook detallado: \`docs/COES_STATIC_TEMPORAL_CSV_INTEGRATION.md\`.
+
+## Ejecución local (PowerShell)
+
+Desde la raíz del repositorio:
+
+\`\`\`powershell
 .\.venv\Scripts\Activate.ps1
 python -m pip install -e ".[dev]"
-python -m pip install jupyterlab
 python -m pip check
 python -m pytest -q
-python scripts/validate_notebook_syntax.py
 jupyter lab
-```
+\`\`\`
 
-Ejecuta 01 para ambas ramas de fuentes COES, 02 para screening/auditoría de series y la compuerta GOLD, y 03 para readiness/evaluación. En la sección SICOES del notebook 01, un clon limpio mantiene `RUN_COES_ACQUISITION=True`; configura `REFRESH_CENTRAL_PAGES=True` solo cuando quieras renovar el HTML. La extracción central y el descubrimiento de unidades se reportan separadamente. El notebook 02 mantiene Gold en `HOLD` y 03 no inicia entrenamiento empírico sin autorización científica.
+Ejecuta Notebook 01 de arriba abajo y después Notebook 02. Si las entradas no cambiaron, las etapas con caché reutilizan sus resultados; no actives flags \`force\` salvo que quieras reconstruir deliberadamente una etapa. Notebook 03 permanece sin entrenamiento mientras sigan cerradas las compuertas científicas.
 
-## Fuentes de verdad
-
-- `docs/RAW_ACQUISITION_RUNBOOK.md`
-- `docs/COES_SICOES_METER_LIST_ACQUISITION.md`
-- `docs/COES_WIDE_BRONZE_SILVER_GOLD.md`
-- `docs/COES_MEDIDORES_GENERACION_RUNBOOK.md`
-- `docs/PHASE_3_EXECUTION_STATUS_2026-12-07.md`
-- `docs/evidence/COES_POINT_CATALOG_CROSSWALK_2026-12-06.md`
-
-Este documento separa capacidades existentes de trabajo pendiente. Un archivo presente, un parser exitoso o una ejecución CI verde no demuestran validez científica del target.
+La validación CI comprueba sintaxis, tests y estructura de notebooks; no ejecuta los notebooks end-to-end sobre los datos privados locales del usuario. 
