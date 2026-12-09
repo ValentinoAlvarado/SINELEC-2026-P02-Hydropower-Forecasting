@@ -7,7 +7,7 @@ import pandas as pd
 from hydropower_forecasting.data.coes_unit_static_assessment import (
     assess_files,
     build_coverage_profile,
-    build_assessment,
+    profile_files,
 )
 
 
@@ -167,14 +167,11 @@ def test_profiles_unit_population_and_checks_long_wide_provenance(tmp_path):
 
 def test_unit_assessment_never_authorizes_predictors(tmp_path):
     input_dir, bridge_path = _write_inputs(tmp_path)
-    output_dir = tmp_path / "output"
-    profile = __import__(
-        "hydropower_forecasting.data.coes_unit_static_assessment",
-        fromlist=["profile_files"],
-    ).profile_files(input_dir, output_dir, bridge_path, expected_units=2)
+    output_dir = input_dir
+    profile = profile_files(input_dir, output_dir, bridge_path, expected_units=2)
     assert profile["population"]["integrity_status"] == "PASS"
 
-    summary = assess_files(output_dir, output_dir, bridge_path, expected_units=2)
+    summary = assess_files(input_dir, output_dir, bridge_path, expected_units=2)
 
     assessment = pd.read_csv(
         output_dir / "coes_hydro_unit_ficha_assessment.csv",
