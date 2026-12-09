@@ -124,6 +124,7 @@ def test_notebook_02_orchestrates_daily_external_panel_with_hash_cache() -> None
         "REGISTRY_BY_DATASET_ID",
         "source_spatial_ids",
         "basin_id",
+        "canonical_unit_id",
         "canonical_plant_id",
         "forecast_origin",
         "daily_external_cache_is_valid",
