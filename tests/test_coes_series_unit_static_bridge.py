@@ -49,23 +49,11 @@ def _write_inputs(tmp_path):
     ]).to_csv(central_bridge, index=False)
 
     catalog_row = {
-        "central_id": 277,
         "unit_ficha_id": 32,
         "unit_element_id": 9001,
         "unit_name": "MRO1",
         "unit_abbreviation": "MRO1",
-        "unit_coes_abbreviation": "G1",
-        "unit_equipadre": 277,
-        "unit_equicodi": 9001,
-        "unit_grupocodi": 101,
-        "unit_famcodi": 2,
-        "unit_osinergcodi": "G0036",
-        "unit_effective_power_candidate": 107.2,
-        "unit_operational_status": "A",
-        "source_json_sha256s": json.dumps(["a" * 64]),
-        "source_json_files": json.dumps(["coes_hydro_277.json"]),
-        "source_page_files": json.dumps(["coes_hydro_277.html"]),
-        "source_page_sha256s": json.dumps(["b" * 64]),
+        "central_ids": json.dumps([277]),
     }
     pd.DataFrame([catalog_row]).to_csv(unit_catalog, index=False)
 
@@ -81,21 +69,38 @@ def _write_inputs(tmp_path):
         "p46_potencia_efectiva": "107.2",
     }]).to_csv(unit_static, index=False)
 
-    pd.DataFrame([{
-        "entity_type": "unit",
-        "entity_id": 9001,
-        "central_id": 277,
-        "central_ids": json.dumps([277]),
-        "entity_name": "MRO1",
-        "company": "ELECTROPERU",
-        "ficha_id": 32,
-        "ficha_name": "Unidad de Generación",
-        "ficha_status": "A",
-        "ficha_modified_raw": "2026-01-01",
-        "ficha_validity_raw": "",
-        "source_file": "coes_hydro_unit_9001.json",
-        "source_sha256": "c" * 64,
-    }]).to_csv(metadata, index=False)
+    pd.DataFrame([
+        {
+            "entity_type": "central",
+            "entity_id": 277,
+            "central_id": 277,
+            "central_ids": json.dumps([277]),
+            "entity_name": "MANTARO",
+            "company": "ELECTROPERU",
+            "ficha_id": 31,
+            "ficha_name": "Central Hidroeléctrica",
+            "ficha_status": "A",
+            "ficha_modified_raw": "2026-01-01",
+            "ficha_validity_raw": "",
+            "source_file": "coes_hydro_277.json",
+            "source_sha256": "a" * 64,
+        },
+        {
+            "entity_type": "unit",
+            "entity_id": 9001,
+            "central_id": 277,
+            "central_ids": json.dumps([277]),
+            "entity_name": "MRO1",
+            "company": "ELECTROPERU",
+            "ficha_id": 32,
+            "ficha_name": "Unidad de Generación",
+            "ficha_status": "A",
+            "ficha_modified_raw": "2026-01-01",
+            "ficha_validity_raw": "",
+            "source_file": "coes_hydro_unit_9001.json",
+            "source_sha256": "c" * 64,
+        },
+    ]).to_csv(metadata, index=False)
 
     pd.DataFrame([{
         "entity_type": "central",
