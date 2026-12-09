@@ -91,6 +91,7 @@ def build_static_temporal_candidate_panel(
     unit_mapping_path: str | Path,
     output_dir: str | Path,
     daily_target_path: str | Path | None = None,
+    unit_identity_bridge_path: str | Path | None = None,
     force: bool = False,
 ) -> dict[str, Any]:
     """Attach central/unit ficha attributes to series and daily target candidates."""
@@ -105,6 +106,10 @@ def build_static_temporal_candidate_panel(
         target = Path(daily_target_path).expanduser().resolve()
         if target.is_file():
             paths["daily_target"] = target
+    if unit_identity_bridge_path:
+        unit_bridge_path = Path(unit_identity_bridge_path).expanduser().resolve()
+        if unit_bridge_path.is_file():
+            paths["unit_identity_bridge"] = unit_bridge_path
     output = Path(output_dir).expanduser().resolve()
     output.mkdir(parents=True, exist_ok=True)
     manifest_path = output / "P02_COES_static_temporal_candidate_manifest.json"
@@ -139,6 +144,23 @@ def build_static_temporal_candidate_panel(
     unit_by_central: dict[int, list[dict[str, Any]]] = {}
     for row in units.to_dict("records"):
         unit_by_central.setdefault(int(row["central_element_id_int"]), []).append(row)
+    unit_bridge_by_series: dict[str, dict[str, Any]] = {}
+    if "unit_identity_bridge" in paths:
+        unit_bridge = _read_csv(
+            paths["unit_identity_bridge"],
+            {"source_series_id", "unit_static_bridge_status", "candidate_central_element_id", "candidate_unit_element_id"},
+            "existing COES unit identity bridge",
+        )
+        if unit_bridge["source_series_id"].astype(str).duplicated().any():
+            raise ValueError("Existing COES unit identity bridge contains duplicate series IDs.")
+        identity_ids = set(identity["source_series_id"].astype(str))
+        bridge_ids = set(unit_bridge["source_series_id"].astype(str))
+        if not bridge_ids.issubset(identity_ids):
+            raise ValueError("Existing COES unit identity bridge contains series absent from identity review.")
+        unit_bridge_by_series = {
+            str(row["source_series_id"]): row
+            for row in unit_bridge.to_dict("records")
+        }
 
     crosswalk_rows: list[dict[str, Any]] = []
     feature_rows: list[dict[str, Any]] = []
@@ -187,27 +209,46 @@ def build_static_temporal_candidate_panel(
                     status = "ATTACHED_CENTRAL_STATIC_CANDIDATE_UNIT_UNRESOLVED"
                     reason = "Central ID, ficha name and company match the explicit rule; unit remains unresolved."
                     if technology == "HYDRO":
-                        suffix = _suffix(label)
-                        aliases = [a for a in unit_rule.get("series_to_unit_alias", []) if normalize(a.get("series_suffix")) == normalize(suffix)]
-                        if len(aliases) == 1:
-                            alias = str(aliases[0]["unit_alias"])
-                            alias_norm = normalize(alias)
-                            scoped = unit_by_central.get(expected_id, [])
-                            matches = [row for row in scoped if normalize(row.get("unit_code_candidate", "")) == alias_norm]
-                            if len(matches) == 1:
-                                unit_row = matches[0]
-                                unit_id = int(unit_row["unit_element_id_int"])
+                        existing = unit_bridge_by_series.get(series_id, {})
+                        existing_status = str(existing.get("unit_static_bridge_status", ""))
+                        if existing_status == "ATTACHED_UNIT_STATIC_CANDIDATE_POINT_AND_METER_UNVERIFIED":
+                            existing_central = int(existing["candidate_central_element_id"])
+                            existing_unit = int(existing["candidate_unit_element_id"])
+                            exact_matches = [
+                                row for row in unit_by_central.get(expected_id, [])
+                                if int(row["unit_element_id_int"]) == existing_unit
+                            ]
+                            if existing_central == expected_id and len(exact_matches) == 1:
+                                unit_row = exact_matches[0]
+                                unit_id = existing_unit
+                                alias = str(existing.get("candidate_unit_alias", unit_row.get("unit_code_candidate", "")))
                                 status = "ATTACHED_CENTRAL_AND_UNIT_STATIC_CANDIDATES_POINT_METER_UNVERIFIED"
-                                reason = "Exact configured series suffix, central parent, unit code and COES unit ID matched; point/meter/boundary remain unverified."
-                            elif len(matches) > 1:
-                                status = "HOLD_AMBIGUOUS_UNIT_ALIAS_IN_STATIC_CSV"
-                                reason = f"Exact unit alias {alias!r} matched {len(matches)} CSV unit rows."
+                                reason = "Previously validated exact COES unit ID/parent bridge joined to the ficha CSV by unit element ID; point/meter/boundary remain unverified."
                             else:
-                                status = "ATTACHED_CENTRAL_STATIC_CANDIDATE_UNIT_ALIAS_NOT_FOUND"
-                                reason = f"Central attached; exact unit alias {alias!r} not found under central {expected_id}."
+                                status = "HOLD_EXISTING_UNIT_ID_NOT_IN_MATCHED_CENTRAL_CSV"
+                                reason = "Existing unit bridge COES ID is not present under the mapped central in the CSV dimension."
                         else:
-                            status = "ATTACHED_CENTRAL_STATIC_CANDIDATE_UNIT_SUFFIX_NOT_CONFIGURED"
-                            reason = f"Central attached; no unique explicit alias for temporal suffix {suffix!r}."
+                            suffix = _suffix(label)
+                            aliases = [a for a in unit_rule.get("series_to_unit_alias", []) if normalize(a.get("series_suffix")) == normalize(suffix)]
+                            if len(aliases) == 1:
+                                alias = str(aliases[0]["unit_alias"])
+                                alias_norm = normalize(alias)
+                                scoped = unit_by_central.get(expected_id, [])
+                                matches = [row for row in scoped if normalize(row.get("unit_code_candidate", "")) == alias_norm]
+                                if len(matches) == 1:
+                                    unit_row = matches[0]
+                                    unit_id = int(unit_row["unit_element_id_int"])
+                                    status = "ATTACHED_CENTRAL_AND_UNIT_STATIC_CANDIDATES_POINT_METER_UNVERIFIED"
+                                    reason = "Exact configured series suffix, central parent, unit code and COES unit ID matched; point/meter/boundary remain unverified."
+                                elif len(matches) > 1:
+                                    status = "HOLD_AMBIGUOUS_UNIT_ALIAS_IN_STATIC_CSV"
+                                    reason = f"Exact unit alias {alias!r} matched {len(matches)} CSV unit rows."
+                                else:
+                                    status = "ATTACHED_CENTRAL_STATIC_CANDIDATE_UNIT_ALIAS_NOT_FOUND"
+                                    reason = f"Central attached; exact unit alias {alias!r} not found under central {expected_id}."
+                            else:
+                                status = "ATTACHED_CENTRAL_STATIC_CANDIDATE_UNIT_SUFFIX_NOT_CONFIGURED"
+                                reason = f"Central attached; no unique explicit alias for temporal suffix {suffix!r}."
 
         base = {
             "source_series_id": series_id,
