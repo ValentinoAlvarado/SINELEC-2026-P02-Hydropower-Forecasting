@@ -70,6 +70,8 @@ def _build_silver_fixture(root: Path) -> Path:
 
     manifest = {
         "outputs": [_record(panel), _record(daily)],
+        "zero_run_review_threshold_intervals": 4,
+        "zero_run_review_threshold_minutes": 60,
         "daily_energy_derived": False,
         "training_authorized": False,
     }
