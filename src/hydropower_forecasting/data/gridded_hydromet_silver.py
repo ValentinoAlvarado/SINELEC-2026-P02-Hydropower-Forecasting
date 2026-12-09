@@ -61,14 +61,23 @@ def _load_verified_inputs(
     for manifest_path in manifest_paths:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         source_id = str(manifest.get("source_id") or "")
+        dataset_id = str(manifest.get("dataset_id") or "")
         if source_type == "piscop_v3":
+            if dataset_id != "senamhi_piscop_v3_daily_precipitation":
+                raise GriddedHydrometError(
+                    f"Unexpected PISCOp dataset_id in {manifest_path}: {dataset_id!r}"
+                )
             if source_id != "senamhi_piscop_v3_daily_precipitation":
                 raise GriddedHydrometError(
                     f"Unexpected PISCOp manifest source_id in {manifest_path}: {source_id!r}"
                 )
             if manifest.get("license", {}).get("status") != "VERIFIED_ALLOWLISTED_FROM_FIGSHARE_RECORD":
                 raise GriddedHydrometError("PISCOp source manifest has no verified allow-listed file licence.")
-        elif not source_id.startswith("era5_land_") or manifest.get("product") != "reanalysis-era5-land":
+        elif (
+            dataset_id != "era5_land_reanalysis"
+            or not source_id.startswith("era5_land_")
+            or manifest.get("product") != "reanalysis-era5-land"
+        ):
             raise GriddedHydrometError(
                 f"Unexpected ERA5-Land manifest identity in {manifest_path}: {source_id!r}"
             )
