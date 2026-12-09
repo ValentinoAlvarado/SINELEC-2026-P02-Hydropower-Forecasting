@@ -25,7 +25,7 @@ COMMON_REQUIRED = {
 STATIC_REQUIRED = COMMON_REQUIRED | {"valid_from", "valid_to", "available_at"}
 OBSERVATION_REQUIRED = COMMON_REQUIRED | {"observed_at", "available_at"}
 FORECAST_REQUIRED = COMMON_REQUIRED | {
-    "forecast_issue_at", "available_at", "ensemble_member", "valid_time",
+    "forecast_issue_at", "available_at", "ensemble_member", "valid_time", "valid_date",
 }
 
 
@@ -139,6 +139,11 @@ def validate_external_records(
                     f"{dataset_id} is not cleared for panel use; review acquisition, rights, units, "
                     "coverage, product vintage and historical availability, then set panel_eligible: true."
                 )
+            if kind == "observation" and not entry.get("max_event_age"):
+                raise DailyExternalPanelError(
+                    f"{dataset_id} requires an explicit max_event_age before panel use; "
+                    "do not carry stale observations forward indefinitely."
+                )
             if str(entry.get("temporal_kind")) != kind:
                 raise DailyExternalPanelError(
                     f"{dataset_id} is registered as {entry.get('temporal_kind')}, not {kind}."
@@ -198,6 +203,7 @@ def validate_external_records(
         data["forecast_issue_at"] = pd.to_datetime(data["forecast_issue_at"], utc=True, errors="raise")
         data["available_at"] = pd.to_datetime(data["available_at"], utc=True, errors="raise")
         data["valid_time"] = pd.to_datetime(data["valid_time"], utc=True, errors="raise")
+        data["valid_date"] = pd.to_datetime(data["valid_date"], errors="raise").dt.date
         data["ensemble_member"] = data["ensemble_member"].astype("string").str.strip()
         if data["ensemble_member"].isna().any() or data["ensemble_member"].eq("").any():
             raise DailyExternalPanelError("Forecast ensemble_member contains empty identifiers.")
@@ -386,6 +392,14 @@ def _attach_observations(
                 raise DailyExternalPanelError(
                     f"Future observation selected for {dataset_id}/{variable}."
                 )
+            max_event_age = (
+                pd.Timedelta(group["max_event_age"].iloc[0])
+                if "max_event_age" in group.columns else None
+            )
+            stale_event = (
+                joined["observed_at"].notna()
+                & ((joined["forecast_origin"] - joined["observed_at"]) > max_event_age)
+            ) if max_event_age is not None else pd.Series(False, index=joined.index)
             joined = joined.rename(columns={
                 "value": prefix, "observed_at": f"{prefix}__observed_at",
                 "available_at": f"{prefix}__available_at",
@@ -395,6 +409,8 @@ def _attach_observations(
                 "crosswalk_version": f"{prefix}__crosswalk_version",
                 "entity_mapping_method": f"{prefix}__entity_mapping_method",
             })
+            if stale_event.any():
+                joined.loc[stale_event, provenance_columns] = pd.NA
             rows.append(joined[["_target_row_id", *provenance_columns]])
         if rows:
             result = result.merge(
@@ -439,7 +455,8 @@ def _attach_forecasts(
         if any(column in result.columns for column in provenance_columns):
             raise DailyExternalPanelError(f"Feature-name collision: {prefix}")
         forecast_rows = group.copy()
-        forecast_rows["_target_date"] = forecast_rows["valid_time"].dt.date
+        # valid_date is normalized by the source adapter to the project's daily calendar.
+        forecast_rows["_target_date"] = forecast_rows["valid_date"]
         selected = forecast_rows.merge(
             result[["_target_row_id", entity_key, target_date_column, "forecast_origin"]],
             left_on=["entity_id", "_target_date"],
@@ -524,11 +541,14 @@ def build_daily_external_candidate_panel(
     target[target_value_column] = pd.to_numeric(target[target_value_column], errors="coerce")
     if target[target_value_column].isna().any():
         raise DailyExternalPanelError("Canonical daily target contains non-numeric or missing target values.")
-    if target.duplicated([target_entity_column, target_date_column]).any():
-        raise DailyExternalPanelError("Target must be unique by canonical entity and target date.")
     if target[target_entity_column].isna().any() or target[target_entity_column].eq("").any():
         raise DailyExternalPanelError(f"Target contains empty {target_entity_column} values.")
     target["forecast_origin"] = pd.to_datetime(target["forecast_origin"], utc=True, errors="raise")
+    if target.duplicated([target_entity_column, target_date_column, "forecast_origin"]).any():
+        raise DailyExternalPanelError(
+            "Target must be unique by entity, target date and forecast_origin; "
+            "the same target date may have different forecast origins/horizons."
+        )
     origin_local_date = target["forecast_origin"].dt.tz_convert("America/Lima").dt.date
     if (origin_local_date >= target[target_date_column]).any():
         raise DailyExternalPanelError(
