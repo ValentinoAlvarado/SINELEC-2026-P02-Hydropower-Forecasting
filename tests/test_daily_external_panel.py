@@ -22,6 +22,8 @@ def observation_record(**overrides):
         "entity_id": "plant:001",
         "spatial_id": "ANA-001",
         "spatial_id_type": "station_id",
+        "source_spatial_id_type": "station_id",
+        "source_spatial_ids": '["ANA-001"]',
         "crosswalk_id": "test-crosswalk",
         "crosswalk_version": "v1",
         "crosswalk_evidence_ref": "tests/evidence/test-crosswalk.csv",
@@ -33,6 +35,8 @@ def observation_record(**overrides):
         "available_at": "2020-01-02T12:00:00Z",
     }
     record.update(overrides)
+    if "spatial_id" in overrides and "source_spatial_ids" not in overrides:
+        record["source_spatial_ids"] = json.dumps([str(overrides["spatial_id"])])
     return record
 
 
@@ -45,6 +49,8 @@ def forecast_record(**overrides):
         "entity_id": "plant:001",
         "spatial_id": "grid:001",
         "spatial_id_type": "grid_cell_id",
+        "source_spatial_id_type": "grid_cell_id",
+        "source_spatial_ids": '["grid:001"]',
         "crosswalk_id": "test-crosswalk",
         "crosswalk_version": "v1",
         "crosswalk_evidence_ref": "tests/evidence/test-crosswalk.csv",
@@ -58,6 +64,8 @@ def forecast_record(**overrides):
         "valid_time": "2020-01-03T00:00:00Z",
     }
     record.update(overrides)
+    if "spatial_id" in overrides and "source_spatial_ids" not in overrides:
+        record["source_spatial_ids"] = json.dumps([str(overrides["spatial_id"])])
     return record
 
 
@@ -254,3 +262,44 @@ def test_forecast_origin_must_precede_target_date_in_lima(tmp_path):
     pd.DataFrame([observation_record()]).to_csv(observations, index=False)
     with pytest.raises(DailyExternalPanelError, match="must precede its target_date"):
         build_daily_external_candidate_panel(target, [observations], [], tmp_path / "out.csv")
+
+
+def test_gridded_basin_aggregation_retains_native_cell_ids():
+    from hydropower_forecasting.data.daily_external_panel import _load_registry
+
+    registry = {
+        "senamhi_piscop_v3_daily_precipitation": {
+            "dataset_id": "senamhi_piscop_v3_daily_precipitation",
+            "source_id": "piscop_v3",
+            "temporal_kind": "observation",
+            "spatial_id": "grid_cell_id",
+            "panel_spatial_id_types": ["basin_aoi_id"],
+            "entity_link_id": "basin_id",
+            "variables": ["precipitation"],
+        }
+    }
+    frame = pd.DataFrame([{
+        "dataset_id": "senamhi_piscop_v3_daily_precipitation",
+        "source_id": "piscop_v3",
+        "source_record_id": "piscop-v3:basin-mantaro:2020-01-02",
+        "entity_key": "basin_id",
+        "entity_id": "basin:mantaro",
+        "spatial_id": "AOI-MANTARO-v1",
+        "spatial_id_type": "basin_aoi_id",
+        "source_spatial_id_type": "grid_cell_id",
+        "source_spatial_ids": '["cell-001", "cell-002", "cell-003"]',
+        "crosswalk_id": "piscop-mantaro-aoi",
+        "crosswalk_version": "1.0",
+        "crosswalk_evidence_ref": "docs/aoi/mantaro.geojson#sha256:abc",
+        "entity_mapping_method": "area_weighted_basin_aoi_v1",
+        "variable": "precipitation",
+        "value": 8.5,
+        "unit": "mm",
+        "observed_at": "2020-01-02T00:00:00Z",
+        "available_at": "2020-01-03T00:00:00Z",
+    }])
+    result = validate_external_records(frame, "observation", registry=registry)
+    assert result.iloc[0]["spatial_id"] == "AOI-MANTARO-v1"
+    assert json.loads(result.iloc[0]["source_spatial_ids"]) == [
+        "cell-001", "cell-002", "cell-003"
+    ]
