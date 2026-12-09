@@ -5,19 +5,13 @@ import argparse
 import csv
 import json
 from pathlib import Path
-
-from hydropower_forecasting.data.institutional_crosswalk import (
-    ALLOWED_STATUS,
-    ALL_RELATIONSHIPS,
-    ASSET_RELATIONSHIPS,
-    COES_RELATIONSHIPS,
-    HYDRO_METHODS,
-    IDENTIFIER_METHODS,
-    STATION_RELATIONSHIPS,
-    validate_rows,
-)
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
+
+from hydropower_forecasting.data.institutional_crosswalk import validate_rows  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
