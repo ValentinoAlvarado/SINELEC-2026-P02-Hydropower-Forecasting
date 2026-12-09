@@ -44,6 +44,18 @@ no fue adquirida y se retiró de la configuración activa de Gold. La observaci�
 previa del campo "Total Energía Activa (MWh)" en el portal no equivale a tener
 el CSV original. Gold y entrenamiento permanecen en HOLD.
 
+### Fichas técnicas estáticas y series temporales
+
+Las 77 fichas centrales y sus hojas de unidades se exportaron localmente a 154 CSV bajo
+`data/raw/coes/technical_sheets/`. Notebook 01 las convierte en dimensiones central/unidad
+con hashes y caché; Notebook 02 cruza esas dimensiones con las 230 series temporales usando
+IDs COES y reglas documentales explícitas. El resultado es un panel candidato, no Gold:
+los CSV son snapshots de diciembre de 2026 y no prueban disponibilidad histórica de los
+atributos en los orígenes de pronóstico 2018–2026. La identidad física del medidor, frontera
+de medición y semántica metrológica del target siguen en HOLD.
+
+Runbook: [docs/COES_STATIC_TEMPORAL_CSV_INTEGRATION.md](docs/COES_STATIC_TEMPORAL_CSV_INTEGRATION.md).
+
 La adquisición adicional de SICOES, ANA, SENAMHI, PISCO, ERA5-Land, GSMaP,
 IMERG o SEAS5 sigue siendo un flujo separado. No se declara una fuente adquirida
 cuando no existe un archivo RAW local con su manifiesto y hash.
