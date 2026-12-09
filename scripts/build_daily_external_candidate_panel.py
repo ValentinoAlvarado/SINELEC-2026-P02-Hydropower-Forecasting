@@ -1,4 +1,4 @@
-"""Build a causal daily external-covariate candidate panel."""
+"""Build a daily candidate panel from static, observational and forecast Silver."""
 from __future__ import annotations
 
 import argparse
@@ -17,6 +17,7 @@ from hydropower_forecasting.data.daily_external_panel import (  # noqa: E402
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", required=True)
+    parser.add_argument("--static", action="append", default=[])
     parser.add_argument("--observation", action="append", default=[])
     parser.add_argument("--forecast", action="append", default=[])
     parser.add_argument("--registry", default="configs/daily_external_sources.yaml")
@@ -33,6 +34,7 @@ def main() -> int:
         args.observation,
         args.forecast,
         ROOT / args.output,
+        static_paths=args.static,
         registry_path=ROOT / args.registry,
         target_entity_column=args.target_entity_column,
         target_date_column=args.target_date_column,
