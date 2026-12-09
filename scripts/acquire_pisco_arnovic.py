@@ -413,9 +413,16 @@ def main(argv: list[str] | None = None) -> int:
         "--components", nargs="+", choices=tuple(EXPECTED_FILES),
         default=list(EXPECTED_FILES),
     )
+    parser.add_argument(
+        "--timeout", type=int, default=900,
+        help="Per-file network read timeout in seconds.",
+    )
     args = parser.parse_args(argv)
     try:
-        manifest = acquire(args.raw_dir, args.manifest_dir, components=args.components)
+        manifest = acquire(
+            args.raw_dir, args.manifest_dir,
+            components=args.components, timeout=args.timeout,
+        )
     except (AcquisitionError, OSError, requests.RequestException, ValueError) as exc:
         args.manifest_dir.mkdir(parents=True, exist_ok=True)
         (args.manifest_dir / "acquisition_status.json").write_text(
