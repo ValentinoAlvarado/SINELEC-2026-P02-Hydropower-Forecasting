@@ -928,7 +928,8 @@ def extract_all(catalog: dict[str, Any], raw_root: Path, output_dir: Path) -> di
 def acquire_all(catalog: dict[str, Any], raw_root: Path, output_dir: Path,
                 timeout: float, pause: float, overwrite: bool,
                 max_centrals: int | None,
-                refresh_central_pages: bool = False) -> dict[str, Any]:
+                refresh_central_pages: bool = False,
+                unit_central_ids: set[int] | None = None) -> dict[str, Any]:
     raw_root.mkdir(parents=True, exist_ok=True)
     (raw_root / "json").mkdir(parents=True, exist_ok=True)
     (raw_root / "unit_pages").mkdir(parents=True, exist_ok=True)
@@ -949,11 +950,15 @@ def acquire_all(catalog: dict[str, Any], raw_root: Path, output_dir: Path,
                 refresh_page=refresh_central_pages,
             )
             central_results.append(result)
-            unit_links = discover_unit_equipment_from_central_json(raw_root, central_id)
-            discovery_source = "ListaEquipo"
-            if not unit_links:
-                unit_links = result.get("unit_links") or []
-                discovery_source = "HTML_LINK_FALLBACK"
+            if unit_central_ids is None or central_id in unit_central_ids:
+                unit_links = discover_unit_equipment_from_central_json(raw_root, central_id)
+                discovery_source = "ListaEquipo"
+                if not unit_links:
+                    unit_links = result.get("unit_links") or []
+                    discovery_source = "HTML_LINK_FALLBACK"
+            else:
+                unit_links = []
+                discovery_source = "NOT_REQUESTED"
 
             for unit in unit_links:
                 key = (int(unit["unit_ficha_id"]), int(unit["unit_element_id"]))
@@ -1049,7 +1054,7 @@ def acquire_all(catalog: dict[str, Any], raw_root: Path, output_dir: Path,
             source: sum(
                 row.get("unit_discovery_source") == source for row in central_results
             )
-            for source in ("ListaEquipo", "HTML_LINK_FALLBACK")
+            for source in ("ListaEquipo", "HTML_LINK_FALLBACK", "NOT_REQUESTED")
         },
         "unit_discovery_warning": (
             "No se detectó ninguna unidad generadora en las fichas centrales."
@@ -1078,12 +1083,38 @@ def main() -> int:
     parser.add_argument("--overwrite", action="store_true",
                         help="Vuelve a consultar y reemplaza respuestas RAW; úsalo solo deliberadamente.")
     parser.add_argument("--refresh-central-pages", action="store_true",
-                        help="Actualiza solo los HTML de fichas centrales; conserva/reutiliza JSON central validado y descubre unidades con la página vigente.")
+                        help="Actualiza solo los HTML de fichas centrales; conserva/reutiliza JSON central validado.")
+    parser.add_argument(
+        "--unit-central-ids",
+        type=str,
+        default=None,
+        help=(
+            "IDs de centrales separados por comas para descubrir/adquirir sus unidades. "
+            "Omitir para todas las centrales."
+        ),
+    )
     parser.add_argument("--extract-only", action="store_true",
                         help="No consulta COES; reconstruye las tablas desde los RAW y páginas ya existentes.")
     args = parser.parse_args()
     catalog = read_catalog(args.catalog)
     args.output_dir.mkdir(parents=True, exist_ok=True)
+
+    unit_central_ids = None
+    if args.unit_central_ids:
+        try:
+            unit_central_ids = {
+                int(value.strip())
+                for value in args.unit_central_ids.split(",")
+                if value.strip()
+            }
+        except ValueError as exc:
+            parser.error(f"--unit-central-ids debe contener IDs enteros separados por comas: {exc}")
+        catalog_ids = {int(row["id_elemento"]) for row in catalog["elements"]}
+        unknown_ids = sorted(unit_central_ids - catalog_ids)
+        if unknown_ids:
+            parser.error(f"--unit-central-ids contiene IDs ausentes del catálogo: {unknown_ids}")
+        if not unit_central_ids:
+            parser.error("--unit-central-ids no contiene ningún ID.")
 
     if args.extract_only:
         acquisition = None
@@ -1091,7 +1122,7 @@ def main() -> int:
         acquisition = acquire_all(
             catalog, args.raw_root, args.output_dir,
             args.timeout, args.pause_seconds, args.overwrite, args.max_centrals,
-            args.refresh_central_pages,
+            args.refresh_central_pages, unit_central_ids,
         )
 
     extraction_catalog = catalog
