@@ -190,6 +190,8 @@ def acquire(raw_dir: Path, manifest_dir: Path) -> dict[str, Any]:
         version_metadata = version_response.json()
     license_info = resolve_license(article, version_metadata, session)
     file_info = resolve_file(article)
+    acquisition_code_sha256 = digest(Path(__file__).resolve(), "sha256")
+    acquisition_contract_version = "1.1.0"
 
     destination = raw_dir / "PISCOp_d_v3.0_1981-2025.nc"
     manifest_path = manifest_dir / "piscop_v3_daily.json"
@@ -254,6 +256,8 @@ def acquire(raw_dir: Path, manifest_dir: Path) -> dict[str, Any]:
     sha256 = digest(destination, "sha256")
     manifest = {
         "source_id": "senamhi_piscop_v3_daily_precipitation",
+        "acquisition_code_sha256": acquisition_code_sha256,
+        "acquisition_contract_version": acquisition_contract_version,
         "provider": "SENAMHI / Figshare",
         "product": "PISCOp v3.0 daily precipitation",
         "source_record_url": RECORD_URL,
