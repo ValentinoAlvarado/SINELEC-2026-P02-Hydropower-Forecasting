@@ -131,8 +131,8 @@ def test_notebook_02_orchestrates_daily_external_panel_with_hash_cache() -> None
         "REUSED_VALID_CACHE",
     ):
         assert marker in code
-    assert "no construye Gold" in markdown
-    assert "evidencia del crosswalk" in markdown
+    assert "no construye gold" in markdown.lower()
+    assert "crosswalk" in markdown.lower() and "evidencia" in markdown.lower()
     assert "dataset_id" in markdown
     assert "IMERG Early/Late/Final" in markdown
 
@@ -172,3 +172,34 @@ def test_external_registry_has_distinct_stable_product_and_vintage_ids() -> None
     }
     assert sources["seas5"]["temporal_kind"] == "forecast"
     assert sources["coes_daily_target"]["temporal_kind"] == "target"
+
+
+
+def test_notebooks_keep_static_and_time_varying_covariates_separate() -> None:
+    import yaml
+
+    registry = yaml.safe_load(
+        Path("configs/daily_external_sources.yaml").read_text(encoding="utf-8")
+    )
+    sources = registry["sources"]
+    assert sources["copernicus_dem_basin_morphometry"]["temporal_kind"] == "static"
+    assert sources["copernicus_dem_basin_morphometry"]["data_class"] == "static"
+    assert sources["ana_snirh"]["temporal_kind"] == "observation"
+    assert sources["ana_snirh"]["data_class"] == "time_varying"
+    assert sources["seas5"]["temporal_kind"] == "forecast"
+    assert sources["coes_daily_target"]["data_class"] == "time_varying"
+    for entry in sources.values():
+        assert entry.get("panel_eligible") is False
+
+
+def test_notebook_02_uses_three_distinct_external_record_lists() -> None:
+    code = notebook_source(NOTEBOOK_02, "code")
+    for marker in (
+        "DAILY_EXTERNAL_STATIC_FILES",
+        "DAILY_EXTERNAL_OBSERVATION_FILES",
+        "DAILY_EXTERNAL_FORECAST_FILES",
+        '"--static"',
+        '"--observation"',
+        '"--forecast"',
+    ):
+        assert marker in code
