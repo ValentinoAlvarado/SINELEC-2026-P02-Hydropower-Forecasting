@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -112,6 +113,34 @@ def _identity_signature(row: pd.Series) -> str:
 def profile_catalog(input_path: Path, output_dir: Path) -> dict[str, Any]:
     if not input_path.is_file():
         raise FileNotFoundError(f"ANA source CSV does not exist: {input_path}")
+    input_sha256 = hashlib.sha256(input_path.read_bytes()).hexdigest()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    for cached_json in sorted(
+        output_dir.glob("ana_station_catalog_profile_*.json"),
+        key=lambda path: path.stat().st_mtime,
+        reverse=True,
+    ):
+        try:
+            cached = json.loads(cached_json.read_text(encoding="utf-8"))
+            if cached.get("input_sha256") != input_sha256:
+                continue
+            cached_csv_value = cached.get("outputs", {}).get("classified_csv")
+            if not cached_csv_value:
+                continue
+            cached_csv = Path(cached_csv_value)
+            if not cached_csv.is_absolute():
+                cached_csv = output_dir / cached_csv.name
+            expected_csv_sha256 = cached.get("outputs", {}).get("classified_csv_sha256")
+            if (
+                cached_csv.is_file()
+                and expected_csv_sha256
+                and hashlib.sha256(cached_csv.read_bytes()).hexdigest() == expected_csv_sha256
+            ):
+                cached["cache_status"] = "REUSED"
+                cached["outputs"]["profile_json"] = str(cached_json)
+                return cached
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            continue
     frame = pd.read_csv(input_path, dtype=str, keep_default_na=False)
     missing_columns = sorted(REQUIRED_COLUMNS - set(frame.columns))
     if missing_columns:
@@ -222,6 +251,8 @@ def profile_catalog(input_path: Path, output_dir: Path) -> dict[str, Any]:
         "profile_version": "1.0.0",
         "created_at_utc": datetime.now(UTC).isoformat(),
         "input_csv": str(input_path),
+        "input_sha256": input_sha256,
+        "cache_status": "BUILT",
         "input_rows": int(len(frame)),
         "classification_counts": _counts(enriched["station_class_candidate_reviewed"]),
         "source_type_counts": _counts(enriched["source_station_type"]),
@@ -291,8 +322,6 @@ def profile_catalog(input_path: Path, output_dir: Path) -> dict[str, Any]:
             "training_authorized": False,
         },
     }
-
-    import hashlib
 
     digest = hashlib.sha256(csv_path.read_bytes()).hexdigest()
     summary["outputs"]["classified_csv_sha256"] = digest
