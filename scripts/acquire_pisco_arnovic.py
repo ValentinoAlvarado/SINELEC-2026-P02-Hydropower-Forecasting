@@ -12,7 +12,7 @@ import json
 import os
 import sqlite3
 import tempfile
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -89,7 +89,7 @@ def validate_netcdf(path: Path) -> dict[str, Any]:
             calendar=calendar,
             only_use_cftime_datetimes=True,
         )
-        dates = [value.date() for value in all_dates]
+        dates = [date(value.year, value.month, value.day) for value in all_dates]
         if any((right - left).days != 1 for left, right in zip(dates, dates[1:])):
             raise AcquisitionError("PISCO-ARNOVIC time coordinate is not continuous daily.")
         start = dates[0].isoformat()
