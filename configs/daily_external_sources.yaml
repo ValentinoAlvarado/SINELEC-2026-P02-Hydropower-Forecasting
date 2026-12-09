@@ -185,13 +185,18 @@ sources:
     quantity_unit: m3/s
     temporal_fields: [observed_at, available_at]
     max_event_age: null
-    status: PUBLIC_HYDROSHARE_ACQUISITION_WORKFLOW_ENABLED_RETROSPECTIVE_ONLY
+    status: ACQUIRED_BRONZE_QUALITY_REVIEW_REQUIRED_RETROSPECTIVE_ONLY
     source_record_url: "https://www.hydroshare.org/resource/f723d6c762ca45b6936dd9489bc44842/"
     source_catalog_url: "https://thredds.hydroshare.org/thredds/catalog/hydroshare/resources/f723d6c762ca45b6936dd9489bc44842/data/contents/catalog.html"
     license: "CC BY 4.0"
     coverage: "1981-01-01/2025-12-31"
     spatial_support: "11913 river reaches identified by COMID"
-    notes: Current HydroShare THREDDS NetCDF header declares 16,436 daily time steps from 1981-01-01 through 2025-12-31 and title update 2025; the legacy resource readme states 1981-2020 and is stale for the current NetCDF. Model calibration period remains 1981-2020 (43 gauges). The three raw data components are NetCDF discharge, river-network GeoPackage and catchment GeoPackage; header_info.txt is retained as source schema evidence. Daily discharge is simulated by ARNO/VIC and routed by RAPID, not observed gauge data. COMID-to-COES plant/basin crosswalk and operational availability vintage remain HOLD. Never label as observed station discharge.
+    quality_gate: NEGATIVE_VALUES_REVIEW_REQUIRED
+    observed_quality_evidence:
+      minimum_simulated_flow_m3_s: -905.796875
+      negative_value_count: NOT_YET_RECALCULATED_WITH_COUNTING_VALIDATOR
+      disposition: PRESERVE_RAW_NO_CLIPPING_NO_PANEL_ADMISSION
+    notes: Current HydroShare THREDDS NetCDF header declares 16,436 daily time steps from 1981-01-01 through 2025-12-31 and title update 2025; the legacy resource readme states 1981-2020 and is stale for the current NetCDF. Model calibration period remains 1981-2020 (43 gauges). Four source components are retained: header_info.txt, NetCDF discharge, river-network GeoPackage and catchment GeoPackage. Daily discharge is simulated by ARNO/VIC and routed by RAPID, not observed gauge data. The current Bronze scan found a minimum value of -905.796875 m3/s. Negative values are retained unchanged and require review against model/source documentation before any Silver, spatial aggregation, panel or training use. COMID-to-COES plant/basin crosswalk and operational availability vintage remain HOLD. Never label as observed gauge discharge.
   piscot_v1_2:
     dataset_id: piscot_v1_2_daily_temperature
     source_id: piscot_v1_2
