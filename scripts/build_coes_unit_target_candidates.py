@@ -83,7 +83,7 @@ def _verify_daily_candidate_manifest(
 def _verify_static_bridge_manifest(
     crosswalk_path: Path,
     manifest_path: Path,
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], Path, dict[str, Any]]:
     if not manifest_path.is_file():
         raise FileNotFoundError(f"Static-temporal manifest is missing: {manifest_path}")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -102,7 +102,155 @@ def _verify_static_bridge_manifest(
         )
     if manifest.get("gold_authorized") is not False or manifest.get("training_authorized") is not False:
         raise UnitTargetCandidateError("Static bridge must remain a candidate-only artifact.")
-    return manifest
+
+    input_records = manifest.get("input_files")
+    if not isinstance(input_records, list):
+        raise UnitTargetCandidateError(
+            "Static-temporal manifest must preserve the input file list."
+        )
+    unit_record = next(
+        (item for item in input_records if item.get("name") == "unit_identity_bridge"),
+        None,
+    )
+    if unit_record is None:
+        raise UnitTargetCandidateError(
+            "Static-temporal build did not consume the exact COES unit identity bridge. "
+            "Rebuild it after generating P02_COES_series_unit_static_bridge.csv."
+        )
+    unit_bridge_path = Path(str(unit_record.get("path", ""))).expanduser().resolve()
+    _verify_record(unit_bridge_path, unit_record, "Exact COES unit identity bridge input")
+
+    unit_manifest_path = unit_bridge_path.with_name(
+        "P02_COES_series_unit_static_bridge_manifest.json"
+    )
+    if not unit_manifest_path.is_file():
+        raise FileNotFoundError(
+            f"Unit bridge manifest is missing: {unit_manifest_path}"
+        )
+    unit_manifest = json.loads(unit_manifest_path.read_text(encoding="utf-8"))
+    if unit_manifest.get("dataset_id") != "P02_COES_SERIES_UNIT_STATIC_BRIDGE":
+        raise UnitTargetCandidateError("Unexpected exact COES unit bridge dataset_id.")
+    if int(unit_manifest.get("unit_ficha_id_required", -1)) != 32:
+        raise UnitTargetCandidateError("Exact COES unit bridge did not require unit ficha ID 32.")
+    if unit_manifest.get("physical_meter_identity_verified") is not False:
+        raise UnitTargetCandidateError(
+            "Exact unit bridge must keep physical meter identity unverified."
+        )
+    bridge_outputs = unit_manifest.get("output_files") or {}
+    bridge_output = bridge_outputs.get(unit_bridge_path.name)
+    if bridge_output is None:
+        raise UnitTargetCandidateError(
+            "Exact unit bridge manifest does not register its series bridge CSV."
+        )
+    _verify_record(unit_bridge_path, bridge_output, "Exact COES unit bridge CSV")
+    return manifest, unit_bridge_path, unit_manifest
+
+
+def _verify_exact_unit_associations(
+    crosswalk: pd.DataFrame,
+    unit_bridge_path: Path,
+) -> tuple[pd.DataFrame, dict[str, Any]]:
+    bridge = pd.read_csv(
+        unit_bridge_path, low_memory=False, keep_default_na=False, encoding="utf-8-sig"
+    )
+    required = {
+        "source_series_id",
+        "unit_static_bridge_status",
+        "candidate_central_element_id",
+        "candidate_unit_element_id",
+        "unit_validation_failed_checks",
+        "candidate_unit_ficha_id",
+    }
+    missing = sorted(required - set(bridge.columns))
+    if missing:
+        raise UnitTargetCandidateError(
+            f"Exact unit identity bridge is missing required validation fields: {missing}"
+        )
+    if bridge["source_series_id"].astype(str).duplicated().any():
+        raise UnitTargetCandidateError("Exact unit identity bridge has duplicate series IDs.")
+    crosswalk_ids = set(crosswalk["source_series_id"].astype(str))
+    bridge_ids = set(bridge["source_series_id"].astype(str))
+    if crosswalk_ids != bridge_ids:
+        raise UnitTargetCandidateError(
+            "Static crosswalk and exact unit identity bridge populations differ: "
+            f"crosswalk_only={sorted(crosswalk_ids - bridge_ids)[:10]}, "
+            f"bridge_only={sorted(bridge_ids - crosswalk_ids)[:10]}"
+        )
+
+    required_checks = [
+        "unit_check__catalog_parent_matches_central",
+        "unit_check__catalog_ficha_is_unit_32",
+        "unit_check__catalog_equicodi_matches_unit_id",
+        "unit_check__central_lista_equipo_unique",
+        "unit_check__central_lista_equipo_parent_matches",
+        "unit_check__central_lista_equipo_hash_matches_central_metadata",
+        "unit_check__central_source_metadata_provenance_present",
+        "unit_check__unit_static_row_exists",
+        "unit_check__unit_metadata_row_exists",
+        "unit_check__unit_static_ficha_is_32",
+        "unit_check__unit_metadata_ficha_is_32",
+        "unit_check__unit_metadata_parent_matches",
+        "unit_check__unit_static_parent_matches",
+        "unit_check__unit_source_hash_agrees",
+        "unit_check__unit_source_file_agrees",
+        "unit_check__unit_company_matches_expected",
+        "unit_check__unit_metadata_name_matches_catalog",
+        "unit_check__catalog_central_scope_present",
+    ]
+    absent_checks = sorted(set(required_checks) - set(bridge.columns))
+    if absent_checks:
+        raise UnitTargetCandidateError(
+            "Exact unit identity bridge lacks its ficha/parent/hash check columns: "
+            + ", ".join(absent_checks)
+        )
+
+    indexed = bridge.set_index(bridge["source_series_id"].astype(str), drop=False)
+    crosswalk_indexed = crosswalk.set_index(crosswalk["source_series_id"].astype(str), drop=False)
+    attached_ids = set(
+        crosswalk.loc[
+            crosswalk["static_bridge_status"].astype(str).eq(ATTACHED_STATUS),
+            "source_series_id",
+        ].astype(str)
+    )
+    verified_ids: set[str] = set()
+    for series_id in sorted(attached_ids):
+        unit_row = indexed.loc[series_id]
+        static_row = crosswalk_indexed.loc[series_id]
+        if str(unit_row["unit_static_bridge_status"]) != (
+            "ATTACHED_UNIT_STATIC_CANDIDATE_POINT_AND_METER_UNVERIFIED"
+        ):
+            raise UnitTargetCandidateError(
+                f"Static-temporal crosswalk marks {series_id} attached, but exact unit bridge does not."
+            )
+        if str(unit_row["unit_validation_failed_checks"]).strip():
+            raise UnitTargetCandidateError(
+                f"Exact unit bridge has failed ficha/parent/hash checks for {series_id}: "
+                f"{unit_row['unit_validation_failed_checks']}"
+            )
+        for check in required_checks:
+            if str(unit_row[check]).strip().casefold() not in {"true", "1", "yes"}:
+                raise UnitTargetCandidateError(
+                    f"Exact unit bridge check {check} is not true for {series_id}."
+                )
+        if str(unit_row["candidate_unit_ficha_id"]).strip() != "32":
+            raise UnitTargetCandidateError(
+                f"Exact unit bridge ficha ID is not 32 for {series_id}."
+            )
+        for field in ("candidate_central_element_id", "candidate_unit_element_id"):
+            if str(unit_row[field]).strip() != str(static_row[field]).strip():
+                raise UnitTargetCandidateError(
+                    f"COES {field} mismatch between static-temporal and exact unit bridge for {series_id}."
+                )
+        verified_ids.add(series_id)
+
+    return bridge, {
+        "exact_unit_bridge_path": str(unit_bridge_path),
+        "series_population": len(bridge),
+        "unit_ficha_id_required": 32,
+        "series_with_exact_ficha_parent_hash_validation": len(verified_ids),
+        "validated_series_ids": sorted(verified_ids),
+        "matching_policy": "EXACT_SERIES_RULE_ALIAS_CENTRAL_PARENT_EQUICODI_FICHA32_METADATA_AND_RAW_SHA256",
+    }
 
 
 def build_unit_target_candidates(
@@ -128,10 +276,15 @@ def build_unit_target_candidates(
     daily_manifest = _verify_daily_candidate_manifest(
         daily_path, daily_manifest_file, semantics_path
     )
-    static_manifest = _verify_static_bridge_manifest(crosswalk_path, static_manifest_file)
+    static_manifest, unit_bridge_path, unit_bridge_manifest = _verify_static_bridge_manifest(
+        crosswalk_path, static_manifest_file
+    )
     daily = pd.read_csv(daily_path, low_memory=False, keep_default_na=False, encoding="utf-8-sig")
     crosswalk = pd.read_csv(
         crosswalk_path, low_memory=False, keep_default_na=False, encoding="utf-8-sig"
+    )
+    unit_bridge, exact_unit_bridge_audit = _verify_exact_unit_associations(
+        crosswalk, unit_bridge_path
     )
 
     required_daily = {
@@ -172,6 +325,11 @@ def build_unit_target_candidates(
     ].copy()
     if attached.empty:
         raise UnitTargetCandidateError("No exact COES unit-ficha associations are available.")
+    attached_ids = set(attached["source_series_id"].astype(str))
+    if attached_ids != set(exact_unit_bridge_audit["validated_series_ids"]):
+        raise UnitTargetCandidateError(
+            "Not every attached static-temporal unit association was validated by the exact unit bridge."
+        )
     if not attached["technology_candidate"].astype(str).str.upper().eq("HYDRO").all():
         raise UnitTargetCandidateError("Only HYDRO technology candidates may enter the unit target panel.")
     if not attached["measurement_point_id"].astype(str).str.strip().eq("").all():
@@ -325,11 +483,15 @@ def build_unit_target_candidates(
             "series_count": static_manifest.get("series_count"),
             "series_with_unit_static_candidate": static_manifest.get("unit_static_candidate_series"),
             "unique_units_joined": static_manifest.get("unique_units_joined"),
-            "matching_policy": "EXACT_CONFIGURED_RULES_AND_COES_ELEMENT_IDS; NO_FUZZY_MATCH",
+            **exact_unit_bridge_audit,
+            "unit_bridge_manifest_sha256": sha256_file(
+                unit_bridge_path.with_name("P02_COES_series_unit_static_bridge_manifest.json")
+            ),
+            "matching_policy": exact_unit_bridge_audit["matching_policy"],
         },
         "output": output_record,
         "limitations": [
-            "Series-to-unit candidate identity uses configured exact suffix aliases, official COES unit ficha 32 IDs, direct parent/Equipadre checks, ListaEquipo identity and matching RAW SHA-256. It is stronger than name-only matching but does not identify Ptomedicodi.",
+            "Series-to-unit candidate identity is admitted only when the separate exact unit bridge records ficha 32, COES Equicodi/Equipadre parentage, metadata consistency and source RAW SHA-256 checks. The static-temporal crosswalk is compared to those exact unit/central IDs. This still does not identify Ptomedicodi.",
             "The 15-minute interval-power to MWh/day conversion is an empirically corroborated portal candidate, not a point-specific metrological certificate.",
             "PR-20 defines several possible physical metering locations; the selected point/boundary for each row is unresolved.",
             "No historical target availability timestamp or revision-vintage policy is established.",
