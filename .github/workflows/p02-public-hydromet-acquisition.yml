@@ -10,6 +10,7 @@ on:
       - scripts/acquire_ana_hydrographic_units.py
       - scripts/acquire_piscop_v3.py
       - scripts/acquire_pisco_arnovic.py
+      - scripts/acquire_senamhi_station_catalogue.py
       - scripts/summarize_hydromet_acquisition.py
       - configs/daily_external_sources.yaml
 
@@ -95,7 +96,7 @@ jobs:
               "PISCO-ARNOVIC is simulated flow, not observed gauge discharge.",
               "Gold and model training remain unauthorized.",
           ]
-          Path("$GITHUB_STEP_SUMMARY").write_text("\n".join(lines) + "\n")
+          Path(os.environ["GITHUB_STEP_SUMMARY"]).write_text("\n".join(lines) + "\n")
           PY
 
       - name: Upload ANA station catalogues, hydrographic polygons and manifests
