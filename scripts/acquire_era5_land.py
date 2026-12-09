@@ -152,7 +152,8 @@ def acquire(
                 cached = json.loads(manifest_path.read_text(encoding="utf-8"))
                 raw_record = cached.get("raw") or {}
                 cache_valid = (
-                    cached.get("source_id") == source_id
+                    cached.get("dataset_id") == "era5_land_reanalysis"
+                    and cached.get("source_id") == source_id
                     and cached.get("product") == DATASET
                     and cached.get("request") == request
                     and cached.get("requested_period") == {
@@ -201,6 +202,7 @@ def acquire(
             if partial.exists():
                 partial.unlink()
         manifest = {
+            "dataset_id": "era5_land_reanalysis",
             "source_id": source_id,
             "acquisition_code_sha256": acquisition_code_sha256,
             "acquisition_contract_version": acquisition_contract_version,
