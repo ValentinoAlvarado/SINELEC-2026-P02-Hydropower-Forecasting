@@ -7,7 +7,7 @@ import json
 import os
 import sys
 import tempfile
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -208,11 +208,10 @@ def inspect_netcdf(path: Path) -> dict[str, Any]:
                 )
             units = ""
             calendar = ""
+            start_date = datetime.strptime(EXPECTED_START, "%Y-%m-%d").date()
             dates = [
-                stamp.strftime("%Y-%m-%d")
-                for stamp in pd.date_range(
-                    EXPECTED_START, EXPECTED_END, freq="D"
-                ).to_pydatetime()
+                (start_date + timedelta(days=index)).isoformat()
+                for index in range(EXPECTED_TIME_COUNT)
             ]
             time_basis = "FIGSHARE_SENAMHI_PRODUCT_CATALOGUE_LAYER_COUNT_FALLBACK"
         else:
