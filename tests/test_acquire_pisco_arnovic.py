@@ -84,6 +84,55 @@ def _write_gpkg(path: Path, *, geometry_type: str, srs_id: int = 4326) -> Path:
     return path
 
 
+
+def test_validates_current_2025_release_header_info(tmp_path):
+    path = tmp_path / "PISCO_ARNOVIC_v1.1_header_info.txt"
+    path.write_text(
+        """
+netcdf PISCO_ARNOVIC_v1.1 {
+dimensions:
+    comid = 11913 ;
+    time = 16436 ;
+variables:
+    double time(time) ;
+        time:units = "seconds since 1970-01-01 00:00:00+00:00" ;
+    float flow(time, comid) ;
+        flow:units = "m3/s" ;
+// global attributes:
+        :title = "The PISCO_ARNOVIC product (update 2025)" ;
+}
+""".strip(),
+        encoding="utf-8",
+    )
+
+    result = validate_header_info(path)
+
+    assert result["declared_time_count"] == 16436
+    assert result["declared_comid_count"] == 11913
+    assert result["release_title"].endswith("update 2025)")
+
+
+def test_rejects_stale_2020_header_info_for_current_arnovic_file(tmp_path):
+    path = tmp_path / "old_header.txt"
+    path.write_text(
+        """
+netcdf PISCO_ARNOVIC_v1.1 {
+dimensions:
+    comid = 11913 ;
+    time = 14610 ;
+variables:
+    float flow(time, comid) ;
+        flow:units = "m3/s" ;
+// global attributes:
+        :title = "The PISCO_ARNOVIC product (update 2020)" ;
+}
+""".strip(),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(AcquisitionError, match="source header metadata"):
+        validate_header_info(path)
+
 def test_validates_daily_simulated_flow_netcdf(monkeypatch, tmp_path):
     monkeypatch.setattr(acquisition, "EXPECTED_TIME_COUNT", 3)
     monkeypatch.setattr(acquisition, "EXPECTED_COMID_COUNT", 2)
