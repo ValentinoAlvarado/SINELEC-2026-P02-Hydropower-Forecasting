@@ -106,7 +106,7 @@ def test_piscop_daily_basin_mean_uses_geodesic_cell_weights_and_is_cached(tmp_pa
     assert frame["training_authorized"].astype(str).str.lower().eq("false").all()
     assert frame["dataset_id"].eq("senamhi_piscop_v3_daily_precipitation").all()
     assert frame["entity_key"].eq("basin_id").all()
-    assert frame["entity_id"].eq("BASIN-01").all()
+    assert frame["entity_id"].eq("basin:BASIN-01").all()
     assert frame["spatial_id"].eq("BASIN-01").all()
     assert frame["crosswalk_id"].eq("official-basin-aoi").all()
     assert frame["source_spatial_ids"].str.contains("lat=").all()
