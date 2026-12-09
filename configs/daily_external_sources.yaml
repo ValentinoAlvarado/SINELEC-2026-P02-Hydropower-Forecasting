@@ -76,7 +76,7 @@ sources:
     temporal_fields: [observed_at, available_at]
     max_event_age: null  # Set only after reviewing cadence and release latency.
     status: PUBLIC_DATASET_NOT_ACQUIRED_RETROSPECTIVE_ONLY
-    publication_date: "2026-11-17"
+    publication_date: "2026-05-28"
     coverage: "1981-01-01/2025-12-31"
     spatial_resolution_degrees: 0.1
     source_record_url: "https://doi.org/10.6084/m9.figshare.32411886.v2"
