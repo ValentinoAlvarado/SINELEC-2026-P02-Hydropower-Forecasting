@@ -147,7 +147,7 @@ def test_attaches_central_static_candidates_but_keeps_unit_meter_on_hold(tmp_pat
     assert bess["static_bridge_status"] == "EXCLUDED_BESS_NO_HYDRO_STATIC_JOIN"
     assert bess["candidate_central_element_id"] == ""
     assert unknown["static_bridge_status"] == "HOLD_NO_DOCUMENTARY_CENTRAL_MAPPING"
-    assert mro["static_check__metadata_entity_name"] == True
+    assert mro["static_check__metadata_entity_name"]
     assert mro["static_ficha_name"] == "FICHA TECNICA DE CENTRAL HIDROELECTRICA"
     assert report["series_with_central_static_candidate"] == 1
     assert report["gold_authorized"] is False
