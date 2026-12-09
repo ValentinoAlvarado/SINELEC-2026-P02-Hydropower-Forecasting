@@ -206,14 +206,8 @@ def build_daily_external_candidate_panel(
     origin_local_date = target["forecast_origin"].dt.tz_convert("America/Lima").dt.date
     not_forecast = origin_local_date >= target[target_date_column]
     if not_forecast.any():
-        pass
-    elif not_forecast.all():
         raise DailyExternalPanelError(
             "Every forecast_origin must precede its target_date in America/Lima."
-        )
-    else:
-        raise DailyExternalPanelError(
-            "Some forecast_origin timestamps do not precede target_date in America/Lima."
         )
 
     observations = _read_and_combine(observation_files, "observation", registry)
