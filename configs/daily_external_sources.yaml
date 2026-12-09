@@ -193,6 +193,37 @@ sources:
     status: ARCHIVE_VINTAGE_RELEVANCE_HOLD
     notes: Preserve forecast issue, operational availability, lead, member and product version. Select the latest issue actually available at the historical forecast origin.
 
+
+  copernicus_dem_basin_morphometry:
+    dataset_id: copernicus_dem_glo30_basin_morphometry_v1
+    source_id: copernicus_dem_glo30
+    data_class: static
+    panel_eligible: false
+    temporal_kind: static
+    product_class: terrain_derived_basin_attributes
+    record_id_recipe: dem_product_version + basin_aoi_id + derived_variable + processing_version
+    spatial_id: basin_aoi_id
+    entity_link_id: basin_id
+    variables: [elevation_mean, elevation_min, elevation_max, mean_slope, hypsometric_mean]
+    temporal_fields: [valid_from, valid_to, available_at]
+    status: NOT_ACQUIRED
+    notes: Candidate static basin descriptors derived from a fixed DEM and approved basin AOIs. Pin DEM release, processing code, vertical datum, CRS, and source cell IDs before use.
+
+  coes_technical_fiche_snapshot:
+    dataset_id: coes_technical_fiche_snapshot_2026_12
+    source_id: coes_sicoes
+    data_class: static_snapshot
+    panel_eligible: false
+    temporal_kind: static
+    product_class: official_technical_sheet_snapshot
+    record_id_recipe: coes_element_id + attribute_key + snapshot_date
+    spatial_id: unit_element_id
+    entity_link_id: coes_unit_element_id
+    variables: [technical_attribute]
+    temporal_fields: [valid_from, valid_to, available_at]
+    status: ACQUIRED_CURRENT_SNAPSHOT_HISTORICAL_VALIDITY_HOLD
+    notes: Uses 2026-12 technical-sheet CSV snapshot. It is not evidence of historical validity or operational availability. Keep separate from canonical plant target until COES identity crosswalk passes.
+
   coes_daily_target:
     dataset_id: coes_official_daily_generation
     source_id: coes
