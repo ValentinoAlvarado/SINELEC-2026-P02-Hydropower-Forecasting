@@ -153,10 +153,16 @@ def normalize_export(
     directory = base / str(manifest["source_id"]) / station_id
     directory.mkdir(parents=True, exist_ok=True)
     normalization_recipe = {
-        "normalizer_version": "1.1.0",
+        "normalizer_version": "1.2.0",
         "dataset_id": dataset_id,
         "source_id": str(manifest["source_id"]),
+        "station_id": station_id,
+        "variable": variable,
+        "declared_unit": unit,
+        "declared_frequency": str(manifest["measurement"].get("declared_frequency") or ""),
         "raw_sha256": raw_hash,
+        "source_import_manifest_sha256": sha256_file(manifest_path),
+        "normalizer_sha256": sha256_file(Path(__file__).resolve()),
         "observed_at_column": observed_at_column,
         "available_at_column": available_at_column,
         "value_column": value_column,
