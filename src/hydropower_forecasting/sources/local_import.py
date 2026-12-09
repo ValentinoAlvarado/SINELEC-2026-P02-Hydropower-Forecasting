@@ -73,6 +73,7 @@ def import_local_export(
     source_file: str | Path,
     repo_root: str | Path,
     metadata: dict[str, Any],
+    dataset_id: str | None = None,
 ) -> dict[str, Any]:
     """Copy an authorized local export byte-for-byte and write a provenance manifest.
 
@@ -135,6 +136,7 @@ def import_local_export(
         "manifest_version": "1.0.0",
         "manifest_path": manifest_relative,
         "source_id": source_id,
+        "dataset_id": dataset_id,
         "institution": institution,
         "acquisition_status": "ACQUIRED",
         "requested_at_utc": requested_at.isoformat(),
