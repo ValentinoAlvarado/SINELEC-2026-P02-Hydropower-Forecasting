@@ -37,6 +37,8 @@ def test_notebook_01_contains_all_source_audit_workflows() -> None:
         "--extract-only",
         "scripts/profile_coes_central_ficha.py",
         "scripts/assess_coes_central_static_features.py",
+        "scripts/ingest_coes_technical_sheet_exports.py",
+        "technical_sheet_exports_manifest.json",
         "scripts/audit_coes_charcani.py",
         "scripts/compare_coes_charcani.py",
         "pd.read_csv",
@@ -59,6 +61,9 @@ def test_notebook_02_contains_series_screening_review_and_gold_gate() -> None:
     for marker in (
         "scripts/analyze_coes_series_readiness.py",
         "scripts/build_coes_series_audit.py",
+        "scripts/build_coes_static_temporal_bridge.py",
+        "P02_COES_static_target_candidate_panel.csv.gz",
+        "static_snapshot_asof_status",
         "scripts/build_coes_gold_daily.py",
         "df_series_screening",
         "df_series_priority",
