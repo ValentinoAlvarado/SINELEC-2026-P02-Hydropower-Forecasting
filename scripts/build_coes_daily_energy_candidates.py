@@ -95,7 +95,7 @@ def _load_verified_semantics(path: str | Path | None) -> dict[str, Any] | None:
         raise ValueError("COES semantics manifest is incomplete; missing: " + ", ".join(missing))
     if str(payload["review_status"]).upper() != "VERIFIED":
         raise ValueError("COES semantics manifest must have review_status=VERIFIED.")
-    if str(payload["information_type"]).strip().casefold() != "active":
+    if str(payload["information_type"]).strip().casefold() not in {"active", "activa"}:
         raise ValueError("Only an explicitly selected active-information parameter can define generation.")
     parameter_class = str(payload["parameter_class"]).strip().upper()
     unit = str(payload["quantity_unit"]).strip()
