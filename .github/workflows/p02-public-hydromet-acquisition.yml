@@ -47,6 +47,12 @@ jobs:
         run: |
           python scripts/acquire_ana_hydrographic_units.py
 
+      - name: Acquire public SENAMHI WFS station geospatial inventory
+        id: senamhi-wfs
+        continue-on-error: true
+        run: |
+          python scripts/acquire_senamhi_station_catalogue.py --max-layers 20 --page-size 1000 --max-features 10000
+
       - name: Acquire SENAMHI PISCOp v3.0 daily precipitation
         id: piscop
         continue-on-error: true
@@ -105,6 +111,19 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+      - name: Upload public SENAMHI station geospatial inventory and provenance
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p02-senamhi-public-station-catalogue-${{ github.run_id }}
+          path: |
+            data/raw/senamhi/**
+            data/interim/senamhi/**
+            data/manifests/senamhi/**
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 7
+
       - name: Upload original PISCOp v3.0 NetCDF and provenance
         if: always()
         uses: actions/upload-artifact@v4
@@ -145,13 +164,16 @@ jobs:
           import json
           from pathlib import Path
           report = json.loads(Path("data/manifests/external/hydromet_acquisition_summary.json").read_text())
-          required = ["ana_hydrographic_units", "piscop_v3", "pisco_arnovic_v1_1"]
+          required = {
+              "ana_hydrographic_units": {"ACQUIRED_CANDIDATE_AOI_GEOMETRY"},
+              "senamhi_station_catalogue": {"ACQUIRED_CANDIDATE_STATION_GEOMETRY"},
+              "piscop_v3": {"ACQUIRED_BRONZE"},
+              "pisco_arnovic_v1_1": {"ACQUIRED_BRONZE"},
+          }
           failed = {
               source: report["source_results"].get(source, {}).get("status", "MISSING")
-              for source in required
-              if report["source_results"].get(source, {}).get("status") not in {
-                  "ACQUIRED_BRONZE", "ACQUIRED_CANDIDATE_AOI_GEOMETRY"
-              }
+              for source, accepted in required.items()
+              if report["source_results"].get(source, {}).get("status") not in accepted
           }
           if failed:
               print("::error::Public hydromet acquisition incomplete: " + json.dumps(failed))
