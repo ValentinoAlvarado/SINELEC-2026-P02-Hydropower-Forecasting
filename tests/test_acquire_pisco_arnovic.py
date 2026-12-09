@@ -87,6 +87,8 @@ def _write_gpkg(path: Path, *, geometry_type: str, srs_id: int = 4326) -> Path:
 def test_validates_daily_simulated_flow_netcdf(monkeypatch, tmp_path):
     monkeypatch.setattr(acquisition, "EXPECTED_TIME_COUNT", 3)
     monkeypatch.setattr(acquisition, "EXPECTED_COMID_COUNT", 2)
+    monkeypatch.setattr(acquisition, "EXPECTED_START", "1981-01-01")
+    monkeypatch.setattr(acquisition, "EXPECTED_END", "1981-01-03")
     path = _write_flow_netcdf(tmp_path / "flow.nc")
 
     result = acquisition.validate_netcdf(path)
