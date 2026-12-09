@@ -233,3 +233,51 @@ def test_existing_bronze_file_requires_matching_previous_manifest(tmp_path):
             )
     finally:
         session.close()
+
+
+def test_validates_current_2025_header_metadata(tmp_path):
+    path = tmp_path / "PISCO_ARNOVIC_v1.1_header_info.txt"
+    path.write_text(
+        """netcdf PISCO_ARNOVIC_v1.1 {
+dimensions:
+    comid = 11913 ;
+    time = 16436 ;
+variables:
+    double time(time) ;
+        time:units = "seconds since 1970-01-01 00:00:00+00:00" ;
+    float flow(time, comid) ;
+        flow:units = "m3/s" ;
+// global attributes:
+        :title = "The PISCO_ARNOVIC product (update 2025)" ;
+}
+""",
+        encoding="utf-8",
+    )
+
+    result = acquisition.validate_header_info(path)
+
+    assert result["declared_time_count"] == 16436
+    assert result["declared_comid_count"] == 11913
+    assert result["declared_flow_units"] == "m3/s"
+    assert result["release_title"] == "The PISCO_ARNOVIC product (update 2025)"
+
+
+def test_rejects_stale_2020_header_for_current_2025_arnovic_release(tmp_path):
+    path = tmp_path / "stale_header_info.txt"
+    path.write_text(
+        """netcdf PISCO_ARNOVIC_v1.1 {
+dimensions:
+    comid = 11913 ;
+    time = 14610 ;
+variables:
+    float flow(time, comid) ;
+        flow:units = "m3/s" ;
+// global attributes:
+        :title = "The PISCO_ARNOVIC product (update 2020)" ;
+}
+""",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(acquisition.AcquisitionError, match="source header metadata"):
+        acquisition.validate_header_info(path)
