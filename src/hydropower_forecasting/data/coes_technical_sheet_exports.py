@@ -252,7 +252,6 @@ def ingest_technical_sheet_exports(
                 "output_dir": str(output)}
 
     classified: dict[str, list[tuple[Path, list[list[str]]]]] = {"central": [], "unit": []}
-    file_stems: dict[str, dict[str, Path]] = {}
     for path in files:
         rows = _read_rows(path)
         kind = _kind(rows, path)
