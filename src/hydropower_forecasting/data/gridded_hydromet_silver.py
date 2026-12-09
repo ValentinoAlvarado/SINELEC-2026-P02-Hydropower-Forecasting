@@ -591,6 +591,11 @@ def build_gridded_hydromet_silver(
     if not 0 < minimum_spatial_coverage <= 1:
         raise GriddedHydrometError("minimum_spatial_coverage must be in (0, 1].")
     root = Path(repo_root).resolve() if repo_root else Path(__file__).resolve().parents[3]
+    dataset_id = {
+        "piscop_v3": "senamhi_piscop_v3_daily_precipitation",
+        "era5_land": "era5_land_reanalysis",
+    }[source_type]
+    source_id = source_type
     manifests = _manifest_paths(manifest_paths, manifest_dirs)
     inputs = _load_verified_inputs(manifests, source_type, root)
     aoi_file = Path(aoi_path).expanduser().resolve()
