@@ -126,6 +126,63 @@ def _inputs(tmp_path, *, duplicate_unit: bool = False):
     ])
     crosswalk_path = tmp_path / "unit_crosswalk.csv"
     crosswalk.to_csv(crosswalk_path, index=False)
+    check_names = [
+        "unit_check__catalog_parent_matches_central",
+        "unit_check__catalog_ficha_is_unit_32",
+        "unit_check__catalog_equicodi_matches_unit_id",
+        "unit_check__central_lista_equipo_unique",
+        "unit_check__central_lista_equipo_parent_matches",
+        "unit_check__central_lista_equipo_hash_matches_central_metadata",
+        "unit_check__central_source_metadata_provenance_present",
+        "unit_check__unit_static_row_exists",
+        "unit_check__unit_metadata_row_exists",
+        "unit_check__unit_static_ficha_is_32",
+        "unit_check__unit_metadata_ficha_is_32",
+        "unit_check__unit_metadata_parent_matches",
+        "unit_check__unit_static_parent_matches",
+        "unit_check__unit_source_hash_agrees",
+        "unit_check__unit_source_file_agrees",
+        "unit_check__unit_company_matches_expected",
+        "unit_check__unit_metadata_name_matches_catalog",
+        "unit_check__catalog_central_scope_present",
+    ]
+    bridge_rows = []
+    for series_id, unit_id, attached in (
+        ("S1", "20", True),
+        ("S2", unit_2, duplicate_unit),
+    ):
+        row = {
+            "source_series_id": series_id,
+            "unit_static_bridge_status": (
+                "ATTACHED_UNIT_STATIC_CANDIDATE_POINT_AND_METER_UNVERIFIED"
+                if attached else "HOLD_NO_EXACT_UNIT_ALIAS_MAPPING"
+            ),
+            "candidate_central_element_id": "100" if attached else "",
+            "candidate_unit_element_id": unit_id if attached else "",
+            "candidate_unit_ficha_id": "32" if attached else "",
+            "unit_validation_failed_checks": "",
+        }
+        row.update({name: attached for name in check_names})
+        bridge_rows.append(row)
+    unit_bridge_path = tmp_path / "P02_COES_series_unit_static_bridge.csv"
+    pd.DataFrame(bridge_rows).to_csv(unit_bridge_path, index=False)
+    unit_bridge_manifest = {
+        "dataset_id": "P02_COES_SERIES_UNIT_STATIC_BRIDGE",
+        "unit_ficha_id_required": 32,
+        "physical_meter_identity_verified": False,
+        "output_files": {
+            unit_bridge_path.name: {
+                "path": str(unit_bridge_path),
+                "bytes": unit_bridge_path.stat().st_size,
+                "sha256": _sha(unit_bridge_path),
+            }
+        },
+    }
+    unit_bridge_manifest_path = tmp_path / "P02_COES_series_unit_static_bridge_manifest.json"
+    unit_bridge_manifest_path.write_text(
+        json.dumps(unit_bridge_manifest), encoding="utf-8"
+    )
+
     static_manifest = {
         "dataset_id": "P02_COES_STATIC_TEMPORAL_CANDIDATE_PANEL",
         "physical_meter_identity_verified": False,
@@ -134,6 +191,12 @@ def _inputs(tmp_path, *, duplicate_unit: bool = False):
         "series_count": 2,
         "unit_static_candidate_series": 1 if not duplicate_unit else 2,
         "unique_units_joined": 1 if not duplicate_unit else 1,
+        "input_files": [{
+            "name": "unit_identity_bridge",
+            "path": str(unit_bridge_path),
+            "bytes": unit_bridge_path.stat().st_size,
+            "sha256": _sha(unit_bridge_path),
+        }],
         "outputs": [_fingerprint(crosswalk_path)],
     }
     static_manifest_path = tmp_path / "static_manifest.json"
@@ -203,6 +266,22 @@ def test_rejects_untracked_crosswalk_output_hash(tmp_path):
     with crosswalk.open("a", encoding="utf-8") as stream:
         stream.write("\n")
     with pytest.raises(UnitTargetCandidateError, match="SHA-256"):
+        build_unit_target_candidates(
+            daily,
+            daily_manifest,
+            crosswalk,
+            static_manifest,
+            tmp_path / "out",
+            semantics,
+        )
+
+
+def test_rejects_static_temporal_crosswalk_without_exact_unit_bridge_input(tmp_path):
+    daily, daily_manifest, crosswalk, static_manifest, semantics = _inputs(tmp_path)
+    body = json.loads(static_manifest.read_text(encoding="utf-8"))
+    body["input_files"] = []
+    static_manifest.write_text(json.dumps(body), encoding="utf-8")
+    with pytest.raises(UnitTargetCandidateError, match="did not consume the exact COES unit identity bridge"):
         build_unit_target_candidates(
             daily,
             daily_manifest,
