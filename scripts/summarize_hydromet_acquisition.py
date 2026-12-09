@@ -131,7 +131,18 @@ def build_summary(root: Path) -> dict[str, Any]:
         except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
             records["ana_hydrographic_units"] = {"status": "INVALID_MANIFEST", "error": str(exc)}
     else:
-        records["ana_hydrographic_units"] = {"status": "NOT_ACQUIRED"}
+        status_path = ana_manifest_dir / "ana_hydrographic_units_acquisition_status.json"
+        status = None
+        if status_path.is_file():
+            try:
+                status = json.loads(status_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError, json.JSONDecodeError):
+                status = None
+        records["ana_hydrographic_units"] = {
+            "status": (status or {}).get("status", "NOT_ACQUIRED"),
+            "error_type": (status or {}).get("error_type"),
+            "acquisition_error": (status or {}).get("error"),
+        }
 
     senamhi_manifest_path = manifests / "senamhi" / "senamhi_station_catalogue_wfs.json"
     if senamhi_manifest_path.is_file():
