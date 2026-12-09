@@ -93,8 +93,11 @@ def _load_verified_semantics(path: str | Path | None) -> dict[str, Any] | None:
     missing = [name for name in required if payload.get(name) in (None, "")]
     if missing:
         raise ValueError("COES semantics manifest is incomplete; missing: " + ", ".join(missing))
-    if str(payload["review_status"]).upper() != "VERIFIED":
-        raise ValueError("COES semantics manifest must have review_status=VERIFIED.")
+    review_status = str(payload["review_status"]).strip().upper()
+    if review_status not in {"VERIFIED", "CORROBORATED_CANDIDATE"}:
+        raise ValueError(
+            "COES semantics manifest must have review_status=VERIFIED or CORROBORATED_CANDIDATE."
+        )
     if str(payload["information_type"]).strip().casefold() not in {"active", "activa"}:
         raise ValueError("Only an explicitly selected active-information parameter can define generation.")
     parameter_class = str(payload["parameter_class"]).strip().upper()
@@ -102,6 +105,7 @@ def _load_verified_semantics(path: str | Path | None) -> dict[str, Any] | None:
     allowed = {
         "ACTIVE_ENERGY_DELIVERED": {"Wh", "kWh", "MWh"},
         "AVERAGE_ACTIVE_POWER_DELIVERED": {"kW", "MW"},
+        "AVERAGE_ACTIVE_POWER_CANDIDATE": {"kW", "MW"},
     }
     if parameter_class not in allowed or unit not in allowed[parameter_class]:
         raise ValueError(
@@ -115,14 +119,48 @@ def _load_verified_semantics(path: str | Path | None) -> dict[str, Any] | None:
         raise ValueError("COES timestamp_semantics must be END_OF_INTERVAL.")
     if str(payload["operating_day_rule"]) != "interval_end_minus_15min_calendar_date":
         raise ValueError("operating_day_rule must be interval_end_minus_15min_calendar_date.")
-    if str(payload["measurement_boundary_status"]).upper() != "VERIFIED":
-        raise ValueError("Measurement boundary must be VERIFIED before deriving a daily target candidate.")
-    for name in (
-        "parameter_evidence_ref", "unit_evidence_ref",
-        "measurement_boundary_evidence_ref",
-    ):
-        if not str(payload[name]).strip():
-            raise ValueError(f"{name} must point to primary source evidence.")
+    boundary_status = str(payload["measurement_boundary_status"]).strip().upper()
+    evidence_fields = ["parameter_evidence_ref", "unit_evidence_ref"]
+    if review_status == "VERIFIED":
+        if boundary_status != "VERIFIED":
+            raise ValueError("A VERIFIED semantics manifest requires a VERIFIED measurement boundary.")
+        evidence_fields.append("measurement_boundary_evidence_ref")
+    else:
+        if boundary_status not in {"UNRESOLVED", "CANDIDATE"}:
+            raise ValueError(
+                "A CORROBORATED_CANDIDATE manifest must preserve boundary status UNRESOLVED or CANDIDATE."
+            )
+        if parameter_class != "AVERAGE_ACTIVE_POWER_CANDIDATE":
+            raise ValueError(
+                "CORROBORATED_CANDIDATE requires parameter_class=AVERAGE_ACTIVE_POWER_CANDIDATE."
+            )
+        if str(payload["parameter_id"]).strip() != "1":
+            raise ValueError("Current portal corroboration only covers parameter_id=1 (Potencia Activa).")
+        if unit != "MW":
+            raise ValueError("Current portal reconciliation only corroborates parameter unit MW.")
+        evidence_fields.extend([
+            "interval_statistic_evidence_ref",
+            "daily_energy_reconciliation_evidence_ref",
+            "timestamp_evidence_ref",
+            "regulatory_metering_evidence_ref",
+            "source_selection_provenance_ref",
+        ])
+        reconciliation = payload.get("empirical_reconciliation") or {}
+        expected_reconciliation = {
+            "rows_examined": 118,
+            "rows_with_96_numeric_slots": 118,
+            "median_abs_difference_mwh": 0.00025,
+            "max_abs_difference_mwh": 0.0035,
+        }
+        for key, expected in expected_reconciliation.items():
+            if reconciliation.get(key) != expected:
+                raise ValueError(
+                    f"empirical_reconciliation.{key} must equal {expected!r} "
+                    "for this corroborated candidate contract."
+                )
+    for name in evidence_fields:
+        if not str(payload.get(name, "")).strip():
+            raise ValueError(f"{name} must point to primary or reproducible project evidence.")
     try:
         reviewed_at = pd.Timestamp(payload["reviewed_at"])
     except (TypeError, ValueError) as exc:
@@ -268,7 +306,11 @@ def build_daily_energy_candidates(
             status = "HOLD_PANEL_COUNT_MISMATCH"
         else:
             energy = sums[key] * _energy_to_mwh_factor(semantics)
-            status = "DERIVED_CANDIDATE_FROM_VERIFIED_INTERVAL_SEMANTICS"
+            status = (
+                "DERIVED_CANDIDATE_FROM_CORROBORATED_PORTAL_SEMANTICS"
+                if semantics["review_status"] == "CORROBORATED_CANDIDATE"
+                else "DERIVED_CANDIDATE_FROM_VERIFIED_INTERVAL_SEMANTICS"
+            )
         records.append({
             "candidate_entity_id": key[0],
             "source_series_id": key[0],
@@ -297,6 +339,9 @@ def build_daily_energy_candidates(
                 semantics.get("measurement_boundary_status", "UNVERIFIED")
                 if semantics else "UNVERIFIED"
             ),
+            "semantics_review_status": semantics.get("review_status", "HOLD") if semantics else "HOLD",
+            "source_selection_status": semantics.get("source_selection_status", "NOT_ESTABLISHED") if semantics else "NOT_ESTABLISHED",
+            "temporal_availability_status": semantics.get("temporal_availability_status", "NOT_ESTABLISHED") if semantics else "NOT_ESTABLISHED",
             "gold_authorized": False,
             "training_authorized": False,
         })
@@ -316,7 +361,22 @@ def build_daily_energy_candidates(
         "rows": len(frame),
         "derived_rows": derived_rows,
         "held_rows": len(frame) - derived_rows,
-        "semantics_status": "VERIFIED" if semantics else "HOLD_SOURCE_SEMANTICS_NOT_VERIFIED",
+        "semantics_status": (
+            semantics.get("review_status", "HOLD") if semantics
+            else "HOLD_SOURCE_SEMANTICS_NOT_VERIFIED"
+        ),
+        "source_selection_status": (
+            semantics.get("source_selection_status", "NOT_ESTABLISHED")
+            if semantics else "NOT_ESTABLISHED"
+        ),
+        "measurement_boundary_status": (
+            semantics.get("measurement_boundary_status", "UNVERIFIED")
+            if semantics else "UNVERIFIED"
+        ),
+        "temporal_availability_status": (
+            semantics.get("temporal_availability_status", "NOT_ESTABLISHED")
+            if semantics else "NOT_ESTABLISHED"
+        ),
         "derivation": (
             {
                 "parameter_id": semantics["parameter_id"],
@@ -333,6 +393,21 @@ def build_daily_energy_candidates(
                     "measurement_boundary": semantics["measurement_boundary_evidence_ref"],
                 },
                 "semantics_manifest_sha256": semantics["_semantics_sha256"],
+                "review_status": semantics["review_status"],
+                "source_selection_status": semantics.get("source_selection_status"),
+                "empirical_reconciliation": semantics.get("empirical_reconciliation"),
+                "measurement_boundary_status": semantics["measurement_boundary_status"],
+                "temporal_availability_status": semantics.get("temporal_availability_status", "NOT_ESTABLISHED"),
+                "evidence_refs": {
+                    name: semantics.get(name)
+                    for name in (
+                        "parameter_evidence_ref", "unit_evidence_ref",
+                        "interval_statistic_evidence_ref", "daily_energy_reconciliation_evidence_ref",
+                        "timestamp_evidence_ref", "regulatory_metering_evidence_ref",
+                        "source_selection_provenance_ref", "measurement_boundary_evidence_ref",
+                    )
+                    if semantics.get(name)
+                },
                 "formula": (
                     "sum(interval_active_energy) with unit conversion"
                     if semantics["parameter_class"] == "ACTIVE_ENERGY_DELIVERED"
