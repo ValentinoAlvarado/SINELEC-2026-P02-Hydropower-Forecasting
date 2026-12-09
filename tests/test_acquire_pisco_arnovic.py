@@ -1,0 +1,186 @@
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from pathlib import Path
+
+import pytest
+from netCDF4 import Dataset, date2num
+
+from scripts import acquire_pisco_arnovic as acquisition
+
+
+def _write_flow_netcdf(
+    path: Path,
+    *,
+    dates: list[date] | None = None,
+    comids: list[int] | None = None,
+    units: str = "m3/s",
+) -> Path:
+    dates = dates or [date(1981, 1, 1), date(1981, 1, 2), date(1981, 1, 3)]
+    comids = comids or [100, 101]
+    with Dataset(path, "w", format="NETCDF4") as dataset:
+        dataset.createDimension("time", len(dates))
+        dataset.createDimension("comid", len(comids))
+        time = dataset.createVariable("time", "i4", ("time",))
+        time.units = "days since 1981-01-01 00:00:00"
+        time.calendar = "standard"
+        time[:] = date2num(dates, units=time.units, calendar=time.calendar)
+        comid = dataset.createVariable("comid", "i4", ("comid",))
+        comid[:] = comids
+        flow = dataset.createVariable("flow", "f4", ("time", "comid"))
+        flow.units = units
+        flow.long_name = "simulated daily discharge"
+        flow[:] = 1.0
+    return path
+
+
+def _write_gpkg(path: Path, *, geometry_type: str, srs_id: int = 4326) -> Path:
+    connection = sqlite3.connect(path)
+    try:
+        connection.executescript(
+            """
+            CREATE TABLE gpkg_contents (
+                table_name TEXT NOT NULL,
+                data_type TEXT NOT NULL,
+                identifier TEXT,
+                description TEXT DEFAULT '',
+                last_change DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                min_x DOUBLE,
+                min_y DOUBLE,
+                max_x DOUBLE,
+                max_y DOUBLE,
+                srs_id INTEGER
+            );
+            CREATE TABLE gpkg_geometry_columns (
+                table_name TEXT NOT NULL,
+                column_name TEXT NOT NULL,
+                geometry_type_name TEXT NOT NULL,
+                srs_id INTEGER NOT NULL,
+                z TINYINT NOT NULL,
+                m TINYINT NOT NULL
+            );
+            CREATE TABLE catchments (
+                fid INTEGER PRIMARY KEY,
+                comid INTEGER NOT NULL,
+                geom BLOB
+            );
+            INSERT INTO gpkg_contents
+                (table_name, data_type, identifier, srs_id)
+                VALUES ('catchments', 'features', 'catchments', 4326);
+            """
+        )
+        connection.execute(
+            "INSERT INTO gpkg_geometry_columns VALUES (?, ?, ?, ?, 0, 0)",
+            ("catchments", "geom", geometry_type, srs_id),
+        )
+        connection.execute(
+            "INSERT INTO catchments (comid, geom) VALUES (?, ?)",
+            (100, b"test-geometry"),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+    return path
+
+
+def test_validates_daily_simulated_flow_netcdf(monkeypatch, tmp_path):
+    monkeypatch.setattr(acquisition, "EXPECTED_TIME_COUNT", 3)
+    monkeypatch.setattr(acquisition, "EXPECTED_COMID_COUNT", 2)
+    path = _write_flow_netcdf(tmp_path / "flow.nc")
+
+    result = acquisition.validate_netcdf(path)
+
+    assert result["format"] == "NetCDF"
+    assert result["variables"]["time"]["start"] == "1981-01-01"
+    assert result["variables"]["time"]["end"] == "1981-01-03"
+    assert result["variables"]["comid"]["unique_count"] == 2
+    assert result["variables"]["flow"]["units"] == "m3/s"
+    assert result["modelled_not_observed"] is True
+
+
+def test_rejects_non_daily_time_axis(monkeypatch, tmp_path):
+    monkeypatch.setattr(acquisition, "EXPECTED_TIME_COUNT", 3)
+    monkeypatch.setattr(acquisition, "EXPECTED_COMID_COUNT", 2)
+    path = _write_flow_netcdf(
+        tmp_path / "flow_gap.nc",
+        dates=[date(1981, 1, 1), date(1981, 1, 2), date(1981, 1, 4)],
+    )
+
+    with pytest.raises(acquisition.AcquisitionError, match="not continuous daily"):
+        acquisition.validate_netcdf(path)
+
+
+def test_rejects_duplicate_comid(monkeypatch, tmp_path):
+    monkeypatch.setattr(acquisition, "EXPECTED_TIME_COUNT", 3)
+    monkeypatch.setattr(acquisition, "EXPECTED_COMID_COUNT", 2)
+    path = _write_flow_netcdf(
+        tmp_path / "flow_duplicate_comid.nc",
+        comids=[100, 100],
+    )
+
+    with pytest.raises(acquisition.AcquisitionError, match="duplicate reach IDs"):
+        acquisition.validate_netcdf(path)
+
+
+def test_rejects_unknown_flow_units(monkeypatch, tmp_path):
+    monkeypatch.setattr(acquisition, "EXPECTED_TIME_COUNT", 3)
+    monkeypatch.setattr(acquisition, "EXPECTED_COMID_COUNT", 2)
+    path = _write_flow_netcdf(tmp_path / "flow_bad_units.nc", units="mm/day")
+
+    with pytest.raises(acquisition.AcquisitionError, match="Unexpected simulated flow units"):
+        acquisition.validate_netcdf(path)
+
+
+def test_validates_river_network_geopackage(tmp_path):
+    path = _write_gpkg(tmp_path / "river.gpkg", geometry_type="MULTILINESTRING")
+
+    result = acquisition.validate_gpkg(path, "river_network")
+
+    assert result["format"] == "GeoPackage"
+    assert result["integrity_check"] == "ok"
+    assert result["layers"][0]["feature_count"] == 1
+    assert result["layers"][0]["srs_id"] == 4326
+
+
+def test_validates_catchment_geopackage(tmp_path):
+    path = _write_gpkg(tmp_path / "catchments.gpkg", geometry_type="MULTIPOLYGON")
+
+    result = acquisition.validate_gpkg(path, "catchments")
+
+    assert result["layers"][0]["geometry_type"] == "MULTIPOLYGON"
+
+
+def test_rejects_wrong_geopackage_geometry_type(tmp_path):
+    path = _write_gpkg(tmp_path / "wrong.gpkg", geometry_type="POINT")
+
+    with pytest.raises(acquisition.AcquisitionError, match="no line geometry"):
+        acquisition.validate_gpkg(path, "river_network")
+
+
+def test_rejects_non_wgs84_geopackage(tmp_path):
+    path = _write_gpkg(tmp_path / "wrong_crs.gpkg", geometry_type="LINESTRING", srs_id=32718)
+
+    with pytest.raises(acquisition.AcquisitionError, match="expected EPSG:4326"):
+        acquisition.validate_gpkg(path, "river_network")
+
+
+def test_existing_bronze_file_requires_matching_previous_manifest(tmp_path):
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    raw = raw_dir / "riv_pisco_arnovic_v1.1.gpkg"
+    raw.write_bytes(b"previous raw")
+    destination = raw_dir / "copy.gpkg"
+    destination.write_bytes(b"previous raw")
+    session = __import__("requests").Session()
+    try:
+        with pytest.raises(acquisition.AcquisitionError, match="prior manifest"):
+            acquisition.download_file(
+                session,
+                "riv_pisco_arnovic_v1.1.gpkg",
+                destination,
+                expected_size=len(b"previous raw"),
+                timeout=5,
+            )
+    finally:
+        session.close()
