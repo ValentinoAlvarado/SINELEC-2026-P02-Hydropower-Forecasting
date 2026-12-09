@@ -84,6 +84,7 @@ def test_gold_rejects_unverified_or_wrong_unit_target(tmp_path):
     source = tmp_path / "energy.csv"
     pd.DataFrame([{
         "date": "2025-01-01", "company_id": "1", "plant_id": "P", "unit_id": "U",
+        "canonical_unit_id": "COES:UNIT:U", "canonical_plant_id": "COES:PLANT:P",
         "generation_energy_mwh": 10, "energy_unit": "MW", "source_file": "a.csv",
         "source_sha256": "abc", "observed_at": "2025-01-02T00:00:00Z",
         "available_at": "2025-01-02T01:00:00Z", "measurement_boundary": "UNVERIFIED", "measurement_boundary_status": "PENDING",
@@ -104,6 +105,7 @@ def test_gold_converts_verified_wh_to_canonical_mwh_without_power_substitution(t
     source = tmp_path / "energy.csv"
     pd.DataFrame([{
         "date": "2025-01-01", "company_id": "1", "plant_id": "P", "unit_id": "U",
+        "canonical_unit_id": "COES:UNIT:U", "canonical_plant_id": "COES:PLANT:P",
         "generation_energy_mwh": 250000, "energy_unit": "Wh",
         "source_file": str(source_record), "source_sha256": digest,
         "observed_at": "2025-01-02T00:00:00Z", "available_at": "2025-01-02T01:00:00Z",
