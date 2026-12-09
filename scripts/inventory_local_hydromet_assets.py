@@ -29,7 +29,8 @@ EXCLUDED_DIRS = {
     ".pytest_cache", ".ruff_cache", ".mypy_cache", ".ipynb_checkpoints",
     "site-packages", ".tox", ".nox",
 }
-MAX_FILES = 500
+DEFAULT_MAX_FILES = 5_000
+IGNORED_FILENAMES = {"local_hydromet_inventory.json"}
 MAX_ARCHIVE_MEMBERS = 80
 
 
@@ -51,6 +52,12 @@ def source_class(path_text: str, source_id: str = "") -> str:
         return "senamhi"
     if "snirh" in text or re.search(r"(^|[/_.-])ana([/_.-]|$)", text):
         return "ana"
+    if "minem" in text or "ministerio de energia y minas" in text:
+        return "minem"
+    if "osinergmin" in text or "osinerg" in text:
+        return "osinergmin"
+    if "coes" in text or "sicoes" in text or "comite de operacion economica" in text:
+        return "coes"
     if "geojson" in text or "basin_aoi" in text or "cuenca" in text:
         return "basin_aoi"
     return "unclassified"
@@ -185,8 +192,10 @@ def _zip_metadata(path: Path) -> dict[str, Any]:
             "bytes": item.file_size,
             "source_class": source_class(item.filename),
         } for item in candidates[:MAX_ARCHIVE_MEMBERS]]
+        member_counts = Counter(item["source_class"] for item in candidates)
         return {
             "candidate_member_count": len(candidates),
+            "candidate_member_counts_by_source": dict(sorted(member_counts.items())),
             "members": members,
             "members_truncated": len(candidates) > MAX_ARCHIVE_MEMBERS,
             "inspection_status": "MEMBER_NAMES_ONLY_NOT_EXTRACTED",
@@ -247,18 +256,37 @@ def _iter_supported_files(root: Path):
             if path.suffix.casefold() in SUPPORTED_SUFFIXES:
                 yield path
 
+def default_inventory_roots(repo_root: str | Path = ROOT) -> list[Path]:
+    base = Path(repo_root).resolve()
+    candidates = [
+        base / "data",
+        base / "restore_phase3",
+        base / "restore_minem_capacity",
+        base / "integration-inspection",
+    ]
+    candidates.extend(sorted(base.glob("*.zip")))
+    existing = [path for path in candidates if path.exists()]
+    return list(dict.fromkeys(path.resolve() for path in existing))
+
+
 def inventory_roots(
     roots: list[str | Path],
     repo_root: str | Path = ROOT,
     include_hash: bool = False,
+    max_files: int = DEFAULT_MAX_FILES,
 ) -> dict[str, Any]:
+    if max_files < 1:
+        raise ValueError("max_files must be a positive integer.")
     base = Path(repo_root).resolve()
     resolved_roots = [Path(item).expanduser().resolve() for item in roots]
     assets: list[dict[str, Any]] = []
     issues: list[dict[str, str]] = []
     seen: set[Path] = set()
+    limit_reached = False
 
     for root in resolved_roots:
+        if limit_reached:
+            break
         if not root.exists():
             issues.append({"path": str(root), "issue": "ROOT_NOT_FOUND"})
             continue
@@ -267,27 +295,37 @@ def inventory_roots(
         for path in _iter_supported_files(root):
             try:
                 resolved = path.resolve()
-                if resolved in seen:
+                if resolved in seen or resolved.name.casefold() in IGNORED_FILENAMES:
                     continue
                 seen.add(resolved)
                 assets.append(inspect_asset(resolved, base, include_hash))
             except (OSError, PermissionError) as exc:
                 issues.append({"path": str(path), "issue": f"{type(exc).__name__}: {exc}"})
-            if len(assets) >= MAX_FILES:
-                issues.append({"path": str(root), "issue": f"ASSET_LIMIT_REACHED_{MAX_FILES}"})
+            if len(assets) >= max_files:
+                limit_reached = True
+                issues.append({
+                    "path": str(root),
+                    "issue": f"ASSET_LIMIT_REACHED_{max_files}; increase --max-files or narrow --root",
+                })
                 break
 
     counts = Counter(item["source_class"] for item in assets)
+    member_counts: Counter[str] = Counter()
+    for item in assets:
+        member_counts.update(item.get("candidate_member_counts_by_source", {}))
     manifest_assets = [
         item for item in assets
         if item.get("json_type") == "SOURCE_MANIFEST"
     ]
     return {
-        "schema_version": "1.0.0",
+        "schema_version": "1.1.0",
         "generated_at_utc": datetime.now(UTC).isoformat(),
         "roots_scanned": [str(item) for item in resolved_roots],
         "asset_count": len(assets),
+        "asset_limit": max_files,
+        "asset_limit_reached": limit_reached,
         "source_class_counts": dict(sorted(counts.items())),
+        "archive_member_counts_by_source": dict(sorted(member_counts.items())),
         "manifest_count": len(manifest_assets),
         "manifests_with_missing_raw": [
             {
@@ -331,14 +369,20 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--root", action="append", dest="roots",
-        help="Directory or file to inventory. Repeat for extra local data folders; defaults to repository root.",
+        help="Directory or file to inventory. Repeat to add external paths; defaults to data/, restoration folders and top-level ZIPs.",
+    )
+    parser.add_argument(
+        "--max-files", type=int, default=DEFAULT_MAX_FILES,
+        help=f"Maximum total number of assets inspected (default: {DEFAULT_MAX_FILES}).",
     )
     parser.add_argument("--hash", action="store_true", help="Compute SHA-256 for each discovered file; may take time for large NetCDFs.")
     parser.add_argument("--output", type=Path, help="Optional JSON output path. No file is written by default.")
     args = parser.parse_args(argv)
 
-    roots = args.roots or [str(ROOT)]
-    report = inventory_roots(roots, repo_root=ROOT, include_hash=args.hash)
+    roots = [Path(item) for item in args.roots] if args.roots else default_inventory_roots(ROOT)
+    if not roots:
+        parser.error("No default source folders or ZIP files were found; pass one or more --root paths.")
+    report = inventory_roots(roots, repo_root=ROOT, include_hash=args.hash, max_files=args.max_files)
     rendered = json.dumps(report, ensure_ascii=False, indent=2)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)

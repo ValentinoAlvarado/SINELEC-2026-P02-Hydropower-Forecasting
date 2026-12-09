@@ -73,3 +73,47 @@ def test_inventory_skips_virtual_environments_and_cache_dirs(tmp_path):
 
     report = inventory_roots([tmp_path], repo_root=tmp_path)
     assert [item["filename"] for item in report["assets"]] == ["visible.csv"]
+
+
+def test_inventory_uses_distinct_source_classes_for_existing_power_sources():
+    from scripts.inventory_local_hydromet_assets import source_class
+
+    assert source_class("data/raw/coes/generation.csv") == "coes"
+    assert source_class("restore_minem_capacity/minem_capacity.xlsx") == "minem"
+    assert source_class("outputs/OSINERGMIN/plants.csv") == "osinergmin"
+    assert source_class("data/raw/external/era5_land/temperature.nc") == "era5_land"
+
+
+def test_default_roots_prioritize_data_restore_directories_and_archives(tmp_path):
+    from scripts.inventory_local_hydromet_assets import default_inventory_roots
+
+    (tmp_path / "data").mkdir()
+    (tmp_path / "restore_phase3").mkdir()
+    (tmp_path / "restore_minem_capacity").mkdir()
+    (tmp_path / "integration-inspection").mkdir()
+    (tmp_path / "source_bundle.zip").write_bytes(b"not-a-valid-zip")
+    roots = default_inventory_roots(tmp_path)
+
+    assert [path.name for path in roots] == [
+        "data", "restore_phase3", "restore_minem_capacity",
+        "integration-inspection", "source_bundle.zip",
+    ]
+
+
+def test_inventory_limit_is_global_and_reported(tmp_path):
+    for index in range(4):
+        (tmp_path / f"source_{index}.csv").write_text("date,value\n", encoding="utf-8")
+
+    report = inventory_roots([tmp_path], repo_root=tmp_path, max_files=2)
+    assert report["asset_count"] == 2
+    assert report["asset_limit"] == 2
+    assert report["asset_limit_reached"] is True
+    assert any("ASSET_LIMIT_REACHED_2" in issue["issue"] for issue in report["issues"])
+
+
+def test_inventory_does_not_inventory_its_own_previous_json_report(tmp_path):
+    (tmp_path / "station_senamhi.csv").write_text("date,rain\n", encoding="utf-8")
+    (tmp_path / "local_hydromet_inventory.json").write_text("{}", encoding="utf-8")
+
+    report = inventory_roots([tmp_path], repo_root=tmp_path)
+    assert [asset["filename"] for asset in report["assets"]] == ["station_senamhi.csv"]

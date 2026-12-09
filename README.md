@@ -393,3 +393,6 @@ Los adaptadores conservan originales autorizados, registran procedencia y normal
 ## Inventario local de fuentes hidrometeorológicas
 
 Antes de volver a adquirir o copiar fuentes, identifica qué CSV, Excel, NetCDF, GeoJSON, manifiestos y ZIP ya existen localmente con `python scripts/inventory_local_hydromet_assets.py`. El diagnóstico solo devuelve encabezados/metadatos estructurales, rutas y tamaños; no exporta filas de observaciones ni modifica originales. Véase [docs/LOCAL_HYDROMET_ASSET_INVENTORY.md](docs/LOCAL_HYDROMET_ASSET_INVENTORY.md).
+
+
+El inventario local de fuentes ahora prioriza `data/`, los directorios de restauración y los ZIP, con límite configurable de 5000 activos. Evita el auto-inventario del JSON anterior; véase [docs/LOCAL_HYDROMET_ASSET_INVENTORY.md](docs/LOCAL_HYDROMET_ASSET_INVENTORY.md).
