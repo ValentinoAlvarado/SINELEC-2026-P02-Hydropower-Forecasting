@@ -74,7 +74,7 @@ def _write_inputs(tmp_path):
             "entity_id": 277,
             "entity_name": "C.H. MANTARO",
             "company": "ELECTROPERU",
-            "ficha_name": "C.H. MANTARO",
+            "ficha_name": "FICHA TECNICA DE CENTRAL HIDROELECTRICA",
             "source_file": "coes_hydro_277.json",
             "source_sha256": "a" * 64,
         },
@@ -83,7 +83,7 @@ def _write_inputs(tmp_path):
             "entity_id": 17551,
             "entity_name": "C.H. YARUCAYA",
             "company": "HUAURA POWER GROUP S.A.",
-            "ficha_name": "C.H. YARUCAYA",
+            "ficha_name": "FICHA TECNICA DE CENTRAL HIDROELECTRICA",
             "source_file": "coes_hydro_17551.json",
             "source_sha256": "b" * 64,
         },
@@ -147,6 +147,8 @@ def test_attaches_central_static_candidates_but_keeps_unit_meter_on_hold(tmp_pat
     assert bess["static_bridge_status"] == "EXCLUDED_BESS_NO_HYDRO_STATIC_JOIN"
     assert bess["candidate_central_element_id"] == ""
     assert unknown["static_bridge_status"] == "HOLD_NO_DOCUMENTARY_CENTRAL_MAPPING"
+    assert mro["static_check__metadata_entity_name"] == True
+    assert mro["static_ficha_name"] == "FICHA TECNICA DE CENTRAL HIDROELECTRICA"
     assert report["series_with_central_static_candidate"] == 1
     assert report["gold_authorized"] is False
     assert report["training_authorized"] is False
