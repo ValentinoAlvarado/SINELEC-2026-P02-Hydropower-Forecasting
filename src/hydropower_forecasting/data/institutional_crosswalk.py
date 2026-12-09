@@ -6,6 +6,7 @@ from typing import Any
 ALLOWED_STATUS = {"CANDIDATE", "HOLD", "VALIDATED", "REJECTED"}
 HYDRO_METHODS = {
     "official_basin_membership",
+    "official_basin_polygon_v1",
     "river_network_connectivity",
     "reservoir_intake_document",
     "engineering_document",
