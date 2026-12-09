@@ -203,12 +203,17 @@ def _validate_feature_collection(
             )
         name = next((
             str(value).strip() for key, value in properties.items()
-            if re.search(r"(name|nombre|estacion|estación)", str(key), flags=re.IGNORECASE)
+            if re.search(
+                r"(?:^|_)(?:name|nombre)(?:_|$)|station_name|nombre_estacion|nombre_estación",
+                str(key),
+                flags=re.IGNORECASE,
+            )
             and value not in (None, "")
         ), "")
         station_code = next((
             str(value).strip() for key, value in properties.items()
-            if re.search(r"(codigo|código|code|id_est|cod_est)", str(key), flags=re.IGNORECASE)
+            if re.search(r"(codigo|código|code|id_est|cod_est|station_id)", str(key), flags=re.IGNORECASE)
+            and not re.search(r"(name|nombre)", str(key), flags=re.IGNORECASE)
             and value not in (None, "")
         ), "")
         rows.append({
