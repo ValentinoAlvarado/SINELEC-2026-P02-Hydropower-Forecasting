@@ -82,7 +82,10 @@ def build_forecast_origin_targets(
     if len(set(horizons)) != len(horizons):
         raise ForecastOriginTargetError("Duplicate horizons are not allowed.")
 
-    inputs = {"daily_gold": _fingerprint(source)}
+    inputs = {
+        "daily_gold": _fingerprint(source),
+        "builder_implementation": _fingerprint(Path(__file__).resolve()),
+    }
     parameters = {"horizons_days": sorted(horizons), "timezone": timezone}
     if not force:
         cached = _valid_cache(manifest_path, output, inputs, parameters)
