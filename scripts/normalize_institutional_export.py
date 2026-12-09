@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -83,6 +85,10 @@ def normalize_export(
         if available_at_column
         else pd.Series(pd.NaT, index=source.index, dtype="datetime64[ns, UTC]")
     )
+    if available_at_column and (available < observed).any():
+        raise ValueError(
+            "available_at precedes observed_at; verify source timestamp semantics before normalization."
+        )
     raw_values = source[value_column].astype(str).str.strip()
     trace_mask = pd.Series(False, index=source.index)
     if trace_code is not None:
@@ -115,7 +121,17 @@ def normalize_export(
     station_id = str(manifest["request"]["station_id"])
     variable = str(manifest["measurement"]["declared_variable"])
     unit = str(manifest["measurement"]["declared_unit"])
+    dataset_id = str(manifest.get("dataset_id") or manifest.get("source_id") or "")
+    if not dataset_id:
+        raise ValueError("Import manifest must contain dataset_id or source_id.")
+    record_ids = [
+        hashlib.sha256(
+            f"{dataset_id}|{station_id}|{variable}|{stamp.isoformat()}|{raw_hash}".encode("utf-8")
+        ).hexdigest()
+        for stamp in observed
+    ]
     silver = pd.DataFrame({
+        "dataset_id": dataset_id,
         "entity_id": station_id,
         "station_id": station_id,
         "basin_id": manifest["request"].get("basin_id"),
@@ -127,6 +143,8 @@ def normalize_export(
             lambda value: value.isoformat() if pd.notna(value) else ""
         ),
         "source_id": manifest["source_id"],
+        "source_record_id": record_ids,
+        "source_record_id_method": "sha256(dataset_id|station_id|variable|observed_at|raw_file_sha256)",
         "quality_flag": quality,
         "source_record_number": range(2, len(source) + 2),
         "source_sha256": raw_hash,
@@ -134,12 +152,49 @@ def normalize_export(
     base = Path(output_root) if output_root else ROOT / "data" / "interim" / "multisource"
     directory = base / str(manifest["source_id"]) / station_id
     directory.mkdir(parents=True, exist_ok=True)
-    stem = f"{variable}_{raw_hash[:12]}"
+    normalization_recipe = {
+        "normalizer_version": "1.1.0",
+        "dataset_id": dataset_id,
+        "source_id": str(manifest["source_id"]),
+        "raw_sha256": raw_hash,
+        "observed_at_column": observed_at_column,
+        "available_at_column": available_at_column,
+        "value_column": value_column,
+        "source_timezone": timezone,
+        "trace_code": trace_code,
+        "missing_codes": list(missing_codes),
+    }
+    recipe_sha256 = hashlib.sha256(
+        json.dumps(normalization_recipe, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    ).hexdigest()
+    stem = f"{variable}_{raw_hash[:12]}_{recipe_sha256[:8]}"
     output_path = directory / f"{stem}.csv"
     sidecar_path = directory / f"{stem}.manifest.json"
+
     if output_path.exists() or sidecar_path.exists():
-        raise FileExistsError("Silver output exists; refusing to overwrite a prior normalization.")
-    silver.to_csv(output_path, index=False)
+        if not output_path.is_file() or not sidecar_path.is_file():
+            raise FileExistsError(
+                "Incomplete Silver cache (CSV/sidecar mismatch); inspect it manually before rebuilding."
+            )
+        cached = json.loads(sidecar_path.read_text(encoding="utf-8"))
+        cached_hash = sha256_file(output_path)
+        if (
+            cached.get("normalization_recipe") == normalization_recipe
+            and cached.get("output_sha256") == cached_hash
+            and cached.get("output_bytes") == output_path.stat().st_size
+        ):
+            cached["execution_status"] = "REUSED_VALID_CACHE"
+            return cached
+        raise FileExistsError(
+            "Silver output exists with a different recipe or invalid checksum; "
+            "preserve it and select a new output_root."
+        )
+
+    temporary_output = output_path.with_suffix(output_path.suffix + ".tmp")
+    silver.to_csv(temporary_output, index=False)
+    output_sha256 = sha256_file(temporary_output)
+    output_bytes = temporary_output.stat().st_size
+    os.replace(temporary_output, output_path)
     resolved_output = output_path.resolve()
     try:
         output_reference = resolved_output.relative_to(root.resolve()).as_posix()
@@ -154,9 +209,11 @@ def normalize_export(
     )
     report = {
         "normalization_status": "NORMALIZED",
+        "execution_status": "BUILT",
         "quality_status": quality_status,
         "availability_status": "EXPLICIT_COLUMN_NORMALIZED" if available_at_column else "NOT_ESTABLISHED",
         "source_id": manifest["source_id"],
+        "dataset_id": dataset_id,
         "station_id": station_id,
         "basin_id": manifest["request"].get("basin_id"),
         "variable": variable,
@@ -164,6 +221,7 @@ def normalize_export(
         "frequency": frequency_label,
         "timezone_used": timezone,
         "raw_sha256": raw_hash,
+        "normalization_recipe": normalization_recipe,
         "source_rows": len(source),
         "normalized_rows": len(silver),
         "observed_period_utc": {
@@ -178,9 +236,16 @@ def normalize_export(
         "unit_conversions_applied": False,
         "imputation_applied": False,
         "output": output_reference,
+        "output_bytes": output_bytes,
+        "output_sha256": output_sha256,
         "training_authorized": False,
     }
-    sidecar_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    temporary_sidecar = sidecar_path.with_suffix(sidecar_path.suffix + ".tmp")
+    temporary_sidecar.write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    os.replace(temporary_sidecar, sidecar_path)
     return report
 
 
