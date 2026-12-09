@@ -12,6 +12,8 @@ on:
       - scripts/acquire_ana_hydrographic_units.py
       - scripts/acquire_ana_hydrographic_units_idep.py
       - scripts/acquire_senamhi_station_catalogue.py
+      - tests/test_acquire_pisco_arnovic.py
+      - tests/test_acquire_ana_hydrographic_units_idep.py
 
 permissions:
   contents: read
@@ -122,3 +124,22 @@ jobs:
             echo "Artifacts contain original source bytes and manifests. Station inventories are not observations; PISCO-ARNOVIC is modelled discharge."
             echo "Gold and model training remain HOLD."
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Fail run when any public source acquisition did not validate
+        if: always()
+        env:
+          PISCOP: ${{ steps.piscop.outcome }}
+          PISCO_ARNOVIC: ${{ steps.arnovic.outcome }}
+          ANA_BASINS: ${{ steps.ana_basins.outcome }}
+          SENAMHI_WFS: ${{ steps.senamhi_wfs.outcome }}
+        run: |
+          failed=()
+          [[ "$PISCOP" == "success" ]] || failed+=("PISCOp=$PISCOP")
+          [[ "$PISCO_ARNOVIC" == "success" ]] || failed+=("PISCO-ARNOVIC=$PISCO_ARNOVIC")
+          [[ "$ANA_BASINS" == "success" ]] || failed+=("ANA_IDEP=$ANA_BASINS")
+          [[ "$SENAMHI_WFS" == "success" ]] || failed+=("SENAMHI_WFS=$SENAMHI_WFS")
+          if (( ${#failed[@]} )); then
+            printf '::error::Hydromet acquisition incomplete: %s\\n' "${failed[*]}"
+            exit 1
+          fi
+          echo "All required public source acquisition steps completed successfully."
