@@ -10,6 +10,7 @@ on:
       - scripts/acquire_piscop_v3.py
       - scripts/acquire_pisco_arnovic.py
       - scripts/acquire_ana_hydrographic_units.py
+      - scripts/acquire_ana_hydrographic_units_idep.py
       - scripts/acquire_senamhi_station_catalogue.py
 
 permissions:
@@ -65,10 +66,10 @@ jobs:
           compression-level: 0
           retention-days: 14
 
-      - name: Acquire ANA official Pfafstetter polygons (bounded)
+      - name: Acquire ANA official Pfafstetter polygons from public IDEP FeatureServer
         id: ana_basins
         continue-on-error: true
-        run: timeout --signal=TERM --kill-after=30s 8m python scripts/acquire_ana_hydrographic_units.py
+        run: timeout --signal=TERM --kill-after=30s 20m python scripts/acquire_ana_hydrographic_units_idep.py --page-size 1000 --timeout 120
       - name: Upload ANA polygons and provenance immediately
         if: always()
         uses: actions/upload-artifact@v4
@@ -76,6 +77,7 @@ jobs:
           name: p02-ana-pfafstetter-${{ github.run_id }}
           path: |
             data/raw/ana/hydrographic_units/**
+            data/raw/ana/hydrographic_units_idep/**
             data/interim/ana/hydrographic_units/**
             data/manifests/ana/ana_hydrographic_units_manifest.json
           if-no-files-found: warn
