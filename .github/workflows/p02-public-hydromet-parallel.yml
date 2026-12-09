@@ -81,7 +81,7 @@ jobs:
             data/raw/ana/hydrographic_units/**
             data/raw/ana/hydrographic_units_idep/**
             data/interim/ana/hydrographic_units/**
-            data/manifests/ana/ana_hydrographic_units_manifest.json
+            data/manifests/ana/**
           if-no-files-found: warn
           compression-level: 0
           retention-days: 14
