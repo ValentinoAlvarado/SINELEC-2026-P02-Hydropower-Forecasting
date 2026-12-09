@@ -136,7 +136,7 @@ def test_normalizer_builds_observations_without_inventing_availability(tmp_path)
 def test_normalizer_reuses_matching_silver_cache_and_emits_product_ids(tmp_path):
     manifest = _manifest(
         tmp_path,
-        "date,released_at,rain\\n2020-01-01,2020-01-02T06:00:00-05:00,1.5\\n"
+        "date,released_at,rain\n2020-01-01,2020-01-02T06:00:00-05:00,1.5\\n"
         "2020-01-02,2020-01-03T06:00:00-05:00,2.0\\n",
     )
     kwargs = {
@@ -161,7 +161,7 @@ def test_normalizer_reuses_matching_silver_cache_and_emits_product_ids(tmp_path)
 def test_normalizer_rejects_availability_before_observation(tmp_path):
     manifest = _manifest(
         tmp_path,
-        "date,released_at,rain\\n2020-01-02,2020-01-01T06:00:00-05:00,1.5\\n",
+        "date,released_at,rain\n2020-01-02,2020-01-01T06:00:00-05:00,1.5\\n",
     )
     with pytest.raises(ValueError, match="available_at precedes observed_at"):
         normalize_export(
