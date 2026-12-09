@@ -81,34 +81,35 @@ canónicos de producto/versión están en `configs/daily_external_sources.yaml`.
   `VALIDATED`, versionado, documentado y con vigencia explícita. Las observaciones no
   resueltas se conservan separadas.
 - **Adquisición pública ANA/SENAMHI:** el workflow
-  `.github/workflows/p02-public-hydromet-acquisition.yml` se ejecuta automáticamente
-  al actualizar esta rama y también admite `workflow_dispatch`. Descarga los catálogos
-  geográficos ANA (inventario nacional y Mantaro), la geometría oficial Pfafstetter y
-  los productos públicos PISCOp v3.0 y PISCO-ARNOVIC v1.1. Los originales y sus
-  manifiestos/checksums se publican como artefactos GitHub Actions separados por fuente.
+  `.github/workflows/p02-public-hydromet-parallel.yml` se ejecuta en push a los scripts
+  de adquisición de esta rama y también admite `workflow_dispatch`. Descarga y valida
+  PISCOp, PISCO-ARNOVIC, polígonos ANA/IDEP e inventario geoespacial WFS de SENAMHI.
+  Publica originales y manifiestos como artefactos separados de GitHub Actions. El job
+  termina en failure si una fuente obligatoria no supera su validación.
 - **PISCOp v3.0:** `scripts/acquire_piscop_v3.py` verifica identidad/versión Figshare,
-  licencia declarada por el archivo, byte count, MD5, SHA-256 y el eje diario NetCDF
-  1981–2025. Es precipitación gridded, no aforo. La publicación de 2026 impide asumir
-  disponibilidad histórica en orígenes 2018–2025.
-- **PISCO-ARNOVIC v1.1:** `scripts/acquire_pisco_arnovic.py` descarga el NetCDF de caudal
-  simulado diario (11 913 COMID, 1981–2020) y los GeoPackages de red fluvial/cuencas.
-  Comprueba integridad, unidades, continuidad temporal, IDs COMID, CRS y SHA-256.
-  Es una simulación hidrológica calibrada con 43 estaciones, no las observaciones de esas
-  estaciones; no se mezcla con aforos ANA/SENAMHI.
+  byte count, MD5, SHA-256 y el eje diario NetCDF 1981–2025. El archivo carece de una
+  coordenada CF de tiempo; el adaptador utiliza el eje único de 16 436 capas y el periodo
+  del catálogo oficial, dejando ese fundamento temporal en el manifiesto. Es precipitación
+  gridded, no aforo. La publicación de 2026 impide asumir disponibilidad histórica en
+  orígenes 2018–2025.
+- **PISCO-ARNOVIC v1.1:** `scripts/acquire_pisco_arnovic.py` descarga cuatro componentes
+  de THREDDS: encabezado de fuente, NetCDF de caudal simulado diario y GeoPackages de red
+  fluvial/cuencas. El encabezado del NetCDF acredita el update 2025, 16 436 días
+  (1981–2025), 11 913 COMID y `flow` en m³/s; el README heredado del recurso aún dice
+  1981–2020 y no refleja el NetCDF actualizado. La calibración documentada permanece
+  1981–2020 con 43 aforos. Es simulación ARNO/VIC + RAPID, no observación de caudal.
 - **ANA:** `scripts/acquire_ana_station_catalogs.py` descarga inventarios de estaciones
-  candidatos; `scripts/acquire_ana_hydrographic_units.py` descarga los polígonos
-  Pfafstetter. Ninguno contiene series de aforo. Las observaciones históricas ANA siguen
-  sujetas a exportación/acceso ONRH/SADHO por estación y parámetro.
-- **SENAMHI observacional:** se dispone de dos vías. La API REST del Observatorio
-  requiere cuenta aprobada, API key e IP pública autorizada. Para adquisición local,
-  Garúa 0.32.0 abre el navegador de Windows y descarga el CSV oficial de la estación:
-  instalar con `python -m pip install "garua==0.32.0"`, buscar el código con
-  `garua --search <nombre>` y ejecutar
-  `python scripts/acquire_senamhi_garua_export.py --station <CODIGO> --metadata <JSON>`.
-  La guía y plantilla están en `docs/SENAMHI_GARUA_STATION_OBSERVATIONS.md` y
-  `templates/senamhi_garua_request_template.json`. El wrapper conserva el CSV RAW y su
-  SHA-256. Cualquier desafío Turnstile se resuelve manualmente en el navegador local;
-  no hay bypass automatizado.
+  candidatos. Para los polígonos Pfafstetter, `scripts/acquire_ana_hydrographic_units_idep.py`
+  usa las capas públicas 7 y 8 del FeatureServer IDEP/GeoIDEP, conserva páginas GeoJSON,
+  códigos `CODIGO`, jerarquía `NIVEL1–NIVEL7`, áreas y SHA-256. Sustituye el ZIP de
+  `geosnirh.ana.gob.pe`, que agotó el timeout. Los polígonos son AOI candidatos, no
+  observaciones ni una asignación automática de centrales a cuencas. Las observaciones
+  históricas ANA siguen sujetas a exportación/acceso ONRH/SADHO.
+- **SENAMHI inventario geográfico:** `scripts/acquire_senamhi_station_catalogue.py`
+  descargó 5 343 puntos candidatos de capas WFS específicas de estaciones/SEMAP. Conserva
+  GeoJSON fuente y metadata con hash. No son registros de precipitación, temperatura o
+  caudal. Para observaciones históricas se dispone de API REST autorizada o descarga local
+  Garúa 0.32.0 con navegador e interacción humana.
 - **ERA5-Land:** el workflow `.github/workflows/era5-land-acquisition.yml` ya permite
   adquisición por CDS API, pero requiere el secret `CDSAPI_KEY`, aceptación manual de
   términos y un AOI/periodo/variables aprobados.
