@@ -51,10 +51,11 @@ Si el proveedor no entrega disponibilidad histórica, no se inventa a partir de 
 
 ### 4. SENAMHI PISCOp v3.0 — precipitación gridded
 
-El artículo publicado el 17 de noviembre de 2026 declara PISCOp v3.0 públicamente disponible en NetCDF, escala diaria/mensual, cobertura 1981–2025 y resolución espacial 0.1°. Repositorio indicado por los autores: https://doi.org/10.6084/m9.figshare.32411886.v2
+SENAMHI anunció públicamente PISCOp v3.0 el 28 de mayo de 2026; el artículo científico posterior declara el dataset públicamente disponible en NetCDF, escala diaria/mensual, cobertura 1981–2025 y resolución espacial 0.1°. Repositorio indicado por los autores: https://doi.org/10.6084/m9.figshare.32411886.v2.
 
 Artículo y declaración de disponibilidad:
-https://www.mdpi.com/2306-5338/13/11/306
+Anuncio oficial SENAMHI (28-may-2026): https://www.gob.pe/institucion/senamhi/noticias/1398654-piscop-v3-0-la-nueva-referencia-de-datos-de-precipitacion-para-la-gestion-hidrica-y-el-monitoreo-climatico-en-el-peru
+Artículo científico/data availability: https://www.mdpi.com/2306-5338/13/11/306
 
 El proyecto ya contiene un adquiridor con controles de identidad, versión, licencia declarada por el registro, checksum y cobertura:
 
@@ -64,7 +65,7 @@ El proyecto ya contiene un adquiridor con controles de identidad, versión, lice
 
 Para la agregación espacial se necesita AOI oficial de cuenca WGS84 y crosswalk cuenca↔AOI aprobado. No se inventan polígonos ni se asigna una cuenca por cercanía. El constructor preserva los IDs de las celdas contribuyentes.
 
-Limitación crítica: el dataset se publicó en noviembre de 2026. Cobertura 1981–2025 no demuestra que cada valor estuviera disponible en los orígenes de pronóstico de 2018–2025. No se retrodata available_at = observed_at. Para backtests anteriores a la publicación, PISCOp v3.0 es diagnóstico retrospectivo/ablación no causal, salvo evidencia de una versión realmente disponible en ese momento.
+Limitación crítica: la primera comunicación pública oficial de SENAMHI localizada para PISCOp v3.0 es del 28 de mayo de 2026. Cobertura 1981–2025 no demuestra que cada valor estuviera disponible en los orígenes de pronóstico de 2018–2025. No se retrodata available_at = observed_at. Para backtests anteriores a la publicación, PISCOp v3.0 es diagnóstico retrospectivo/ablación no causal, salvo evidencia de una versión realmente disponible en ese momento.
 
 ### 5. ERA5-Land — reanálisis
 
