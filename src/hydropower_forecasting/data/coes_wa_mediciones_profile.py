@@ -9,7 +9,7 @@ import argparse
 import hashlib
 import json
 import math
-from collections import Counter, defaultdict
+from collections import Counter
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -408,13 +408,21 @@ def profile_wa_mediciones_files(
                     "medifecha_source": str(_get(row, "Medifecha") or "").strip(),
                     "fechafila_source": str(_get(row, "FechaFila") or "").strip(),
                     "dateperiodo_source": str(_get(row, "DatePeriodo") or "").strip(),
-                    "envio_fecha_periodo_act_source": str(_get(row, "EnvioFechaPeriodoAct") or "").strip(),
+                    "envio_fecha_periodo_act_source": str(
+                        _get(row, "EnvioFechaPeriodoAct") or ""
+                    ).strip(),
                     "catalog_exact_ptomedicodi_match": catalog_row is not None,
                     "catalog_equicodi": catalog_row["equicodi"] if catalog_row else "",
                     "catalog_point_name": catalog_row["point_name"] if catalog_row else "",
-                    "catalog_point_description": catalog_row["point_description"] if catalog_row else "",
-                    "exact_bridge_equicodi_central_match": equipment_id in central_ids if equipment_id is not None else False,
-                    "exact_bridge_equicodi_unit_match": equipment_id in unit_parent_by_id if equipment_id is not None else False,
+                    "catalog_point_description": (
+                        catalog_row["point_description"] if catalog_row else ""
+                    ),
+                    "exact_bridge_equicodi_central_match": (
+                        equipment_id in central_ids if equipment_id is not None else False
+                    ),
+                    "exact_bridge_equicodi_unit_match": (
+                        equipment_id in unit_parent_by_id if equipment_id is not None else False
+                    ),
                     "unit_parent_matches_static_bridge": (
                         equipment_id in unit_parent_by_id and
                         parent_id == unit_parent_by_id[equipment_id]
