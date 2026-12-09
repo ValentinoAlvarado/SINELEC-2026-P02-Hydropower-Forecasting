@@ -109,3 +109,35 @@ def test_notebook_01_uses_the_declared_cli_runner() -> None:
     ):
         assert script in code
 
+
+
+
+def test_notebook_02_orchestrates_daily_external_panel_with_hash_cache() -> None:
+    code = notebook_source(NOTEBOOK_02, "code")
+    markdown = notebook_source(NOTEBOOK_02, "markdown")
+    for marker in (
+        "scripts/build_daily_external_candidate_panel.py",
+        "DAILY_EXTERNAL_TARGET_PATH",
+        "DAILY_EXTERNAL_OBSERVATION_FILES",
+        "DAILY_EXTERNAL_FORECAST_FILES",
+        "canonical_plant_id",
+        "forecast_origin",
+        "daily_external_cache_is_valid",
+        "FORCE_REBUILD_DAILY_EXTERNAL_PANEL",
+        "REUSED_VALID_CACHE",
+    ):
+        assert marker in code
+    assert "no construye Gold" in markdown
+    assert "crosswalk hidrológico documentado" in markdown
+
+
+def test_notebook_03_exposes_explicit_training_reuse_and_force_switch() -> None:
+    code = notebook_source(NOTEBOOK_03, "code")
+    markdown = notebook_source(NOTEBOOK_03, "markdown")
+    trainer = Path("scripts/train_coes_daily_tabular.py").read_text(encoding="utf-8")
+    assert "FORCE_RETRAIN = False" in code
+    assert 'training_command.append("--force")' in code
+    assert "REUSED_COMPLETED_RUN" in trainer
+    assert "input_fingerprints" in trainer
+    assert "find_reusable_completed_run" in trainer
+    assert "FORCE_RETRAIN=True" in markdown
