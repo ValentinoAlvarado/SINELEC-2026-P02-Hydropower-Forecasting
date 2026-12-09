@@ -1,186 +1,104 @@
-name: p02-public-hydromet-parallel-acquisition
+name: p02-public-hydromet-products
 
 on:
   workflow_dispatch:
   push:
-    branches: [feature/coes-meter-export-ingestion-gate]
+    branches:
+      - feature/coes-meter-export-ingestion-gate
     paths:
       - .github/workflows/p02-public-hydromet-parallel.yml
-      - scripts/acquire_ana_station_catalogs.py
-      - scripts/acquire_ana_hydrographic_units.py
-      - scripts/acquire_senamhi_station_catalogue.py
       - scripts/acquire_piscop_v3.py
       - scripts/acquire_pisco_arnovic.py
+      - scripts/acquire_ana_hydrographic_units.py
+      - scripts/acquire_senamhi_station_catalogue.py
 
 permissions:
   contents: read
 
 jobs:
-  ana_station_inventory:
+  acquire:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: feature/coes-meter-export-ingestion-gate
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - name: Install HTTP client
-        run: python -m pip install "requests>=2.32"
-      - name: Acquire ANA station candidate catalogues (bounded)
-        id: acquire
-        continue-on-error: true
-        run: timeout --signal=TERM --kill-after=30s 8m python scripts/acquire_ana_station_catalogs.py --source all
-      - name: Upload ANA station catalogue and provenance
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: p02-ana_station_inventory-${{ github.run_id }}
-          path: |
-            data/raw/ana/**
-            data/interim/ana/**
-            data/manifests/ana/**
-          if-no-files-found: warn
-          compression-level: 0
-          retention-days: 14
-      - name: Report station catalogue result
-        if: always()
-        run: echo "ANA station inventory step result: ${{ steps.acquire.outcome }}" >> "$GITHUB_STEP_SUMMARY"
-
-  ana_hydrographic_units:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - name: Install geospatial dependencies
-        run: python -m pip install "requests>=2.32" "pyshp>=2.3" "pyproj>=3.6"
-      - name: Acquire ANA Pfafstetter polygons
-        id: acquire
+      - name: Install acquisition dependencies
+        run: python -m pip install "requests>=2.32" "netCDF4>=1.7.2" "pyshp>=2.3" "pyproj>=3.6"
+      - name: Acquire ANA official Pfafstetter polygons
+        id: ana_basins
         continue-on-error: true
         run: python scripts/acquire_ana_hydrographic_units.py
-      - name: Upload ANA hydrographic units and provenance
+      - name: Acquire public SENAMHI WFS station inventory
+        id: senamhi_wfs
+        continue-on-error: true
+        run: python scripts/acquire_senamhi_station_catalogue.py --max-layers 20 --page-size 1000 --max-features 10000
+      - name: Acquire SENAMHI PISCOp v3.0 daily precipitation
+        id: piscop
+        continue-on-error: true
+        run: python scripts/acquire_piscop_v3.py
+      - name: Acquire PISCO-ARNOVIC v1.1 simulated daily discharge and geospatial network
+        id: arnovic
+        continue-on-error: true
+        run: python scripts/acquire_pisco_arnovic.py --timeout 900
+      - name: Upload ANA polygons and SENAMHI station inventory
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: p02-ana-pfafstetter-${{ github.run_id }}
+          name: p02-public-station-and-basin-geodata-${{ github.run_id }}
           path: |
             data/raw/ana/hydrographic_units/**
             data/interim/ana/hydrographic_units/**
             data/manifests/ana/ana_hydrographic_units_manifest.json
-          if-no-files-found: warn
-          compression-level: 0
-          retention-days: 14
-      - name: Report ANA geometry result
-        if: always()
-        run: echo "ANA hydrographic geometry step result: ${{ steps.acquire.outcome }}" >> "$GITHUB_STEP_SUMMARY"
-
-  senamhi_station_inventory:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - name: Install HTTP client
-        run: python -m pip install "requests>=2.32"
-      - name: Acquire public SENAMHI WFS station inventory
-        id: acquire
-        continue-on-error: true
-        run: python scripts/acquire_senamhi_station_catalogue.py --max-layers 20 --page-size 1000 --max-features 10000
-      - name: Upload SENAMHI station geospatial inventory
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: p02-senamhi_station_inventory-${{ github.run_id }}
-          path: |
             data/raw/senamhi/**
             data/interim/senamhi/**
             data/manifests/senamhi/**
           if-no-files-found: warn
           compression-level: 0
           retention-days: 14
-      - name: Report SENAMHI station inventory result
-        if: always()
-        run: echo "SENAMHI WFS station inventory step result: ${{ steps.acquire.outcome }}" >> "$GITHUB_STEP_SUMMARY"
-
-  piscop_v3:
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - name: Install NetCDF dependencies
-        run: python -m pip install "requests>=2.32" "netCDF4>=1.7.2"
-      - name: Acquire public PISCOp v3.0 NetCDF with licence and integrity validation
-        id: acquire
-        continue-on-error: true
-        run: python scripts/acquire_piscop_v3.py
-      - name: Upload original PISCOp NetCDF and manifest
+      - name: Upload PISCOp original NetCDF and provenance
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: p02-piscop_v3-${{ github.run_id }}
+          name: p02-piscop-v3-${{ github.run_id }}
           path: |
             data/raw/pisco/**
             data/manifests/pisco/**
           if-no-files-found: warn
           compression-level: 0
           retention-days: 14
-      - name: Report PISCOp result
-        if: always()
-        run: echo "PISCOp v3.0 acquisition result: ${{ steps.acquire.outcome }}" >> "$GITHUB_STEP_SUMMARY"
-
-  pisco_arnovic_v1_1:
-    runs-on: ubuntu-latest
-    timeout-minutes: 180
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - name: Install NetCDF dependencies
-        run: python -m pip install "requests>=2.32" "netCDF4>=1.7.2"
-      - name: Acquire PISCO-ARNOVIC daily modelled discharge, river network and catchments
-        id: acquire
-        continue-on-error: true
-        run: python scripts/acquire_pisco_arnovic.py --timeout 900
-      - name: Upload original PISCO-ARNOVIC NetCDF, GeoPackages and manifest
+      - name: Upload PISCO-ARNOVIC originals and provenance
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: p02-pisco_arnovic_v1_1-${{ github.run_id }}
+          name: p02-pisco-arnovic-v1-1-${{ github.run_id }}
           path: |
             data/raw/pisco_arnovic_v1_1/**
             data/manifests/pisco_arnovic/**
           if-no-files-found: warn
           compression-level: 0
           retention-days: 14
-      - name: Report PISCO-ARNOVIC result
+      - name: Report acquisition outcomes
         if: always()
-        run: echo "PISCO-ARNOVIC acquisition result: ${{ steps.acquire.outcome }}" >> "$GITHUB_STEP_SUMMARY"
-
-  summary:
-    if: always()
-    needs:
-      - ana_station_inventory
-      - ana_hydrographic_units
-      - senamhi_station_inventory
-      - piscop_v3
-      - pisco_arnovic_v1_1
-    runs-on: ubuntu-latest
-    steps:
-      - name: Publish acquisition artifact locations
+        env:
+          ANA_BASINS: ${{ steps.ana_basins.outcome }}
+          SENAMHI_WFS: ${{ steps.senamhi_wfs.outcome }}
+          PISCOP: ${{ steps.piscop.outcome }}
+          PISCO_ARNOVIC: ${{ steps.arnovic.outcome }}
         run: |
           {
             echo "# P02 public hydrometeorological acquisition"
             echo
-            echo "Five source-specific acquisition jobs were evaluated."
-            echo "Download their separate artifacts from this workflow run."
-            echo "Station inventories are not observations; PISCO-ARNOVIC is simulated flow."
+            echo "| Source | Acquisition outcome |"
+            echo "|---|---|"
+            echo "| ANA Pfafstetter polygons | $ANA_BASINS |"
+            echo "| SENAMHI WFS station inventory | $SENAMHI_WFS |"
+            echo "| PISCOp v3.0 precipitation | $PISCOP |"
+            echo "| PISCO-ARNOVIC v1.1 simulated flow | $PISCO_ARNOVIC |"
+            echo
+            echo "Artifacts contain originals and manifests. Catalogue layers are not observations; PISCO-ARNOVIC is modelled discharge."
             echo "Gold and model training remain HOLD."
           } >> "$GITHUB_STEP_SUMMARY"
