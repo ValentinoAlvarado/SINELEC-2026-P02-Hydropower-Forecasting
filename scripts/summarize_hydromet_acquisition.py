@@ -91,21 +91,39 @@ def build_summary(root: Path) -> dict[str, Any]:
     if ana_units_manifest.is_file():
         try:
             payload = json.loads(ana_units_manifest.read_text(encoding="utf-8"))
-            valid, validation = validate_file_record(ana_units_raw, payload.get("raw") or {})
             output_status = {}
             for name, record in (payload.get("outputs") or {}).items():
                 path = Path(str(record.get("path") or ""))
                 if not path.is_absolute():
                     path = root / path
                 output_status[name] = validate_file_record(path, record)
+
+            if payload.get("raw_files"):
+                raw_status = {}
+                for record in payload.get("raw_files", []):
+                    path = Path(str(record.get("path") or ""))
+                    if not path.is_absolute():
+                        path = root / path
+                    raw_status[str(record.get("name") or path.name)] = validate_file_record(path, record)
+                raw_valid = bool(raw_status) and all(ok for ok, _ in raw_status.values())
+                raw_validation = {
+                    name: {"valid": ok, "status": state}
+                    for name, (ok, state) in raw_status.items()
+                }
+            else:
+                raw_valid, raw_validation = validate_file_record(
+                    ana_units_raw, payload.get("raw") or {}
+                )
+
             outputs_valid = bool(output_status) and all(ok for ok, _ in output_status.values())
-            acquired = valid and outputs_valid
+            acquired = raw_valid and outputs_valid and int(payload.get("feature_count", 0)) > 0
             records["ana_hydrographic_units"] = {
                 "status": "ACQUIRED_CANDIDATE_AOI_GEOMETRY" if acquired else "INVALID_OR_INCOMPLETE",
                 "manifest": str(ana_units_manifest.relative_to(root)),
-                "raw_validation": validation,
+                "raw_validation": raw_validation,
                 "feature_count": payload.get("feature_count"),
                 "unique_unit_codes": payload.get("unique_hydrographic_unit_codes"),
+                "layer_feature_counts": payload.get("layer_feature_counts"),
                 "outputs": {name: {"valid": ok, "status": state} for name, (ok, state) in output_status.items()},
                 "crosswalk_status": payload.get("crosswalk_status", "NOT_LINKED_TO_COES_CENTRALS_OR_UNITS"),
                 "observations_acquired": False,
