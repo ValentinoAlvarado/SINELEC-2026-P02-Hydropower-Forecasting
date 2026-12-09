@@ -157,6 +157,11 @@ def _load_aois(path: Path) -> list[dict[str, Any]]:
                 f"AOI feature {index} must declare crosswalk_status=VALIDATED; "
                 "candidate or held basin mappings are not panel-eligible."
             )
+        if entity_mapping_method.lower() not in HYDRO_METHODS:
+            raise GriddedHydrometError(
+                f"AOI feature {index} has an unsupported hydrographic/documentary "
+                f"entity_mapping_method: {entity_mapping_method!r}."
+            )
         missing_crosswalk = [
             name for name, value in (
                 ("crosswalk_id", crosswalk_id),
