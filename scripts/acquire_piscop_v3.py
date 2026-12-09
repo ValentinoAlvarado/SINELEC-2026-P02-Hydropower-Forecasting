@@ -327,6 +327,7 @@ def main() -> int:
         return 2
     print(json.dumps({
         "status": "ACQUIRED_BRONZE",
+        "execution_status": result.get("execution_status", "BUILT"),
         "bytes": result["raw"]["bytes"],
         "sha256": result["raw"]["sha256"],
         "coverage": result["coverage"],
