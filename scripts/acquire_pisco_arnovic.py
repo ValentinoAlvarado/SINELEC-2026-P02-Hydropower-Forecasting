@@ -221,19 +221,21 @@ def download_file(
     *,
     expected_size: int,
     timeout: int,
+    expected_sha256: str | None = None,
 ) -> dict[str, Any]:
     if destination.exists():
         actual_size = destination.stat().st_size
-        if actual_size != expected_size:
+        actual_sha256 = sha256_file(destination)
+        if actual_size != expected_size or not expected_sha256 or actual_sha256 != expected_sha256:
             raise AcquisitionError(
-                f"Existing Bronze file {destination.name} has {actual_size} bytes; "
-                f"source metadata reports {expected_size}. Preserving existing file."
+                f"Existing Bronze file {destination.name} does not match its prior manifest "
+                "(byte count/SHA-256). Preserving existing file for manual reconciliation."
             )
         return {
-            "status": "REUSED_SIZE_VALIDATED_CACHE",
+            "status": "REUSED_VALIDATED_CACHE",
             "path": str(destination),
             "bytes": actual_size,
-            "sha256": sha256_file(destination),
+            "sha256": actual_sha256,
         }
 
     url = EXPECTED_FILES[file_name]["url"]
@@ -287,6 +289,22 @@ def acquire(
 
     raw_dir.mkdir(parents=True, exist_ok=True)
     manifest_dir.mkdir(parents=True, exist_ok=True)
+    manifest_path = manifest_dir / "pisco_arnovic_daily.json"
+    previous_manifest: dict[str, Any] | None = None
+    if manifest_path.is_file():
+        try:
+            previous_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            raise AcquisitionError("Existing PISCO-ARNOVIC manifest is unreadable; preserve and review it.") from exc
+        if previous_manifest.get("dataset_id") != (
+            "senamhi_pisco_arnovic_v1_1_daily_simulated_streamflow"
+        ):
+            raise AcquisitionError("Existing PISCO-ARNOVIC manifest has an unexpected dataset_id.")
+    elif any((raw_dir / name).exists() for name in components):
+        raise AcquisitionError(
+            "PISCO-ARNOVIC RAW file exists without its provenance manifest; "
+            "do not reuse it based only on file size."
+        )
     session = requests.Session()
     session.headers.update({
         "User-Agent": "SINELEC-P02-PISCO-ARNOVIC/1.0",
@@ -303,6 +321,11 @@ def acquire(
                 session, file_name, destination,
                 expected_size=int(record["bytes"]),
                 timeout=timeout,
+                expected_sha256=(
+                    ((previous_manifest or {}).get("components") or {})
+                    .get(file_name, {}).get("sha256")
+                    if previous_manifest else None
+                ),
             )
             if record["kind"] == "netcdf_daily_flow":
                 validations[file_name] = validate_netcdf(destination)
