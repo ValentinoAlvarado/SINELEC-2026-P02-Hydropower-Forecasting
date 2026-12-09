@@ -192,8 +192,44 @@ def acquire(raw_dir: Path, manifest_dir: Path) -> dict[str, Any]:
     file_info = resolve_file(article)
 
     destination = raw_dir / "PISCOp_d_v3.0_1981-2025.nc"
-    if destination.exists() and digest(destination, "md5") != file_info["expected_md5"]:
+    manifest_path = manifest_dir / "piscop_v3_daily.json"
+    status_path = manifest_dir / "acquisition_status.json"
+    if destination.exists() and (
+        destination.stat().st_size != file_info["expected_size"]
+        or digest(destination, "md5") != file_info["expected_md5"]
+    ):
         raise AcquisitionError(f"Refusing to overwrite conflicting Bronze file: {destination}")
+
+    if destination.is_file() and manifest_path.is_file():
+        try:
+            cached = json.loads(manifest_path.read_text(encoding="utf-8"))
+            cached_raw = cached.get("raw") or {}
+            cache_valid = (
+                cached.get("figshare_file_id") == file_info["file_id"]
+                and cached.get("figshare_doi") == article.get("doi")
+                and cached.get("figshare_version") == article.get("version")
+                and cached.get("license") == {
+                    **license_info, "status": "VERIFIED_ALLOWLISTED_FROM_FIGSHARE_RECORD"
+                }
+                and cached_raw.get("bytes") == destination.stat().st_size
+                and cached_raw.get("md5") == file_info["expected_md5"]
+                and cached_raw.get("sha256") == digest(destination, "sha256")
+                and cached.get("coverage", {}).get("received_start") == EXPECTED_START
+                and cached.get("coverage", {}).get("received_end") == EXPECTED_END
+            )
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            cache_valid, cached = False, {}
+        if cache_valid:
+            cached["execution_status"] = "REUSED_VALID_CACHE"
+            return cached
+        raise AcquisitionError(
+            "PISCO RAW exists but its manifest is stale or inconsistent with the current "
+            "Figshare record; preserve the source and review the version change manually."
+        )
+    if destination.exists() != manifest_path.exists() and manifest_path.exists():
+        raise AcquisitionError(
+            "PISCO RAW/manifest cache is incomplete; inspect the existing files before continuing."
+        )
     if not destination.exists():
         with tempfile.NamedTemporaryFile(dir=raw_dir, suffix=".part", delete=False) as temp:
             partial = Path(temp.name)
@@ -252,13 +288,20 @@ def acquire(raw_dir: Path, manifest_dir: Path) -> dict[str, Any]:
             "silver_status": "HOLD_AOI_AND_HYDROGRAPHIC_CROSSWALK_REQUIRED",
         },
     }
-    (manifest_dir / "piscop_v3_daily.json").write_text(
+    manifest["execution_status"] = "BUILT"
+    temporary_manifest = manifest_path.with_suffix(manifest_path.suffix + ".tmp")
+    temporary_manifest.write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
-    (manifest_dir / "acquisition_status.json").write_text(
-        json.dumps({"status": "ACQUIRED_BRONZE", "sha256": sha256, "silver_status": "HOLD"}, indent=2) + "\n",
+    os.replace(temporary_manifest, manifest_path)
+    temporary_status = status_path.with_suffix(status_path.suffix + ".tmp")
+    temporary_status.write_text(
+        json.dumps({
+            "status": "ACQUIRED_BRONZE", "sha256": sha256, "silver_status": "HOLD"
+        }, indent=2) + "\n",
         encoding="utf-8",
     )
+    os.replace(temporary_status, status_path)
     return manifest
 
 
