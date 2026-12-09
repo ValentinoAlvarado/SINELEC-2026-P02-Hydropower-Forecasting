@@ -95,12 +95,15 @@ def build_static_temporal_candidate_panel(
     force: bool = False,
 ) -> dict[str, Any]:
     """Attach central/unit ficha attributes to series and daily target candidates."""
+    repository_root = Path(__file__).resolve().parents[3]
     paths = {
         "identity_review": Path(identity_review_path).expanduser().resolve(),
         "central_dimension": Path(central_dimension_path).expanduser().resolve(),
         "unit_dimension": Path(unit_dimension_path).expanduser().resolve(),
         "central_mapping": Path(central_mapping_path).expanduser().resolve(),
         "unit_mapping": Path(unit_mapping_path).expanduser().resolve(),
+        "builder_module": Path(__file__).resolve(),
+        "builder_cli": repository_root / "scripts/build_coes_static_temporal_bridge.py",
     }
     if daily_target_path:
         target = Path(daily_target_path).expanduser().resolve()
