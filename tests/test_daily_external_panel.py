@@ -272,6 +272,8 @@ def test_gridded_basin_aggregation_retains_native_cell_ids():
             "dataset_id": "senamhi_piscop_v3_daily_precipitation",
             "source_id": "piscop_v3",
             "temporal_kind": "observation",
+            "data_class": "time_varying",
+            "panel_eligible": True,
             "spatial_id": "grid_cell_id",
             "panel_spatial_id_types": ["basin_aoi_id"],
             "entity_link_id": "basin_id",
@@ -303,3 +305,112 @@ def test_gridded_basin_aggregation_retains_native_cell_ids():
     assert json.loads(result.iloc[0]["source_spatial_ids"]) == [
         "cell-001", "cell-002", "cell-003"
     ]
+
+
+def static_record(**overrides):
+    record = {
+        "dataset_id": "copernicus_dem_glo30_basin_morphometry_v1",
+        "source_id": "copernicus_dem_glo30",
+        "source_record_id": "dem-v1:basin-mantaro:elevation-mean",
+        "entity_key": "basin_id",
+        "entity_id": "basin:mantaro",
+        "spatial_id": "AOI-MANTARO-v1",
+        "spatial_id_type": "basin_aoi_id",
+        "source_spatial_id_type": "grid_cell_id",
+        "source_spatial_ids": '["cell-001", "cell-002"]',
+        "crosswalk_id": "dem-basin-aoi-v1",
+        "crosswalk_version": "1.0",
+        "crosswalk_evidence_ref": "docs/aoi/mantaro.geojson#sha256:abc",
+        "entity_mapping_method": "area_weighted_basin_aoi_v1",
+        "variable": "elevation_mean",
+        "value": 3450.0,
+        "unit": "m",
+        "valid_from": "1900-01-01",
+        "valid_to": "",
+        "available_at": "2020-01-01T00:00:00Z",
+    }
+    record.update(overrides)
+    return record
+
+
+def test_static_attribute_joins_by_entity_validity_and_origin_availability(tmp_path):
+    target = tmp_path / "target.csv"
+    static = tmp_path / "static.csv"
+    output = tmp_path / "candidate_panel.csv"
+    pd.DataFrame([target_record(basin_id="basin:mantaro")]).to_csv(target, index=False)
+    pd.DataFrame([static_record()]).to_csv(static, index=False)
+
+    report = build_daily_external_candidate_panel(
+        target, [], [], output, static_paths=[static]
+    )
+    panel = pd.read_csv(output)
+    feature = "copernicus_dem_glo30_basin_morphometry_v1__elevation_mean__m"
+    assert report["data_classes_attached"] == ["static"]
+    assert panel.loc[0, feature] == 3450.0
+    assert panel.loc[0, feature + "__valid_from"] == "1900-01-01"
+    assert panel.loc[0, feature + "__crosswalk_version"] == "1.0"
+
+
+def test_static_attribute_is_not_available_before_release_or_outside_validity(tmp_path):
+    target = tmp_path / "target.csv"
+    static = tmp_path / "static.csv"
+    output = tmp_path / "candidate_panel.csv"
+    pd.DataFrame([
+        target_record(
+            canonical_plant_id="plant:001",
+            basin_id="basin:mantaro",
+            target_date="2020-01-03",
+            forecast_origin="2020-01-02T09:00:00Z",
+        ),
+        target_record(
+            canonical_plant_id="plant:001",
+            basin_id="basin:mantaro",
+            target_date="2020-01-03",
+            forecast_origin="2020-01-02T18:00:00Z",
+        ),
+    ]).to_csv(target, index=False)
+    pd.DataFrame([
+        static_record(
+            source_record_id="dem-v1:basin-mantaro:elev:late-release",
+            available_at="2020-01-02T10:00:00Z",
+        ),
+        static_record(
+            source_record_id="dem-v1:basin-mantaro:elev:expired",
+            value=3400.0,
+            valid_from="2000-01-01",
+            valid_to="2019-12-31",
+            available_at="2010-01-01T00:00:00Z",
+        ),
+    ]).to_csv(static, index=False)
+
+    build_daily_external_candidate_panel(
+        target, [], [], output, static_paths=[static]
+    )
+    panel = pd.read_csv(output).sort_values("forecast_origin")
+    feature = "copernicus_dem_glo30_basin_morphometry_v1__elevation_mean__m"
+    assert pd.isna(panel.iloc[0][feature])
+    assert panel.iloc[1][feature] == 3450.0
+
+
+def test_registry_blocks_uncleared_static_or_time_varying_dataset():
+    registry = {
+        "dataset-static": {
+            "dataset_id": "dataset-static",
+            "source_id": "source",
+            "temporal_kind": "static",
+            "data_class": "static",
+            "panel_eligible": False,
+            "spatial_id": "basin_aoi_id",
+            "entity_link_id": "basin_id",
+            "variables": ["elevation_mean"],
+        }
+    }
+    with pytest.raises(DailyExternalPanelError, match="not cleared for panel use"):
+        validate_external_records(pd.DataFrame([static_record(
+            dataset_id="dataset-static",
+            source_id="source",
+            spatial_id="AOI-MANTARO-v1",
+            source_spatial_id_type="basin_aoi_id",
+            entity_key="basin_id",
+            variable="elevation_mean",
+        )]), "static", registry=registry)
