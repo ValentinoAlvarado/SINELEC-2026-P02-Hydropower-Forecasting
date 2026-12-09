@@ -155,23 +155,22 @@ def build_daily_energy_candidates(
             for position in range(5, len(header))
             if header[position] in eligible_series_ids
         ]
-        if not series_positions:
-            raise ValueError("No complete candidate series/date can be matched to the Silver panel.")
-        for line_number, row in enumerate(reader, start=2):
-            if len(row) != len(header):
-                raise ValueError(f"Silver panel row {line_number} has an invalid field count.")
-            day = row[2]
-            for series_id, position in series_positions:
-                key = (series_id, day)
-                if key not in eligible:
-                    continue
-                value = row[position].strip()
-                if value == "":
-                    continue
-                number = float(value)
-                if math.isfinite(number):
-                    sums[key] += number
-                    counts[key] += 1
+        if series_positions:
+            for line_number, row in enumerate(reader, start=2):
+                if len(row) != len(header):
+                    raise ValueError(f"Silver panel row {line_number} has an invalid field count.")
+                day = row[2]
+                for series_id, position in series_positions:
+                    key = (series_id, day)
+                    if key not in eligible:
+                        continue
+                    value = row[position].strip()
+                    if value == "":
+                        continue
+                    number = float(value)
+                    if math.isfinite(number):
+                        sums[key] += number
+                        counts[key] += 1
 
     records: list[dict[str, Any]] = []
     for row, key, is_complete, n_negative in zip(daily.to_dict("records"), keys, complete, negative):
