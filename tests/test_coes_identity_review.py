@@ -25,6 +25,12 @@ def _write_inputs(tmp_path):
             "identity_status": "UNVERIFIED", "crosswalk_status": "UNMAPPED",
         },
         {
+            "source_series_id": "s_yarucaya1", "source_series_label_candidate": "HUAURA POWER GROUP -YARUCAYAG1",
+            "review_cohort": "A1_FULL_SPAN_COMPLETE", "complete_days": 3226,
+            "profiled_days": 3226, "complete_day_share": 1.0, "negative_intervals": 0,
+            "identity_status": "UNVERIFIED", "crosswalk_status": "UNMAPPED",
+        },
+        {
             "source_series_id": "s_unknown", "source_series_label_candidate": "UNKNOWN HYDRO LABEL",
             "review_cohort": "B_PARTIAL_HISTORY", "complete_days": 10,
             "profiled_days": 20, "complete_day_share": 0.5, "negative_intervals": 0,
@@ -32,43 +38,48 @@ def _write_inputs(tmp_path):
         },
     ]).to_csv(screening, index=False)
 
-    group = "ELECTROPERU -MRO1..MRO7"
-    pd.DataFrame([{
-        "candidate_group": group, "screening_rows": 7,
-        "screening_result": "2018-01-01 to 2026-10-31",
-        "COES_evidence": "COES technical sheet: C.H. Mantaro, ELECTROPERU, 7 units, code 277",
-        "assessment": "Central/company/unit count corroborated; suffix and meter unresolved",
-        "source_url": "https://example.org/mantaro",
-    }, {
-        "candidate_group": "HUAURA POWER GROUP -YARUCAYAG1/G2; BESS-YARUCAYA",
-        "screening_rows": 3, "screening_result": "Hydro G1/G2 and BESS separated",
-        "COES_evidence": "COES event report distinguishes hydro plant and solar/BESS assets",
-        "assessment": "Technology-level corroboration; exact meter/unit mapping remains pending",
-        "source_url": "https://example.org/yarucaya",
-    }]).to_csv(crosswalk, index=False)
+    mantaro_group = "ELECTROPERU -MRO1..MRO7"
+    yarucaya_group = "HUAURA POWER GROUP -YARUCAYAG1/G2; BESS-YARUCAYA"
+    pd.DataFrame([
+        {
+            "candidate_group": mantaro_group, "screening_rows": 7,
+            "screening_result": "2018-01-01 to 2026-10-31",
+            "COES_evidence": "COES technical sheet: C.H. Mantaro, ELECTROPERU, 7 units, code 277",
+            "assessment": "Central/company/unit count corroborated; suffix and meter unresolved",
+            "source_url": "https://example.org/mantaro",
+        },
+        {
+            "candidate_group": yarucaya_group, "screening_rows": 3,
+            "screening_result": "Hydro G1/G2 and BESS separated",
+            "COES_evidence": "COES event report distinguishes hydro plant and solar/BESS assets",
+            "assessment": "Technology-level corroboration; exact meter/unit mapping remains pending",
+            "source_url": "https://example.org/yarucaya",
+        },
+    ]).to_csv(crosswalk, index=False)
 
     config = {
         "policy": {"fuzzy_matching": False},
         "rules": [
             {
                 "rule_id": "MANTARO_MRO",
-                "candidate_group": group,
+                "candidate_group": mantaro_group,
                 "label_regex": r"(?=.*ELECTROPERU)(?=.*\bMRO\s*[-_]?\s*[1-7]\b)",
                 "technology_candidate": "HYDRO",
                 "review_action": "Verify official unit mapping",
             },
             {
                 "rule_id": "YARUCAYA_HYDRO",
-                "candidate_group": "HUAURA POWER GROUP -YARUCAYAG1/G2; BESS-YARUCAYA",
-                "label_regex": r"(?=.*HUAURA)(?=.*YARUCAYA)(?!.*\\bBESS\\b)(?=.*YARUCAYA\\s*[-_]?\\s*G?[12]\\b)",
+                "candidate_group": yarucaya_group,
+                "label_regex": r"(?=.*HUAURA)(?=.*YARUCAYA)(?!.*\bBESS\b)(?=.*YARUCAYA\s*[-_]?\s*G?[12]\b)",
                 "technology_candidate": "HYDRO",
                 "review_action": "Verify hydro G1/G2 identity",
             },
             {
                 "rule_id": "YARUCAYA_BESS",
-                "candidate_group": group,
+                "candidate_group": yarucaya_group,
                 "label_regex": r"(?=.*HUAURA)(?=.*YARUCAYA)(?=.*\bBESS\b)",
                 "technology_candidate": "BESS",
+                "review_action": "Keep BESS separate",
             },
         ],
     }
@@ -82,23 +93,25 @@ def test_documentary_label_match_remains_unverified_and_bess_is_separate(tmp_pat
 
     report = build_identity_review(screening, crosswalk, rules, output)
 
-    rows = pd.read_csv(output / "P02_COES_identity_review_candidates.csv")
+    rows = pd.read_csv(
+        output / "P02_COES_identity_review_candidates.csv",
+        keep_default_na=False,
+    )
     mro = rows.loc[rows["source_series_id"].eq("s_mro1")].iloc[0]
     bess = rows.loc[rows["source_series_id"].eq("s_bess")].iloc[0]
-    hydro = rows.loc[rows["source_series_id"].eq("s_mro1")].iloc[0]
-    yarucaya = rows.loc[rows["source_series_label_candidate"].eq("HUAURA POWER GROUP -YARUCAYAG1")].iloc[0]
+    yarucaya = rows.loc[rows["source_series_id"].eq("s_yarucaya1")].iloc[0]
     unknown = rows.loc[rows["source_series_id"].eq("s_unknown")].iloc[0]
 
     assert mro["identity_review_status"] == "HOLD_HYDRO_CENTRAL_GROUP_CANDIDATE_NOT_METER_VERIFIED"
     assert mro["plant_id"] == ""
     assert mro["unit_id"] == ""
-    assert mro["gold_authorized"] in (False, 0)
+    assert mro["gold_authorized"] in (False, 0, "False")
     assert bess["identity_review_status"] == "HOLD_BESS_TECHNOLOGY_CANDIDATE_KEEP_SEPARATE"
     assert bess["technology_candidate"] == "BESS"
     assert yarucaya["identity_review_status"] == "HOLD_HYDRO_CENTRAL_GROUP_CANDIDATE_NOT_METER_VERIFIED"
     assert yarucaya["technology_candidate"] == "HYDRO"
     assert unknown["identity_review_status"] == "HOLD_NO_DOCUMENTARY_GROUP_MATCH"
-    assert report["candidate_series_count"] == 3
+    assert report["candidate_series_count"] == 4
     assert report["physical_meter_identity_verified"] is False
     assert report["training_authorized"] is False
 
