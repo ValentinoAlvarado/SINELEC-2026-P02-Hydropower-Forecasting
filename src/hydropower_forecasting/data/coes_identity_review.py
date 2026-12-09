@@ -95,6 +95,9 @@ def build_identity_review(
     screening_path = Path(screening_path).expanduser().resolve()
     crosswalk_path = Path(crosswalk_path).expanduser().resolve()
     rules_path = Path(rules_path).expanduser().resolve()
+    repository_root = Path(__file__).resolve().parents[3]
+    builder_module_path = Path(__file__).resolve()
+    builder_cli_path = repository_root / "scripts/build_coes_identity_review.py"
     output = Path(output_dir).expanduser().resolve()
     output.mkdir(parents=True, exist_ok=True)
 
@@ -279,6 +282,8 @@ def build_identity_review(
                 ("screening", screening_path),
                 ("crosswalk", crosswalk_path),
                 ("rules", rules_path),
+                ("builder_module", builder_module_path),
+                ("builder_cli", builder_cli_path),
             )
         },
         "output_files": {
