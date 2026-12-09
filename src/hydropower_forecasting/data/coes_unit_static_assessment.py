@@ -171,7 +171,7 @@ def section_group(section_paths: list[str]) -> str:
 
 
 def _unit_ids(rows: list[dict[str, str]], id_field: str, label: str) -> tuple[list[int], list[int]]:
-    raw_ids = [row.get(id_field, "").strip() for row in rows]
+    raw_ids = [str(row.get(id_field) or "").strip() for row in rows]
     ids = [parse_integer(value, f"{label}.{id_field}") for value in raw_ids if value]
     counts = Counter(ids)
     duplicates = sorted(value for value, count in counts.items() if count > 1)
