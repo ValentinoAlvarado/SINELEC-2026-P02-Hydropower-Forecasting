@@ -229,8 +229,13 @@ def build_coes_series_audit(
     report_path.write_text("\n".join(report) + "\n", encoding="utf-8")
     outputs["report"] = report_path
 
+    repository_root = Path(__file__).resolve().parents[3]
     inputs = [screening_path, yearly_path, crosswalk_path]
     inputs.extend(p for p in (review_queue_path, source_manifest_path) if p.exists())
+    inputs.extend([
+        Path(__file__).resolve(),
+        repository_root / "scripts/build_coes_series_audit.py",
+    ])
     manifest = {
         "dataset_id": "P02_COES_SERIES_AUDIT",
         "snapshot_date": snapshot_date,
