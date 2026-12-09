@@ -141,6 +141,10 @@ def test_inventory_zip_member_counts_classify_member_names(tmp_path):
 def test_summary_reads_only_inventory_and_exposes_relevant_asset_metadata(tmp_path):
     from scripts.summarize_local_hydromet_inventory import summarize_inventory
 
+    archive_path = tmp_path / "era5_bundle.zip"
+    with zipfile.ZipFile(archive_path, "w") as archive:
+        archive.writestr("ERA5/temp.nc", b"metadata-only-fixture")
+
     inventory_path = tmp_path / "inventory.json"
     inventory_path.write_text(json.dumps({
         "schema_version": "1.1.0",
@@ -151,7 +155,7 @@ def test_summary_reads_only_inventory_and_exposes_relevant_asset_metadata(tmp_pa
              "data_variables": {"precip": {"units": "mm"}}},
             {"path": str(tmp_path / "other.csv"), "filename": "other.csv",
              "extension": ".csv", "source_class": "unclassified"},
-            {"path": str(tmp_path / "era5_bundle.zip"), "filename": "era5_bundle.zip",
+            {"path": str(archive_path), "filename": "era5_bundle.zip",
              "extension": ".zip", "source_class": "era5_land",
              "candidate_member_count": 1,
              "candidate_member_counts_by_source": {"era5_land": 1},
