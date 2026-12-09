@@ -192,6 +192,8 @@ def build_series_static_bridge(
         mapping = None
         status = "HOLD_NO_DOCUMENTARY_CENTRAL_MAPPING"
         reason = "No configured exact rule-to-central mapping."
+        validation_checks: dict[str, bool] = {}
+        failed_validation_checks: list[str] = []
 
         if technology == "BESS" or any(rule_id == "YARUCAYA_BESS" for rule_id in rule_ids):
             status = "EXCLUDED_BESS_NO_HYDRO_STATIC_JOIN"
@@ -216,18 +218,22 @@ def build_series_static_bridge(
                 else:
                     expected_central = list(mapping["expected_central_tokens"])
                     expected_company = list(mapping["expected_company_tokens"])
-                    checks = {
+                    validation_checks = {
                         "static_central_name": _has_expected_tokens(static_row["central_name"], expected_central),
-                        "ficha_name": _has_expected_tokens(metadata_row["ficha_name"], expected_central),
+                        # Fteqnombre is the ficha/template title, not necessarily the plant name.
+                        # The catalog entity_name is the actual central identity carried by metadata.
+                        "metadata_entity_name": _has_expected_tokens(metadata_row["entity_name"], expected_central),
                         "static_company": _has_expected_tokens(static_row["company"], expected_company),
                         "metadata_company": _has_expected_tokens(metadata_row["company"], expected_company),
                         "source_hash_agrees": str(static_row["source_sha256"]) == str(metadata_row["source_sha256"]),
                         "source_file_agrees": str(static_row["source_file"]) == str(metadata_row["source_file"]),
                     }
-                    failed = [key for key, passed in checks.items() if not passed]
-                    if failed:
+                    failed_validation_checks = [
+                        key for key, passed in validation_checks.items() if not passed
+                    ]
+                    if failed_validation_checks:
                         status = "HOLD_STATIC_IDENTITY_VALIDATION"
-                        reason = "Central ficha consistency checks failed: " + ", ".join(failed)
+                        reason = "Central ficha consistency checks failed: " + ", ".join(failed_validation_checks)
                     else:
                         status = "ATTACHED_CENTRAL_STATIC_CANDIDATE_UNIT_AND_METER_UNVERIFIED"
                         reason = (
@@ -258,6 +264,11 @@ def build_series_static_bridge(
             "static_ficha_modified_raw": "",
             "static_ficha_validity_raw": "",
             "static_retrieved_at_utc": "",
+            "static_validation_failed_checks": ";".join(failed_validation_checks),
+            **{
+                f"static_check__{key}": value
+                for key, value in validation_checks.items()
+            },
         })
         if out_row["candidate_central_element_id"] != "":
             central_id = int(out_row["candidate_central_element_id"])
@@ -360,6 +371,10 @@ def build_series_static_bridge(
         str(key): int(value)
         for key, value in bridge["static_bridge_status"].value_counts().items()
     }
+    validation_failure_counts: dict[str, int] = {}
+    for value in bridge["static_validation_failed_checks"].astype(str):
+        for check_name in (item for item in value.split(";") if item):
+            validation_failure_counts[check_name] = validation_failure_counts.get(check_name, 0) + 1
     attached = bridge.loc[
         bridge["static_bridge_status"].eq("ATTACHED_CENTRAL_STATIC_CANDIDATE_UNIT_AND_METER_UNVERIFIED")
     ]
@@ -421,6 +436,7 @@ def build_series_static_bridge(
         "training_authorized": False,
         "matching_policy": "EXACT_CONFIGURED_GROUP_TO_CENTRAL_ID_PLUS_SOURCE_FICHA_VALIDATION; EQUIPMENT_LABEL_EXACT_TOKEN_ONLY",
         "status_counts": status_counts,
+        "static_validation_failure_counts": validation_failure_counts,
         "input_files": {
             name: {
                 "path": str(path),
@@ -464,6 +480,15 @@ def build_series_static_bridge(
         f"**BESS excluido del cruce hidroeléctrico:** {manifest['bess_excluded_from_hydro_static_join']}",
         f"**Filas de equipos declaradas por COES en las fichas centrales:** {manifest['central_equipment_rows']}",
         f"**Candidatos por coincidencia exacta de sufijo en etiquetas de equipo:** {manifest['exact_equipment_label_token_candidate_rows']}",
+        "",
+        "## Diagnóstico de validación estática",
+        "",
+        "| Comprobación fallida | Registros afectados |",
+        "|---|---:|",
+        *(
+            f"| {name} | {count} |"
+            for name, count in sorted(validation_failure_counts.items())
+        ),
         "",
         "| Regla | Grupo | ID ficha central candidato | Series adjuntadas | Filas ListaEquipo/ListaGrupo | Coincidencias exactas de etiqueta |",
         "|---|---|---:|---:|---:|---:|",
