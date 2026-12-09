@@ -23,6 +23,10 @@ policy:
   spatial_aggregation_must_be_precomputed_and_documented: true
   catalogued_sources_are_not_acquired_data: true
   training_authorized: false
+  time_varying_attributes_require_longitudinal_records: true
+  single_snapshot_is_not_a_time_series: true
+  static_features_require_validity_period_and_origin_availability: true
+  snapshot_only_sources_are_not_panel_features: true
 
 sources:
   ana_snirh:
@@ -228,6 +232,8 @@ sources:
     dataset_id: coes_official_daily_generation
     source_id: coes
     temporal_kind: target
+    data_class: target_series
+    panel_eligible: false
     product_class: official_generation_target
     record_id_recipe: measurement_point_id + target_date + provider_revision
     spatial_id: measurement_point_id
@@ -235,3 +241,38 @@ sources:
     variables: [generation_energy_mwh]
     temporal_fields: [target_date, available_at]
     status: TARGET_IDENTITY_AND_QUANTITY_HOLD
+
+
+# Acquired or staged snapshots kept outside the feature panel. They are not
+# longitudinal series and are not declared static predictors unless the
+# specific attribute is proven invariant or has valid_from/valid_to history.
+snapshot_catalogue:
+  minem_installed_capacity:
+    dataset_id: minem_installed_capacity_2026_12_snapshot
+    source_id: minem
+    data_class: snapshot_only
+    attribute_behavior: time_varying_in_principle
+    observed_snapshot_at: "2026-12-08"
+    status: ACQUIRED_SNAPSHOT_ONLY
+    feature_eligibility: false
+    reason: Installed capacity can change with commissioning, uprating and retirement. The acquired file has no validity interval; it cannot be backfilled as constant capacity.
+
+  minem_company_directory:
+    dataset_id: minem_company_directory_2026_12_snapshot
+    source_id: minem
+    data_class: administrative_snapshot
+    observed_snapshot_at: "2026-12-08"
+    status: ACQUIRED_CONTEXT_ONLY
+    feature_eligibility: false
+    reason: Administrative company directory; it is not a generator/unit register or a physical predictor.
+
+  osinergmin_hydro_inventory:
+    dataset_id: osinergmin_hydro_inventory_2014_snapshot
+    source_id: osinergmin
+    data_class: snapshot_only
+    attribute_behavior: mixed_static_and_time_varying
+    source_vintage: "2014 (layer description; field dates conflict)"
+    retrieved_at: "2026-12-08"
+    status: ACQUIRED_REUSE_RIGHTS_AND_VINTAGE_HOLD
+    feature_eligibility: false
+    reason: Coordinates can be static after identity review; operating status and capacity vary. Vintage and reuse rights are unresolved.
