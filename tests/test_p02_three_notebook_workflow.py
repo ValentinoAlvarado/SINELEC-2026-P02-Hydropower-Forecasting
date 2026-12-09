@@ -135,7 +135,7 @@ def test_notebook_02_orchestrates_daily_external_panel_with_hash_cache() -> None
     assert "no construye gold" in markdown.lower()
     assert "crosswalk" in markdown.lower() and "evidencia" in markdown.lower()
     assert "dataset_id" in markdown
-    assert "IMERG Early/Late/Final" in markdown
+    assert "Early, Late y Final" in markdown and "IMERG" in markdown
 
 
 def test_notebook_03_exposes_explicit_training_reuse_and_force_switch() -> None:
