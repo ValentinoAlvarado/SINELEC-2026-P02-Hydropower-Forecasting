@@ -289,13 +289,22 @@ def _attach_static(
             eligible = eligible.sort_values(
                 ["_target_row_id", "valid_from", "available_at", "source_record_id"]
             )
-            chosen = eligible.groupby("_target_row_id", as_index=False).tail(1)
-            ambiguous = chosen["_target_row_id"].duplicated(keep=False)
-            if ambiguous.any():
-                raise DailyExternalPanelError(
-                    f"Overlapping static validity records for {dataset_id}/{variable}; "
-                    "resolve the version/validity intervals before merging."
-                )
+            chosen_rows = []
+            for target_row_id, candidates in eligible.groupby("_target_row_id", sort=False):
+                priority = candidates[["valid_from", "available_at"]].sort_values(
+                    ["valid_from", "available_at"]
+                ).iloc[-1]
+                winners = candidates.loc[
+                    candidates["valid_from"].eq(priority["valid_from"])
+                    & candidates["available_at"].eq(priority["available_at"])
+                ]
+                if len(winners) != 1:
+                    raise DailyExternalPanelError(
+                        f"Overlapping static validity records for {dataset_id}/{variable} "
+                        f"at target row {target_row_id}; resolve the version intervals before merging."
+                    )
+                chosen_rows.append(winners.iloc[0])
+            chosen = pd.DataFrame(chosen_rows)
             chosen = chosen.rename(columns={
                 "value": prefix,
                 "available_at": f"{prefix}__available_at",
