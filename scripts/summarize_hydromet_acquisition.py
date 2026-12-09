@@ -115,6 +115,50 @@ def build_summary(root: Path) -> dict[str, Any]:
     else:
         records["ana_hydrographic_units"] = {"status": "NOT_ACQUIRED"}
 
+    senamhi_manifest_path = manifests / "senamhi" / "senamhi_station_catalogue_wfs.json"
+    if senamhi_manifest_path.is_file():
+        try:
+            payload = json.loads(senamhi_manifest_path.read_text(encoding="utf-8"))
+            raw_status = {}
+            for record in payload.get("raw_files", []):
+                item_path = Path(str(record.get("path") or ""))
+                if not item_path.is_absolute():
+                    item_path = raw / "senamhi" / "station_catalogue_wfs" / item_path.name
+                ok, validation = validate_file_record(item_path, record)
+                raw_status[item_path.name] = {"valid": ok, "validation": validation}
+            csv_record = payload.get("normalized_csv") or {}
+            csv_path = Path(str(csv_record.get("path") or ""))
+            if not csv_path.is_absolute():
+                csv_path = root / "data" / "interim" / "senamhi" / csv_path.name
+            csv_valid, csv_validation = validate_file_record(csv_path, csv_record)
+            complete = bool(raw_status) and all(
+                item["valid"] for item in raw_status.values()
+            ) and csv_valid and int(payload.get("feature_count_downloaded", 0)) > 0
+            records["senamhi_station_catalogue"] = {
+                "status": "ACQUIRED_CANDIDATE_STATION_GEOMETRY" if complete else "INVALID_OR_INCOMPLETE",
+                "manifest": str(senamhi_manifest_path.relative_to(root)),
+                "feature_count_downloaded": payload.get("feature_count_downloaded"),
+                "candidate_layer_count": payload.get("candidate_layer_count"),
+                "raw_files": raw_status,
+                "normalized_csv": {"valid": csv_valid, "validation": csv_validation},
+                "historical_station_observations_acquired": False,
+                "panel_eligible": False,
+            }
+        except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+            records["senamhi_station_catalogue"] = {"status": "INVALID_MANIFEST", "error": str(exc)}
+    else:
+        status_path = manifests / "senamhi" / "station_catalogue_acquisition_status.json"
+        status = None
+        if status_path.is_file():
+            try:
+                status = json.loads(status_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError, json.JSONDecodeError):
+                status = None
+        records["senamhi_station_catalogue"] = {
+            "status": (status or {}).get("status", "NOT_ACQUIRED"),
+            "acquisition_error": (status or {}).get("error"),
+        }
+
     pisco_manifest_path = manifests / "pisco" / "piscop_v3_daily.json"
     pisco_raw = raw / "pisco" / "PISCOp_d_v3.0_1981-2025.nc"
     if pisco_manifest_path.is_file():
@@ -231,6 +275,7 @@ def build_summary(root: Path) -> dict[str, Any]:
     public_sources = (
         "ana_station_catalogues",
         "ana_hydrographic_units",
+        "senamhi_station_catalogue",
         "piscop_v3",
         "pisco_arnovic_v1_1",
     )
