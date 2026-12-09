@@ -256,8 +256,6 @@ def ingest_technical_sheet_exports(
         rows = _read_rows(path)
         kind = _kind(rows, path)
         classified[kind].append((path, rows))
-        prefix = path.stem.split("__", 1)[0]
-        file_stems.setdefault(_normalize(prefix), {})[kind] = path
 
     if len(classified["central"]) != expected_central_count or len(classified["unit"]) != expected_central_count:
         raise ValueError(
