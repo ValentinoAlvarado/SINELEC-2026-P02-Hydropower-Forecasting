@@ -76,19 +76,25 @@ def validate_netcdf(path: Path) -> dict[str, Any]:
             raise AcquisitionError(
                 f"Unexpected PISCO-ARNOVIC COMID count: {len(comid_var)}."
             )
+        comids = [int(value) for value in comid_var[:]]
+        if len(comids) != len(set(comids)):
+            raise AcquisitionError("PISCO-ARNOVIC COMID coordinate contains duplicate reach IDs.")
         units = str(getattr(flow_var, "units", "")).strip().casefold().replace(" ", "")
         if units not in {"m3/s", "m^3/s", "m³/s"}:
             raise AcquisitionError(f"Unexpected simulated flow units: {getattr(flow_var, 'units', None)!r}.")
         time_units = str(getattr(time_var, "units", ""))
         calendar = str(getattr(time_var, "calendar", "standard"))
-        dates = num2date(
-            [time_var[0], time_var[-1]],
+        all_dates = num2date(
+            time_var[:],
             units=time_units,
             calendar=calendar,
             only_use_cftime_datetimes=True,
         )
-        start = f"{dates[0].year:04d}-{dates[0].month:02d}-{dates[0].day:02d}"
-        end = f"{dates[1].year:04d}-{dates[1].month:02d}-{dates[1].day:02d}"
+        dates = [value.date() for value in all_dates]
+        if any((right - left).days != 1 for left, right in zip(dates, dates[1:])):
+            raise AcquisitionError("PISCO-ARNOVIC time coordinate is not continuous daily.")
+        start = dates[0].isoformat()
+        end = dates[-1].isoformat()
         if start != "1981-01-01" or end != "2020-12-31":
             raise AcquisitionError(
                 f"Unexpected time coverage: {start} to {end}; expected 1981-01-01 to 2020-12-31."
@@ -96,6 +102,18 @@ def validate_netcdf(path: Path) -> dict[str, Any]:
         if "time" not in flow_var.dimensions or "comid" not in flow_var.dimensions:
             raise AcquisitionError(
                 f"Flow dimensions do not contain time and comid: {flow_var.dimensions!r}."
+            )
+        expected_shape = {
+            "time": EXPECTED_TIME_COUNT,
+            "comid": EXPECTED_COMID_COUNT,
+        }
+        if any(
+            int(flow_var.shape[flow_var.dimensions.index(name)]) != size
+            for name, size in expected_shape.items()
+        ):
+            raise AcquisitionError(
+                f"Unexpected flow matrix shape/dimension order: "
+                f"{flow_var.dimensions!r} / {flow_var.shape!r}."
             )
         return {
             "format": "NetCDF",
@@ -109,7 +127,7 @@ def validate_netcdf(path: Path) -> dict[str, Any]:
                 },
                 "comid": {
                     "count": len(comid_var),
-                    "unique_count": len(set(int(value) for value in comid_var[:])),
+                    "unique_count": len(set(comids)),
                 },
                 "flow": {
                     "dimensions": list(flow_var.dimensions),
@@ -140,7 +158,6 @@ def validate_gpkg(path: Path, expected_kind: str) -> dict[str, Any]:
             ).fetchall()
             if not contents or not geometry:
                 raise AcquisitionError(f"GeoPackage has no registered geospatial layers: {path.name}")
-            table_names = {str(row[0]) for row in contents}
             geom_by_table = {str(row[0]): row for row in geometry}
             layer_reports = []
             for table_name, data_type, srs_id in contents:
@@ -162,11 +179,16 @@ def validate_gpkg(path: Path, expected_kind: str) -> dict[str, Any]:
                 if count <= 0:
                     raise AcquisitionError(f"GeoPackage layer {table_name!r} is empty.")
                 geom_row = geom_by_table.get(str(table_name))
+                layer_srs = int(geom_row[3] if geom_row else srs_id)
+                if layer_srs != 4326:
+                    raise AcquisitionError(
+                        f"GeoPackage layer {table_name!r} is EPSG:{layer_srs}; expected EPSG:4326."
+                    )
                 layer_reports.append({
                     "table": table_name,
                     "data_type": data_type,
                     "feature_count": count,
-                    "srs_id": geom_row[3] if geom_row else srs_id,
+                    "srs_id": layer_srs,
                     "geometry_type": geom_row[2] if geom_row else None,
                     "comid_column_present": True,
                 })
@@ -198,6 +220,7 @@ def download_file(
     destination: Path,
     *,
     expected_size: int,
+    timeout: int,
 ) -> dict[str, Any]:
     if destination.exists():
         actual_size = destination.stat().st_size
@@ -219,7 +242,7 @@ def download_file(
     ) as temporary:
         partial = Path(temporary.name)
     try:
-        with session.get(url, stream=True, timeout=(30, 300)) as response:
+        with session.get(url, stream=True, timeout=(30, timeout)) as response:
             response.raise_for_status()
             content_type = str(response.headers.get("Content-Type", "")).casefold()
             if "text/html" in content_type:
@@ -269,7 +292,6 @@ def acquire(
         "User-Agent": "SINELEC-P02-PISCO-ARNOVIC/1.0",
         "Accept": "application/octet-stream, */*",
     })
-    session.timeout = timeout if hasattr(session, "timeout") else None
 
     output_records: dict[str, Any] = {}
     validations: dict[str, Any] = {}
@@ -280,6 +302,7 @@ def acquire(
             output_records[file_name] = download_file(
                 session, file_name, destination,
                 expected_size=int(record["bytes"]),
+                timeout=timeout,
             )
             if record["kind"] == "netcdf_daily_flow":
                 validations[file_name] = validate_netcdf(destination)
