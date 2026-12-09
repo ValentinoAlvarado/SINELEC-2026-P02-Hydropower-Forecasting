@@ -202,7 +202,7 @@ def test_basin_covariates_join_through_declared_entity_key(tmp_path):
     panel = pd.read_csv(output)
     assert panel.loc[0, "canonical_plant_id"] == "plant:001"
     assert panel.loc[0, "ana_snirh_station_observations__streamflow__m3_s"] == 12.0
-    assert panel.loc[0, "ana_snirh_station_observations__streamflow__m3_s__crosswalk_version"] == "1.0"
+    assert str(panel.loc[0, "ana_snirh_station_observations__streamflow__m3_s__crosswalk_version"]) == "1.0"
 
 
 def test_multiple_plants_can_share_basin_without_duplicate_or_lost_rows(tmp_path):
