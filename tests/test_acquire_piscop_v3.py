@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import pytest
+from netCDF4 import Dataset, date2num
+
 from scripts.acquire_piscop_v3 import (
     AcquisitionError,
+    inspect_netcdf,
     resolve_license,
 )
-
-
 class _FakeResponse:
     def __init__(self, payload):
         self.payload = payload
@@ -69,3 +74,106 @@ def test_unknown_nonempty_figshare_license_is_not_silently_replaced_by_cc0():
             {},
             session,
         )
+
+
+def _write_grid_netcdf(
+    path: Path,
+    *,
+    time_dimension: str,
+    time_count: int,
+    with_cf_time: bool,
+) -> Path:
+    with Dataset(path, "w", format="NETCDF4") as dataset:
+        dataset.createDimension("y", 2)
+        dataset.createDimension("x", 3)
+        dataset.createDimension(time_dimension, time_count)
+        if with_cf_time:
+            time = dataset.createVariable(time_dimension, "i4", (time_dimension,))
+            time.units = "days since 1981-01-01 00:00:00"
+            time.calendar = "standard"
+            values = [
+                datetime(1981, 1, 1) + timedelta(days=index)
+                for index in range(time_count)
+            ]
+            time[:] = date2num(values, units=time.units, calendar=time.calendar)
+        precipitation = dataset.createVariable(
+            "precipitation", "f4", ("y", "x", time_dimension), zlib=True
+        )
+        precipitation.units = "mm/day"
+        precipitation.long_name = "daily precipitation"
+        precipitation[:] = 1.0
+    return path
+
+
+def test_inspects_piscop_with_cf_time_coordinate(monkeypatch, tmp_path):
+    monkeypatch.setattr("scripts.acquire_piscop_v3.EXPECTED_TIME_COUNT", 4)
+    monkeypatch.setattr("scripts.acquire_piscop_v3.EXPECTED_START", "1981-01-01")
+    monkeypatch.setattr("scripts.acquire_piscop_v3.EXPECTED_END", "1981-01-04")
+    path = _write_grid_netcdf(
+        tmp_path / "piscop_cf.nc",
+        time_dimension="time",
+        time_count=4,
+        with_cf_time=True,
+    )
+
+    result = inspect_netcdf(path)
+
+    assert result["time_axis_basis"] == "CF_TIME_COORDINATE"
+    assert result["time_count"] == 4
+    assert result["received_start"] == "1981-01-01"
+    assert result["received_end"] == "1981-01-04"
+    assert result["variables"][0]["units"] == "mm/day"
+
+
+def test_inspects_piscop_without_cf_time_using_declared_layer_count(monkeypatch, tmp_path):
+    monkeypatch.setattr("scripts.acquire_piscop_v3.EXPECTED_TIME_COUNT", 4)
+    monkeypatch.setattr("scripts.acquire_piscop_v3.EXPECTED_START", "1981-01-01")
+    monkeypatch.setattr("scripts.acquire_piscop_v3.EXPECTED_END", "1981-01-04")
+    path = _write_grid_netcdf(
+        tmp_path / "piscop_z_layers.nc",
+        time_dimension="z",
+        time_count=4,
+        with_cf_time=False,
+    )
+
+    result = inspect_netcdf(path)
+
+    assert result["time_coordinate"] == "z"
+    assert result["time_axis_basis"] == (
+        "FIGSHARE_SENAMHI_PRODUCT_CATALOGUE_LAYER_COUNT_FALLBACK"
+    )
+    assert result["time_count"] == 4
+    assert result["received_start"] == "1981-01-01"
+    assert result["received_end"] == "1981-01-04"
+
+
+def test_rejects_ambiguous_non_cf_daily_axes(monkeypatch, tmp_path):
+    monkeypatch.setattr("scripts.acquire_piscop_v3.EXPECTED_TIME_COUNT", 4)
+    monkeypatch.setattr("scripts.acquire_piscop_v3.EXPECTED_START", "1981-01-01")
+    monkeypatch.setattr("scripts.acquire_piscop_v3.EXPECTED_END", "1981-01-04")
+    path = tmp_path / "ambiguous.nc"
+    with Dataset(path, "w", format="NETCDF4") as dataset:
+        dataset.createDimension("z", 4)
+        dataset.createDimension("time", 4)
+        dataset.createDimension("y", 2)
+        dataset.createDimension("x", 3)
+        data = dataset.createVariable("precipitation", "f4", ("y", "x", "z"))
+        data[:] = 1.0
+
+    with pytest.raises(AcquisitionError, match="ambiguous"):
+        inspect_netcdf(path)
+
+
+def test_rejects_piscop_with_wrong_daily_layer_count(monkeypatch, tmp_path):
+    monkeypatch.setattr("scripts.acquire_piscop_v3.EXPECTED_TIME_COUNT", 4)
+    monkeypatch.setattr("scripts.acquire_piscop_v3.EXPECTED_START", "1981-01-01")
+    monkeypatch.setattr("scripts.acquire_piscop_v3.EXPECTED_END", "1981-01-04")
+    path = _write_grid_netcdf(
+        tmp_path / "short.nc",
+        time_dimension="z",
+        time_count=3,
+        with_cf_time=False,
+    )
+
+    with pytest.raises(AcquisitionError, match="ambiguous"):
+        inspect_netcdf(path)
