@@ -18,7 +18,15 @@ from hydropower_forecasting.data.gridded_hydromet_silver import (
 def _write_aoi(path: Path) -> Path:
     feature = {
         "type": "Feature",
-        "properties": {"aoi_id": "BASIN-01", "entity_id": "basin:BASIN-01", "basin_id": "BASIN-01"},
+        "properties": {
+            "aoi_id": "BASIN-01",
+            "entity_id": "basin:BASIN-01",
+            "basin_id": "BASIN-01",
+            "crosswalk_id": "official-basin-aoi",
+            "crosswalk_version": "1.0",
+            "crosswalk_evidence_ref": "official-hydrographic-register.pdf#BASIN-01",
+            "entity_mapping_method": "official_basin_polygon_v1",
+        },
         "geometry": {
             "type": "Polygon",
             "coordinates": [[[0, -1], [2, -1], [2, 1], [0, 1], [0, -1]]],
@@ -96,6 +104,13 @@ def test_piscop_daily_basin_mean_uses_geodesic_cell_weights_and_is_cached(tmp_pa
     assert frame["available_at"].isna().all()
     assert frame["quality_flag"].tolist() == ["PASS_SCREENING_NOT_CAUSAL"] * 2
     assert frame["training_authorized"].astype(str).str.lower().eq("false").all()
+    assert frame["dataset_id"].eq("senamhi_piscop_v3_daily_precipitation").all()
+    assert frame["entity_key"].eq("basin_id").all()
+    assert frame["entity_id"].eq("BASIN-01").all()
+    assert frame["spatial_id"].eq("BASIN-01").all()
+    assert frame["crosswalk_id"].eq("official-basin-aoi").all()
+    assert frame["source_spatial_ids"].str.contains("lat=").all()
+    assert frame["source_record_id"].is_unique
 
     reused = build_gridded_hydromet_silver(
         source_type="piscop_v3",
