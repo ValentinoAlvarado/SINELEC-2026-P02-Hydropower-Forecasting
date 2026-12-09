@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import date
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -13,11 +13,11 @@ from scripts import acquire_pisco_arnovic as acquisition
 def _write_flow_netcdf(
     path: Path,
     *,
-    dates: list[date] | None = None,
+    dates: list[datetime] | None = None,
     comids: list[int] | None = None,
     units: str = "m3/s",
 ) -> Path:
-    dates = dates or [date(1981, 1, 1), date(1981, 1, 2), date(1981, 1, 3)]
+    dates = dates or [datetime(1981, 1, 1) + timedelta(days=index) for index in range(3)]
     comids = comids or [100, 101]
     with Dataset(path, "w", format="NETCDF4") as dataset:
         dataset.createDimension("time", len(dates))
@@ -104,7 +104,7 @@ def test_rejects_non_daily_time_axis(monkeypatch, tmp_path):
     monkeypatch.setattr(acquisition, "EXPECTED_COMID_COUNT", 2)
     path = _write_flow_netcdf(
         tmp_path / "flow_gap.nc",
-        dates=[date(1981, 1, 1), date(1981, 1, 2), date(1981, 1, 4)],
+        dates=[datetime(1981, 1, 1), datetime(1981, 1, 2), datetime(1981, 1, 4)],
     )
 
     with pytest.raises(acquisition.AcquisitionError, match="not continuous daily"):
@@ -168,8 +168,6 @@ def test_rejects_non_wgs84_geopackage(tmp_path):
 def test_existing_bronze_file_requires_matching_previous_manifest(tmp_path):
     raw_dir = tmp_path / "raw"
     raw_dir.mkdir()
-    raw = raw_dir / "riv_pisco_arnovic_v1.1.gpkg"
-    raw.write_bytes(b"previous raw")
     destination = raw_dir / "copy.gpkg"
     destination.write_bytes(b"previous raw")
     session = __import__("requests").Session()
