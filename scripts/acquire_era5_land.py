@@ -233,7 +233,7 @@ def acquire(
         }
         temporary_manifest = manifest_path.with_suffix(manifest_path.suffix + ".tmp")
         temporary_manifest.write_text(
-            json.dumps(manifest, ensure_ascii=False, indent=2) + "\\n",
+            json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )
         os.replace(temporary_manifest, manifest_path)
