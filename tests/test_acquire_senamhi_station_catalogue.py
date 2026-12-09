@@ -38,6 +38,31 @@ def test_discovers_station_and_hydrometeorological_feature_types_only():
     assert result[0]["default_crs"] == "urn:ogc:def:crs:EPSG::4326"
 
 
+def test_discovers_official_semap_station_layers_but_excludes_meteorological_alerts():
+    root = ET.fromstring(
+        """
+        <wfs:WFS_Capabilities xmlns:wfs="http://www.opengis.net/wfs/2.0">
+          <wfs:FeatureTypeList>
+            <wfs:FeatureType>
+              <wfs:Name>g_semap_esta_ctrl_calidad:view_semap_esta</wfs:Name>
+              <wfs:Title>view_semap_esta</wfs:Title>
+            </wfs:FeatureType>
+            <wfs:FeatureType>
+              <wfs:Name>g_100_01:aviso001</wfs:Name>
+              <wfs:Title>AVISO METEOROLOGICO NO 001</wfs:Title>
+            </wfs:FeatureType>
+          </wfs:FeatureTypeList>
+        </wfs:WFS_Capabilities>
+        """
+    )
+
+    result = discover_feature_types(root)
+
+    assert [item["type_name"] for item in result] == [
+        "g_semap_esta_ctrl_calidad:view_semap_esta"
+    ]
+
+
 def test_normalizes_point_station_feature_without_promoting_crosswalk():
     payload = {
         "type": "FeatureCollection",
