@@ -132,7 +132,7 @@ def build_daily_external_candidate_panel(
                     continue
                 left = left.sort_values("forecast_origin")
                 joined = pd.merge_asof(
-                    left[["forecast_origin", target_date_column]],
+                    left[[target_entity_column, "forecast_origin", target_date_column]],
                     right[["observed_at", "available_at", "value"]].sort_values("available_at"),
                     left_on="forecast_origin", right_on="available_at", direction="backward",
                 )
@@ -147,11 +147,11 @@ def build_daily_external_candidate_panel(
                     "value": prefix, "observed_at": f"{prefix}__observed_at",
                     "available_at": f"{prefix}__available_at",
                 })
-                rows.append(joined[[target_date_column, "forecast_origin", prefix,
+                rows.append(joined[[target_entity_column, target_date_column, "forecast_origin", prefix,
                                     f"{prefix}__observed_at", f"{prefix}__available_at"]])
             if rows:
                 feature = pd.concat(rows, ignore_index=True)
-                result = result.merge(feature, on=[target_date_column, "forecast_origin"],
+                result = result.merge(feature, on=[target_entity_column, target_date_column, "forecast_origin"],
                                       how="left", validate="one_to_one")
             else:
                 result[prefix] = pd.NA
@@ -163,9 +163,13 @@ def build_daily_external_candidate_panel(
             ["dataset_id", "source_id", "variable", "unit"], dropna=False
         ):
             prefix = f"{source_id}__forecast__{variable}"
-            selected = group.merge(
+            forecast_rows = group.copy()
+            # Forecast valid_time is the timestamp for the target day; compare
+            # calendar dates in UTC only after the source's daily convention is fixed.
+            forecast_rows["_target_date"] = forecast_rows["valid_time"].dt.date
+            selected = forecast_rows.merge(
                 result[[target_entity_column, target_date_column, "forecast_origin"]],
-                left_on=["entity_id", "valid_time"],
+                left_on=["entity_id", "_target_date"],
                 right_on=[target_entity_column, target_date_column],
                 how="inner",
             )
