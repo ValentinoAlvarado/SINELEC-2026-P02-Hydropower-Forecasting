@@ -156,8 +156,8 @@ def reconcile_bronze_silver_catalogs(
     if missing:
         raise FileNotFoundError("Missing reconciliation input(s): " + ", ".join(missing))
 
-    bronze_catalog = pd.read_csv(paths["bronze_catalog"], low_memory=False)
-    silver_catalog = pd.read_csv(paths["silver_catalog"], low_memory=False)
+    bronze_catalog = pd.read_csv(paths["bronze_catalog"], low_memory=False, keep_default_na=False)
+    silver_catalog = pd.read_csv(paths["silver_catalog"], low_memory=False, keep_default_na=False)
     for name, frame, required in (
         ("Bronze catalog", bronze_catalog, BRONZE_REQUIRED),
         ("Silver catalog", silver_catalog, SILVER_REQUIRED),
@@ -302,7 +302,10 @@ def reconcile_bronze_silver_catalogs(
 
     columns = pd.DataFrame(column_records)
     candidates = pd.DataFrame(candidate_rows)
-    mapping_only = pd.DataFrame(mapping_only_records)
+    mapping_only = pd.DataFrame(mapping_only_records, columns=[
+        "source_file", "source_column_position", "source_series_id",
+        "source_header", "status",
+    ])
     outputs = {
         "column_reconciliation": output / "coes_bronze_silver_column_reconciliation.csv",
         "candidate_identity_audit": output / "coes_candidate_identity_audit.csv",
