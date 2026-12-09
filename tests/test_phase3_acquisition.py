@@ -131,6 +131,10 @@ def test_era5_reuses_verified_month_without_cds_credentials(tmp_path, monkeypatc
     payload = {
         "source_id": source_id,
         "product": "reanalysis-era5-land",
+        "acquisition_code_sha256": hashlib.sha256(
+            Path(__file__).resolve().parent.joinpath("../scripts/acquire_era5_land.py").resolve().read_bytes()
+        ).hexdigest(),
+        "acquisition_contract_version": "1.1.0",
         "request": request,
         "requested_period": {"start": "2025-01-01", "end": "2025-01-01"},
         "coverage": {"time_count": 24},
@@ -201,6 +205,10 @@ def test_pisco_reuses_matching_bronze_and_manifest_without_redownload(tmp_path, 
         "figshare_file_id": 64968183,
         "figshare_doi": article["doi"],
         "figshare_version": 2,
+        "acquisition_code_sha256": hashlib.sha256(
+            Path(pisco.__file__).resolve().read_bytes()
+        ).hexdigest(),
+        "acquisition_contract_version": "1.1.0",
         "license": {**license_info, "status": "VERIFIED_ALLOWLISTED_FROM_FIGSHARE_RECORD"},
         "coverage": {"received_start": pisco.EXPECTED_START, "received_end": pisco.EXPECTED_END},
         "raw": {
