@@ -185,8 +185,9 @@ def acquire(
                 "https://observatorio.senamhi.gob.pe/investigadores/interoperabilidad/guia/"
             ),
         }
+        destination_root = output_root.expanduser().resolve()
         result = SENAMHIExportAdapter().import_export(
-            source_csv, ROOT, imported_metadata
+            source_csv, destination_root, imported_metadata
         )
         return {
             "status": "ACQUIRED_RAW",
