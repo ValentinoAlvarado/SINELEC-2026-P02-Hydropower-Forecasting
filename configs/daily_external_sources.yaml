@@ -194,7 +194,11 @@ sources:
     quality_gate: NEGATIVE_VALUES_REVIEW_REQUIRED
     observed_quality_evidence:
       minimum_simulated_flow_m3_s: -905.796875
-      negative_value_count: NOT_YET_RECALCULATED_WITH_COUNTING_VALIDATOR
+      maximum_simulated_flow_m3_s: 401510.59375
+      negative_value_count: 13993
+      negative_value_fraction_of_finite: 0.00007146502661044418
+      finite_value_count: 195802068
+      missing_or_nonfinite_value_count: 0
       disposition: PRESERVE_RAW_NO_CLIPPING_NO_PANEL_ADMISSION
     notes: >-
       Current HydroShare THREDDS NetCDF header declares 16,436 daily time steps
