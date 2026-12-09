@@ -39,6 +39,12 @@ def _write_inputs(tmp_path):
         "COES_evidence": "COES technical sheet: C.H. Mantaro, ELECTROPERU, 7 units, code 277",
         "assessment": "Central/company/unit count corroborated; suffix and meter unresolved",
         "source_url": "https://example.org/mantaro",
+    }, {
+        "candidate_group": "HUAURA POWER GROUP -YARUCAYAG1/G2; BESS-YARUCAYA",
+        "screening_rows": 3, "screening_result": "Hydro G1/G2 and BESS separated",
+        "COES_evidence": "COES event report distinguishes hydro plant and solar/BESS assets",
+        "assessment": "Technology-level corroboration; exact meter/unit mapping remains pending",
+        "source_url": "https://example.org/yarucaya",
     }]).to_csv(crosswalk, index=False)
 
     config = {
@@ -50,6 +56,13 @@ def _write_inputs(tmp_path):
                 "label_regex": r"(?=.*ELECTROPERU)(?=.*\bMRO\s*[-_]?\s*[1-7]\b)",
                 "technology_candidate": "HYDRO",
                 "review_action": "Verify official unit mapping",
+            },
+            {
+                "rule_id": "YARUCAYA_HYDRO",
+                "candidate_group": "HUAURA POWER GROUP -YARUCAYAG1/G2; BESS-YARUCAYA",
+                "label_regex": r"(?=.*HUAURA)(?=.*YARUCAYA)(?!.*\\bBESS\\b)(?=.*YARUCAYA\\s*[-_]?\\s*G?[12]\\b)",
+                "technology_candidate": "HYDRO",
+                "review_action": "Verify hydro G1/G2 identity",
             },
             {
                 "rule_id": "YARUCAYA_BESS",
@@ -72,6 +85,8 @@ def test_documentary_label_match_remains_unverified_and_bess_is_separate(tmp_pat
     rows = pd.read_csv(output / "P02_COES_identity_review_candidates.csv")
     mro = rows.loc[rows["source_series_id"].eq("s_mro1")].iloc[0]
     bess = rows.loc[rows["source_series_id"].eq("s_bess")].iloc[0]
+    hydro = rows.loc[rows["source_series_id"].eq("s_mro1")].iloc[0]
+    yarucaya = rows.loc[rows["source_series_label_candidate"].eq("HUAURA POWER GROUP -YARUCAYAG1")].iloc[0]
     unknown = rows.loc[rows["source_series_id"].eq("s_unknown")].iloc[0]
 
     assert mro["identity_review_status"] == "HOLD_HYDRO_CENTRAL_GROUP_CANDIDATE_NOT_METER_VERIFIED"
@@ -80,6 +95,8 @@ def test_documentary_label_match_remains_unverified_and_bess_is_separate(tmp_pat
     assert mro["gold_authorized"] in (False, 0)
     assert bess["identity_review_status"] == "HOLD_BESS_TECHNOLOGY_CANDIDATE_KEEP_SEPARATE"
     assert bess["technology_candidate"] == "BESS"
+    assert yarucaya["identity_review_status"] == "HOLD_HYDRO_CENTRAL_GROUP_CANDIDATE_NOT_METER_VERIFIED"
+    assert yarucaya["technology_candidate"] == "HYDRO"
     assert unknown["identity_review_status"] == "HOLD_NO_DOCUMENTARY_GROUP_MATCH"
     assert report["candidate_series_count"] == 3
     assert report["physical_meter_identity_verified"] is False

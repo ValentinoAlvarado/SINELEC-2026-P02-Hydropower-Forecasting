@@ -37,7 +37,7 @@ rules:
     review_action: "Keep separate from hydro generation; inspect signed-power semantics and the 55,824 negative intervals."
   - rule_id: YARUCAYA_HYDRO
     candidate_group: "HUAURA POWER GROUP -YARUCAYAG1/G2; BESS-YARUCAYA"
-    label_regex: "(?=.*HUAURA)(?=.*YARUCAYA)(?!.*\\bBESS\\b)(?=.*\\bG?[12]\\b)"
+    label_regex: "(?=.*HUAURA)(?=.*YARUCAYA)(?!.*\\bBESS\\b)(?=.*YARUCAYA\\s*[-_]?\\s*G?[12]\\b)"
     technology_candidate: HYDRO
     review_action: "Verify each hydro unit against the COES ficha/equipment hierarchy; do not join the BESS series."
   - rule_id: MALPASO_UNITS
