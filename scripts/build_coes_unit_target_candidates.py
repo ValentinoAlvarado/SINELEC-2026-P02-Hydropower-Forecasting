@@ -425,11 +425,16 @@ def build_unit_target_candidates(
     ).reset_index(drop=True)
     output_path = destination / "coes_unit_daily_energy_candidates.csv"
     manifest_path = destination / "coes_unit_daily_energy_candidates_manifest.json"
+    unit_bridge_manifest_path = unit_bridge_path.with_name(
+        "P02_COES_series_unit_static_bridge_manifest.json"
+    )
     input_records = {
         "daily_candidates": _fingerprint(daily_path),
         "daily_candidate_manifest": _fingerprint(daily_manifest_file),
         "unit_crosswalk": _fingerprint(crosswalk_path),
         "static_temporal_manifest": _fingerprint(static_manifest_file),
+        "unit_identity_bridge": _fingerprint(unit_bridge_path),
+        "unit_identity_bridge_manifest": _fingerprint(unit_bridge_manifest_path),
         **({"semantics_manifest": _fingerprint(semantics_path)} if semantics_path else {}),
     }
     if output_path.exists() or manifest_path.exists():
@@ -484,9 +489,8 @@ def build_unit_target_candidates(
             "series_with_unit_static_candidate": static_manifest.get("unit_static_candidate_series"),
             "unique_units_joined": static_manifest.get("unique_units_joined"),
             **exact_unit_bridge_audit,
-            "unit_bridge_manifest_sha256": sha256_file(
-                unit_bridge_path.with_name("P02_COES_series_unit_static_bridge_manifest.json")
-            ),
+            "unit_bridge_manifest_sha256": sha256_file(unit_bridge_manifest_path),
+            "unit_bridge_manifest_path": str(unit_bridge_manifest_path),
             "matching_policy": exact_unit_bridge_audit["matching_policy"],
         },
         "output": output_record,
