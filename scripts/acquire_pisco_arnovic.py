@@ -11,7 +11,6 @@ import hashlib
 import json
 import os
 import sqlite3
-import sys
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
@@ -300,7 +299,19 @@ def acquire(
             "senamhi_pisco_arnovic_v1_1_daily_simulated_streamflow"
         ):
             raise AcquisitionError("Existing PISCO-ARNOVIC manifest has an unexpected dataset_id.")
-    elif any((raw_dir / name).exists() for name in components):
+        for old_name, old_record in (previous_manifest.get("components") or {}).items():
+            old_path = Path(str(old_record.get("path") or ""))
+            if not old_path.is_absolute():
+                old_path = raw_dir / old_path.name
+            if (
+                not old_path.is_file()
+                or old_path.stat().st_size != int(old_record.get("bytes", -1))
+                or sha256_file(old_path) != str(old_record.get("sha256") or "")
+            ):
+                raise AcquisitionError(
+                    f"Existing PISCO-ARNOVIC component {old_name} no longer matches its manifest."
+                )
+    elif any((raw_dir / name).exists() for name in EXPECTED_FILES):
         raise AcquisitionError(
             "PISCO-ARNOVIC RAW file exists without its provenance manifest; "
             "do not reuse it based only on file size."
@@ -311,8 +322,8 @@ def acquire(
         "Accept": "application/octet-stream, */*",
     })
 
-    output_records: dict[str, Any] = {}
-    validations: dict[str, Any] = {}
+    output_records: dict[str, Any] = dict((previous_manifest or {}).get("components") or {})
+    validations: dict[str, Any] = dict((previous_manifest or {}).get("validation") or {})
     try:
         for file_name in components:
             record = EXPECTED_FILES[file_name]
@@ -351,7 +362,7 @@ def acquire(
             ),
         },
         "retrieved_at_utc": datetime.now(UTC).isoformat(),
-        "requested_components": components,
+        "requested_components": sorted(output_records),
         "components": output_records,
         "validation": validations,
         "hydrology_product_class": "HYDROLOGICAL_MODEL_SIMULATION",
