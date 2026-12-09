@@ -21,27 +21,35 @@ import numpy as np
 
 RESOURCE_ID = "f723d6c762ca45b6936dd9489bc44842"
 RESOURCE_URL = f"https://www.hydroshare.org/resource/{RESOURCE_ID}/"
+THREDDS_BASE = (
+    "https://thredds.hydroshare.org/thredds/fileServer/"
+    f"hydroshare/resources/{RESOURCE_ID}/data/contents/"
+)
+THREDDS_CATALOG = (
+    "https://thredds.hydroshare.org/thredds/catalog/"
+    f"hydroshare/resources/{RESOURCE_ID}/data/contents/catalog.html"
+)
 LICENSE_URL = "https://creativecommons.org/licenses/by/4.0/"
 EXPECTED_FILES = {
     "PISCO_ARNOVIC_v1.1.nc": {
-        "url": f"{RESOURCE_URL}data/contents/PISCO_ARNOVIC_v1.1.nc",
+        "url": f"{THREDDS_BASE}PISCO_ARNOVIC_v1.1.nc",
         "bytes": 783_443_920,
         "kind": "netcdf_daily_flow",
     },
     "riv_pisco_arnovic_v1.1.gpkg": {
-        "url": f"{RESOURCE_URL}data/contents/riv_pisco_arnovic_v1.1.gpkg",
+        "url": f"{THREDDS_BASE}riv_pisco_arnovic_v1.1.gpkg",
         "bytes": 15_917_056,
         "kind": "river_network",
     },
     "cat_pisco_arnovic_v1.1.gpkg": {
-        "url": f"{RESOURCE_URL}data/contents/cat_pisco_arnovic_v1.1.gpkg",
+        "url": f"{THREDDS_BASE}cat_pisco_arnovic_v1.1.gpkg",
         "bytes": 105_340_928,
         "kind": "catchments",
     },
 }
 EXPECTED_START = "1981-01-01"
-EXPECTED_END = "2020-12-31"
-EXPECTED_TIME_COUNT = 14_610
+EXPECTED_END = "2025-12-31"
+EXPECTED_TIME_COUNT = 16_436
 EXPECTED_COMID_COUNT = 11_913
 
 
@@ -165,6 +173,31 @@ def validate_netcdf(path: Path) -> dict[str, Any]:
             },
             "modelled_not_observed": True,
         }
+
+
+def validate_header_info(path: Path) -> dict[str, Any]:
+    content = path.read_text(encoding="utf-8", errors="strict")
+    expected_fragments = (
+        "comid = 11913",
+        "time = 16436",
+        "time:units = \"seconds since 1970-01-01",
+        "flow:units = \"m3/s\"",
+        "The PISCO_ARNOVIC product (update 2025)",
+    )
+    missing = [item for item in expected_fragments if item not in content]
+    if missing:
+        raise AcquisitionError(
+            "PISCO-ARNOVIC source header metadata does not corroborate the NetCDF dimensions/release: "
+            + repr(missing)
+        )
+    return {
+        "format": "NetCDF_HEADER_TEXT",
+        "declared_time_count": 16436,
+        "declared_comid_count": 11913,
+        "declared_flow_units": "m3/s",
+        "release_title": "The PISCO_ARNOVIC product (update 2025)",
+        "source": "HydroShare THREDDS header_info.txt",
+    }
 
 
 def validate_gpkg(path: Path, expected_kind: str) -> dict[str, Any]:
@@ -368,6 +401,8 @@ def acquire(
             )
             if record["kind"] == "netcdf_daily_flow":
                 validations[file_name] = validate_netcdf(destination)
+            elif record["kind"] == "header_text":
+                validations[file_name] = validate_header_info(destination)
             else:
                 validations[file_name] = validate_gpkg(destination, record["kind"])
     finally:
@@ -379,6 +414,7 @@ def acquire(
         "provider": "SENAMHI / HydroShare",
         "source_resource_id": RESOURCE_ID,
         "source_record_url": RESOURCE_URL,
+        "thredds_catalog_url": THREDDS_CATALOG,
         "resource_last_updated": "2026-04-10",
         "license": {
             "name": "Creative Commons Attribution 4.0 International",
@@ -397,7 +433,15 @@ def acquire(
         "variable": "simulated_daily_discharge",
         "unit": "m3/s",
         "temporal_resolution": "daily",
-        "temporal_coverage_declared": "1981-01-01/2020-12-31",
+        "temporal_coverage_declared": "1981-01-01/2025-12-31",
+        "temporal_metadata_reconciliation": {
+            "legacy_readme_coverage": "1981-01-01/2020-12-31",
+            "current_netcdf_header_title": "The PISCO_ARNOVIC product (update 2025)",
+            "current_netcdf_time_dimension": EXPECTED_TIME_COUNT,
+            "validated_netcdf_time_coverage": "1981-01-01/2025-12-31",
+            "calibration_evidence_period": "1981-2020",
+            "decision": "The NetCDF time axis and header metadata support 1981-2025 data coverage; the calibration period remains 1981-2020. The legacy README coverage text is stale.",
+        },
         "spatial_support": {
             "river_reaches": EXPECTED_COMID_COUNT,
             "spatial_reference": "EPSG:4326",
