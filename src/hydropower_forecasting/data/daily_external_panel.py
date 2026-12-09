@@ -1,7 +1,9 @@
 """Validate and assemble daily external covariates without temporal leakage.
 
-This creates a candidate feature panel only. It does not approve target identity,
-station/basin links, units, licences, or training readiness.
+The candidate panel joins each source through an explicit target entity key
+(e.g. basin_id or canonical_plant_id), never by assuming all covariates are
+plant-level. It does not approve target identity, spatial crosswalks, units,
+licences, or training readiness.
 """
 from __future__ import annotations
 
@@ -12,16 +14,17 @@ import json
 import re
 
 import pandas as pd
+import yaml
 
 
-OBSERVATION_REQUIRED = {
-    "dataset_id", "source_id", "source_record_id", "entity_id", "spatial_id",
-    "variable", "value", "unit", "observed_at", "available_at",
+COMMON_REQUIRED = {
+    "dataset_id", "source_id", "source_record_id", "entity_key", "entity_id",
+    "spatial_id", "spatial_id_type", "crosswalk_id", "crosswalk_version",
+    "crosswalk_evidence_ref", "entity_mapping_method", "variable", "value", "unit",
 }
-FORECAST_REQUIRED = {
-    "dataset_id", "source_id", "source_record_id", "entity_id", "spatial_id",
-    "variable", "value", "unit", "forecast_issue_at", "available_at",
-    "ensemble_member", "valid_time",
+OBSERVATION_REQUIRED = COMMON_REQUIRED | {"observed_at", "available_at"}
+FORECAST_REQUIRED = COMMON_REQUIRED | {
+    "forecast_issue_at", "available_at", "ensemble_member", "valid_time",
 }
 
 
@@ -54,7 +57,30 @@ def _feature_prefix(dataset_id: str, variable: str, unit: str) -> str:
     return f"{slug(dataset_id)}__{slug(variable)}__{slug(unit)}"
 
 
-def validate_external_records(frame: pd.DataFrame, kind: str) -> pd.DataFrame:
+def _load_registry(path: str | Path | None) -> tuple[dict[str, dict[str, Any]], str | None]:
+    if path is None:
+        return {}, None
+    registry_path = Path(path).expanduser().resolve()
+    payload = yaml.safe_load(registry_path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict) or not isinstance(payload.get("sources"), dict):
+        raise DailyExternalPanelError("External source registry must contain a sources mapping.")
+    entries: dict[str, dict[str, Any]] = {}
+    for source_key, source in payload["sources"].items():
+        if not isinstance(source, dict) or not source.get("dataset_id"):
+            raise DailyExternalPanelError(f"Invalid source registry entry: {source_key}")
+        dataset_id = str(source["dataset_id"])
+        if dataset_id in entries:
+            raise DailyExternalPanelError(f"Duplicate dataset_id in registry: {dataset_id}")
+        entries[dataset_id] = {"registry_key": source_key, **source}
+    return entries, str(registry_path)
+
+
+def validate_external_records(
+    frame: pd.DataFrame,
+    kind: str,
+    *,
+    registry: dict[str, dict[str, Any]] | None = None,
+) -> pd.DataFrame:
     if kind not in {"observation", "forecast"}:
         raise DailyExternalPanelError(f"Unsupported record kind: {kind}")
     required = OBSERVATION_REQUIRED if kind == "observation" else FORECAST_REQUIRED
@@ -62,14 +88,42 @@ def validate_external_records(frame: pd.DataFrame, kind: str) -> pd.DataFrame:
     if missing:
         raise DailyExternalPanelError(f"{kind} records missing columns: {missing}")
     data = frame.copy()
-    for col in ("dataset_id", "source_id", "source_record_id", "entity_id",
-                "spatial_id", "variable", "unit"):
+    text_columns = (
+        "dataset_id", "source_id", "source_record_id", "entity_key", "entity_id",
+        "spatial_id", "spatial_id_type", "crosswalk_id", "crosswalk_version",
+        "crosswalk_evidence_ref", "entity_mapping_method", "variable", "unit",
+    )
+    for col in text_columns:
         data[col] = data[col].astype("string").str.strip()
         if data[col].isna().any() or data[col].eq("").any():
-            raise DailyExternalPanelError(f"{col} contains empty identifiers.")
+            raise DailyExternalPanelError(f"{col} contains empty identifiers/provenance.")
     data["value"] = pd.to_numeric(data["value"], errors="coerce")
     if data["value"].isna().any():
         raise DailyExternalPanelError("External covariate values must be numeric and non-null.")
+
+    if registry:
+        unknown = sorted(set(data["dataset_id"]) - set(registry))
+        if unknown:
+            raise DailyExternalPanelError(f"dataset_id absent from registry: {unknown}")
+        for dataset_id, group in data.groupby("dataset_id", sort=False):
+            entry = registry[str(dataset_id)]
+            if str(entry.get("temporal_kind")) != kind:
+                raise DailyExternalPanelError(
+                    f"{dataset_id} is registered as {entry.get('temporal_kind')}, not {kind}."
+                )
+            if group["source_id"].nunique() != 1 or group["source_id"].iloc[0] != str(entry["source_id"]):
+                raise DailyExternalPanelError(f"source_id does not match registry for {dataset_id}.")
+            if group["spatial_id_type"].nunique() != 1 or group["spatial_id_type"].iloc[0] != str(entry["spatial_id"]):
+                raise DailyExternalPanelError(f"spatial_id_type does not match registry for {dataset_id}.")
+            if group["entity_key"].nunique() != 1 or group["entity_key"].iloc[0] != str(entry["entity_link_id"]):
+                raise DailyExternalPanelError(f"entity_key does not match registry for {dataset_id}.")
+            allowed_variables = set(map(str, entry.get("variables", [])))
+            unexpected = sorted(set(group["variable"]) - allowed_variables)
+            if unexpected:
+                raise DailyExternalPanelError(f"Variables not registered for {dataset_id}: {unexpected}")
+    if data.duplicated(["dataset_id", "source_record_id"]).any():
+        raise DailyExternalPanelError("source_record_id must be unique within dataset_id.")
+
     if kind == "observation":
         data["observed_at"] = pd.to_datetime(data["observed_at"], utc=True, errors="raise")
         data["available_at"] = pd.to_datetime(data["available_at"], utc=True, errors="raise")
@@ -86,16 +140,16 @@ def validate_external_records(frame: pd.DataFrame, kind: str) -> pd.DataFrame:
             raise DailyExternalPanelError("Forecast ensemble_member contains empty identifiers.")
         if (data["available_at"] < data["forecast_issue_at"]).any():
             raise DailyExternalPanelError("Forecast available_at cannot precede forecast_issue_at.")
-    if data.duplicated(["dataset_id", "source_record_id"]).any():
-        raise DailyExternalPanelError("source_record_id must be unique within dataset_id.")
     return data
 
 
 def _read_and_combine(
-    paths: list[Path], kind: str
+    paths: list[Path],
+    kind: str,
+    registry: dict[str, dict[str, Any]],
 ) -> pd.DataFrame:
     frames = [
-        validate_external_records(pd.read_csv(path, low_memory=False), kind)
+        validate_external_records(pd.read_csv(path, low_memory=False), kind, registry=registry)
         for path in paths
     ]
     if not frames:
@@ -114,11 +168,12 @@ def build_daily_external_candidate_panel(
     forecast_paths: list[str | Path],
     output_path: str | Path,
     *,
+    registry_path: str | Path | None = None,
     target_entity_column: str = "canonical_plant_id",
     target_date_column: str = "target_date",
     target_value_column: str = "generation_energy_mwh",
 ) -> dict[str, Any]:
-    """Assemble an origin-aware daily panel from standardized Silver CSV files."""
+    """Assemble an origin-aware daily panel using each dataset's declared entity key."""
     target_file = Path(target_path).expanduser().resolve()
     observation_files = [Path(p).expanduser().resolve() for p in observation_paths]
     forecast_files = [Path(p).expanduser().resolve() for p in forecast_paths]
@@ -129,6 +184,7 @@ def build_daily_external_candidate_panel(
     if not observation_files and not forecast_files:
         raise DailyExternalPanelError("At least one standardized observation or forecast file is required.")
 
+    registry, registry_resolved = _load_registry(registry_path)
     target = pd.read_csv(target_file, low_memory=False)
     required_target = {target_entity_column, target_date_column, target_value_column, "forecast_origin"}
     missing = sorted(required_target - set(target.columns))
@@ -143,42 +199,65 @@ def build_daily_external_candidate_panel(
     if target[target_value_column].isna().any():
         raise DailyExternalPanelError("Canonical daily target contains non-numeric or missing target values.")
     if target.duplicated([target_entity_column, target_date_column]).any():
-        raise DailyExternalPanelError("Target must be unique by canonical plant and target date.")
+        raise DailyExternalPanelError("Target must be unique by canonical entity and target date.")
     if target[target_entity_column].isna().any() or target[target_entity_column].eq("").any():
-        raise DailyExternalPanelError("Target contains empty canonical_plant_id values.")
+        raise DailyExternalPanelError(f"Target contains empty {target_entity_column} values.")
     target["forecast_origin"] = pd.to_datetime(target["forecast_origin"], utc=True, errors="raise")
+    origin_local_date = target["forecast_origin"].dt.tz_convert("America/Lima").dt.date
+    not_forecast = origin_local_date >= target[target_date_column]
+    if not_forecast.any():
+        pass
+    elif not_forecast.all():
+        raise DailyExternalPanelError(
+            "Every forecast_origin must precede its target_date in America/Lima."
+        )
+    else:
+        raise DailyExternalPanelError(
+            "Some forecast_origin timestamps do not precede target_date in America/Lima."
+        )
 
-    observations = _read_and_combine(observation_files, "observation")
-    forecasts = _read_and_combine(forecast_files, "forecast")
+    observations = _read_and_combine(observation_files, "observation", registry)
+    forecasts = _read_and_combine(forecast_files, "forecast", registry)
     result = target.copy()
     attached: list[dict[str, Any]] = []
 
     if not observations.empty:
-        for (dataset_id, source_id, variable, unit), group in observations.groupby(
-            ["dataset_id", "source_id", "variable", "unit"], dropna=False
-        ):
+        groups = ["dataset_id", "source_id", "entity_key", "variable", "unit"]
+        for (dataset_id, source_id, entity_key, variable, unit), group in observations.groupby(groups, dropna=False):
+            if entity_key not in result.columns:
+                raise DailyExternalPanelError(
+                    f"Target does not contain entity key '{entity_key}' required by {dataset_id}."
+                )
             spatial_counts = group.groupby("entity_id")["spatial_id"].nunique()
             if spatial_counts.gt(1).any():
                 raise DailyExternalPanelError(
                     f"{dataset_id}/{variable} maps multiple spatial IDs to one entity; "
-                    "apply and document a basin/plant aggregation before this merge."
+                    "perform documented spatial aggregation before this merge."
                 )
             if group.duplicated(["entity_id", "available_at"]).any():
                 raise DailyExternalPanelError(
                     f"Duplicate entity/available_at for {dataset_id}/{variable}; aggregate explicitly first."
                 )
             prefix = _feature_prefix(str(dataset_id), str(variable), str(unit))
-            if prefix in result.columns:
+            provenance_columns = [
+                prefix, f"{prefix}__observed_at", f"{prefix}__available_at",
+                f"{prefix}__spatial_id", f"{prefix}__crosswalk_id",
+                f"{prefix}__crosswalk_version", f"{prefix}__entity_mapping_method",
+            ]
+            if any(column in result.columns for column in provenance_columns):
                 raise DailyExternalPanelError(f"Feature-name collision: {prefix}")
             rows = []
-            for entity_id, left in result.groupby(target_entity_column, sort=False):
+            for entity_id, left in result.groupby(entity_key, sort=False):
                 right = group.loc[group["entity_id"].eq(str(entity_id))].sort_values("available_at")
                 if right.empty:
                     continue
                 left = left.sort_values("forecast_origin")
                 joined = pd.merge_asof(
-                    left[[target_entity_column, "forecast_origin", target_date_column]],
-                    right[["observed_at", "available_at", "value"]].sort_values("available_at"),
+                    left[[entity_key, "forecast_origin", target_date_column]],
+                    right[[
+                        "observed_at", "available_at", "value", "spatial_id",
+                        "crosswalk_id", "crosswalk_version", "entity_mapping_method",
+                    ]].sort_values("available_at"),
                     left_on="forecast_origin", right_on="available_at", direction="backward",
                 )
                 future_event = joined["observed_at"].notna() & (
@@ -191,57 +270,64 @@ def build_daily_external_candidate_panel(
                 joined = joined.rename(columns={
                     "value": prefix, "observed_at": f"{prefix}__observed_at",
                     "available_at": f"{prefix}__available_at",
+                    "spatial_id": f"{prefix}__spatial_id",
+                    "crosswalk_id": f"{prefix}__crosswalk_id",
+                    "crosswalk_version": f"{prefix}__crosswalk_version",
+                    "entity_mapping_method": f"{prefix}__entity_mapping_method",
                 })
-                rows.append(joined[[target_entity_column, target_date_column, "forecast_origin", prefix,
-                                    f"{prefix}__observed_at", f"{prefix}__available_at"]])
+                rows.append(joined[[entity_key, target_date_column, "forecast_origin", *provenance_columns]])
             if rows:
                 feature = pd.concat(rows, ignore_index=True)
                 result = result.merge(
                     feature,
-                    on=[target_entity_column, target_date_column, "forecast_origin"],
+                    on=[entity_key, target_date_column, "forecast_origin"],
                     how="left", validate="one_to_one",
                 )
             else:
-                result[prefix] = pd.NA
+                for column in provenance_columns:
+                    result[column] = pd.NA
             attached.append({
                 "dataset_id": dataset_id, "source_id": source_id,
-                "variable": variable, "unit": unit, "kind": "observation",
+                "entity_key": entity_key, "variable": variable, "unit": unit,
+                "kind": "observation",
             })
 
     if not forecasts.empty:
-        for (dataset_id, source_id, variable, unit), group in forecasts.groupby(
-            ["dataset_id", "source_id", "variable", "unit"], dropna=False
-        ):
+        groups = ["dataset_id", "source_id", "entity_key", "variable", "unit"]
+        for (dataset_id, source_id, entity_key, variable, unit), group in forecasts.groupby(groups, dropna=False):
+            if entity_key not in result.columns:
+                raise DailyExternalPanelError(
+                    f"Target does not contain entity key '{entity_key}' required by {dataset_id}."
+                )
             spatial_counts = group.groupby("entity_id")["spatial_id"].nunique()
             if spatial_counts.gt(1).any():
                 raise DailyExternalPanelError(
                     f"{dataset_id}/{variable} maps multiple spatial IDs to one entity; "
-                    "apply and document a basin/plant aggregation before this merge."
+                    "perform documented spatial aggregation before this merge."
                 )
             prefix = f"{_feature_prefix(str(dataset_id), str(variable), str(unit))}__forecast"
             if prefix in result.columns:
                 raise DailyExternalPanelError(f"Feature-name collision: {prefix}")
             forecast_rows = group.copy()
-            # Standardized daily forecast valid_time is interpreted as a UTC calendar date.
             forecast_rows["_target_date"] = forecast_rows["valid_time"].dt.date
             selected = forecast_rows.merge(
-                result[[target_entity_column, target_date_column, "forecast_origin"]],
+                result[[entity_key, target_date_column, "forecast_origin"]],
                 left_on=["entity_id", "_target_date"],
-                right_on=[target_entity_column, target_date_column],
+                right_on=[entity_key, target_date_column],
                 how="inner",
             )
             selected = selected.loc[
                 (selected["forecast_issue_at"] <= selected["forecast_origin"])
                 & (selected["available_at"] <= selected["forecast_origin"])
             ].copy()
-            key = [target_entity_column, target_date_column, "forecast_origin"]
+            key = [entity_key, target_date_column, "forecast_origin"]
             if not selected.empty:
                 latest_issue = selected.groupby(key)["forecast_issue_at"].transform("max")
                 selected = selected.loc[selected["forecast_issue_at"].eq(latest_issue)].copy()
                 if selected.duplicated(key + ["ensemble_member"]).any():
                     raise DailyExternalPanelError(
                         f"Duplicate ensemble member for latest issue in {dataset_id}/{variable}; "
-                        "deduplicate/aggregate source records explicitly."
+                        "deduplicate source records explicitly."
                     )
                 selected[prefix] = selected["value"]
                 member_rows = selected.groupby(key, as_index=False).agg(
@@ -250,17 +336,24 @@ def build_daily_external_candidate_panel(
                         f"{prefix}__ensemble_members": ("ensemble_member", "nunique"),
                         f"{prefix}__issue_at": ("forecast_issue_at", "max"),
                         f"{prefix}__available_at": ("available_at", "max"),
+                        f"{prefix}__spatial_id": ("spatial_id", "first"),
+                        f"{prefix}__crosswalk_id": ("crosswalk_id", "first"),
+                        f"{prefix}__crosswalk_version": ("crosswalk_version", "first"),
+                        f"{prefix}__entity_mapping_method": ("entity_mapping_method", "first"),
                     }
                 )
             else:
                 member_rows = pd.DataFrame(columns=key + [
-                    prefix, f"{prefix}__ensemble_members",
-                    f"{prefix}__issue_at", f"{prefix}__available_at",
+                    prefix, f"{prefix}__ensemble_members", f"{prefix}__issue_at",
+                    f"{prefix}__available_at", f"{prefix}__spatial_id",
+                    f"{prefix}__crosswalk_id", f"{prefix}__crosswalk_version",
+                    f"{prefix}__entity_mapping_method",
                 ])
             result = result.merge(member_rows, on=key, how="left", validate="one_to_one")
             attached.append({
                 "dataset_id": dataset_id, "source_id": source_id,
-                "variable": variable, "unit": unit, "kind": "forecast",
+                "entity_key": entity_key, "variable": variable, "unit": unit,
+                "kind": "forecast",
                 "forecast_vintage_policy": "latest_issue_available_at_forecast_origin",
                 "ensemble_aggregation": "mean_of_members_from_selected_issue",
             })
@@ -273,6 +366,8 @@ def build_daily_external_candidate_panel(
         *[_input_record("observation", path) for path in observation_files],
         *[_input_record("forecast", path) for path in forecast_files],
     ]
+    if registry_resolved:
+        input_files.append(_input_record("registry", Path(registry_resolved)))
     report = {
         "status": "CANDIDATE_PANEL_NOT_GOLD",
         "rows": int(len(result)),
@@ -282,12 +377,12 @@ def build_daily_external_candidate_panel(
         "forecasts": [str(path) for path in forecast_files],
         "input_files": input_files,
         "attached_sources": attached,
-        "entity_key": target_entity_column,
+        "entity_keys_used": sorted({item["entity_key"] for item in attached}),
         "date_key": target_date_column,
         "causal_policy": (
             "observations selected by latest available_at <= forecast_origin and observed_at <= forecast_origin; "
-            "forecasts selected by latest issue available at origin, latest issue's ensemble mean, "
-            "valid_time interpreted as UTC calendar date"
+            "forecast origin precedes target date in America/Lima; forecasts use latest issue available at origin, "
+            "with ensemble mean only across that issue's members"
         ),
         "gold_authorized": False,
         "training_authorized": False,
