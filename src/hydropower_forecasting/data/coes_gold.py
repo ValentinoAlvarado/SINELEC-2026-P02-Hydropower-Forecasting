@@ -10,15 +10,15 @@ import pandas as pd
 from hydropower_forecasting.data.coes_static_dimension import validate_static_dimension
 
 GOLD_COLUMNS = [
-    "date", "company_id", "plant_id", "unit_id", "generation_energy_mwh",
-    "energy_unit", "target_source_unit", "quality_flag", "target_source",
+    "date", "company_id", "plant_id", "unit_id", "canonical_unit_id",
+    "canonical_plant_id", "basin_id", "generation_energy_mwh", "energy_unit", "target_source_unit", "quality_flag", "target_source",
     "source_file", "source_sha256", "observed_at", "available_at",
     "measurement_boundary", "identity_crosswalk_ref",
     "static_attributes_json", "external_covariates_status",
 ]
 REQUIRED = {
-    "date", "company_id", "plant_id", "unit_id", "generation_energy_mwh",
-    "energy_unit", "source_file", "source_sha256", "observed_at", "available_at",
+    "date", "company_id", "plant_id", "unit_id", "canonical_unit_id",
+    "canonical_plant_id", "generation_energy_mwh", "energy_unit", "source_file", "source_sha256", "observed_at", "available_at",
     "measurement_boundary", "measurement_boundary_status",
     "measurement_boundary_source_ref", "identity_crosswalk_ref",
     "target_definition_source_ref", "unit_source_ref",
@@ -91,7 +91,9 @@ def build_gold_daily(
         frame = pd.DataFrame()
     else:
         frame = pd.read_csv(source, dtype={
-            "company_id": "string", "plant_id": "string", "unit_id": "string"
+            "company_id": "string", "plant_id": "string", "unit_id": "string",
+            "canonical_unit_id": "string", "canonical_plant_id": "string",
+            "basin_id": "string",
         })
         if frame.empty:
             blockers.append("official_daily_energy_source_empty")
@@ -100,9 +102,19 @@ def build_gold_daily(
             if missing:
                 blockers.append(f"official_daily_energy_schema_missing:{','.join(sorted(missing))}")
             else:
-                for field in ["company_id", "plant_id", "unit_id"]:
+                for field in [
+                    "company_id", "plant_id", "unit_id",
+                    "canonical_unit_id", "canonical_plant_id",
+                ]:
                     if frame[field].isna().any() or frame[field].astype(str).str.strip().eq("").any():
                         blockers.append(f"{field}_missing")
+                # Basin linkage is not guessed. Unresolved units keep a null basin_id
+                # and simply receive no basin-level covariates in the later feature panel.
+                if "basin_id" not in frame.columns:
+                    frame["basin_id"] = pd.NA
+                else:
+                    frame["basin_id"] = frame["basin_id"].astype("string").str.strip()
+                    frame.loc[frame["basin_id"].eq(""), "basin_id"] = pd.NA
                 if frame["energy_unit"].isna().any() or frame["energy_unit"].astype(str).str.strip().eq("").any():
                     blockers.append("target_energy_unit_missing")
                 units = frame["energy_unit"].dropna().astype(str).unique()
@@ -122,6 +134,8 @@ def build_gold_daily(
                         blockers.append(f"{field}_not_verified")
                 if frame.duplicated(["date", "company_id", "plant_id", "unit_id"]).any():
                     blockers.append("duplicate_entity_date_target")
+                if frame.duplicated(["date", "canonical_unit_id"]).any():
+                    blockers.append("duplicate_canonical_unit_date_target")
                 dates = pd.to_datetime(frame["date"], errors="coerce")
                 values = pd.to_numeric(frame["generation_energy_mwh"], errors="coerce")
                 if dates.isna().any():
