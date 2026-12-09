@@ -84,6 +84,18 @@ def _tiny_grid(times: pd.DatetimeIndex, values: np.ndarray, variable: str = "pre
     )
 
 
+
+def test_candidate_aoi_crosswalk_is_rejected(tmp_path):
+    from hydropower_forecasting.data.gridded_hydromet_silver import _load_aois
+
+    aoi = _write_aoi(tmp_path / "candidate.geojson")
+    payload = json.loads(aoi.read_text(encoding="utf-8"))
+    payload["features"][0]["properties"]["crosswalk_status"] = "CANDIDATE"
+    aoi.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(GriddedHydrometError, match="crosswalk_status=VALIDATED"):
+        _load_aois(aoi)
+
 def test_piscop_daily_basin_mean_uses_geodesic_cell_weights_and_is_cached(tmp_path):
     times = pd.date_range("2020-01-01", periods=2, freq="D")
     values = np.array([
