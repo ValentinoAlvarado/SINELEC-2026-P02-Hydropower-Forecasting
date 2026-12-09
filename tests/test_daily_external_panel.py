@@ -239,7 +239,10 @@ def test_registry_enforces_dataset_identity_and_join_contract(tmp_path):
         "  ana:\n"
         "    dataset_id: ana_snirh_station_observations\n"
         "    source_id: ana_snirh\n"
+        "    data_class: time_varying\n"
+        "    panel_eligible: true\n"
         "    temporal_kind: observation\n"
+        "    max_event_age: 72h\n"
         "    spatial_id: station_id\n"
         "    entity_link_id: basin_id\n"
         "    variables: [streamflow]\n",
@@ -275,6 +278,7 @@ def test_gridded_basin_aggregation_retains_native_cell_ids():
             "temporal_kind": "observation",
             "data_class": "time_varying",
             "panel_eligible": True,
+            "max_event_age": "72h",
             "spatial_id": "grid_cell_id",
             "panel_spatial_id_types": ["basin_aoi_id"],
             "entity_link_id": "basin_id",
@@ -423,6 +427,7 @@ def test_observation_older_than_configured_max_age_is_not_carried_forward(tmp_pa
     registry = tmp_path / "registry.yaml"
     output = tmp_path / "candidate_panel.csv"
     pd.DataFrame([target_record(
+        target_date="2020-01-10",
         forecast_origin="2020-01-10T00:00:00Z"
     )]).to_csv(target, index=False)
     pd.DataFrame([observation_record(
