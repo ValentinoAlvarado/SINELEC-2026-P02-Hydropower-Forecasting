@@ -130,6 +130,7 @@ def test_era5_reuses_verified_month_without_cds_credentials(tmp_path, monkeypatc
         "download_format": "unarchived",
     }
     payload = {
+        "dataset_id": "era5_land_reanalysis",
         "source_id": source_id,
         "product": "reanalysis-era5-land",
         "acquisition_code_sha256": hashlib.sha256(
@@ -203,6 +204,7 @@ def test_pisco_reuses_matching_bronze_and_manifest_without_redownload(tmp_path, 
     session = Session()
     monkeypatch.setattr(pisco.requests, "Session", lambda: session)
     manifest = {
+        "dataset_id": "senamhi_piscop_v3_daily_precipitation",
         "figshare_file_id": 64968183,
         "figshare_doi": article["doi"],
         "figshare_version": 2,
