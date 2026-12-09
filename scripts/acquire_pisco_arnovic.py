@@ -160,7 +160,7 @@ def validate_gpkg(path: Path, expected_kind: str) -> dict[str, Any]:
             geom_by_table = {str(row[0]): row for row in geometry}
             layer_reports = []
             for table_name, data_type, srs_id in contents:
-                if data_type not in {"features", "attributes"}:
+                if data_type != "features":
                     continue
                 columns = {
                     str(row[1]).casefold()
