@@ -388,3 +388,8 @@ No se incluyen polígonos ficticios: el AOI debe construirse con geometrías ofi
 ## ANA y SENAMHI: exportaciones de estaciones
 
 Los adaptadores conservan originales autorizados, registran procedencia y normalizan series por variable sin inventar unidades ni disponibilidad. El procedimiento de importación/normalización, el formato de metadatos y los comandos están en [docs/ANA_SENAMHI_STATION_EXPORTS.md](docs/ANA_SENAMHI_STATION_EXPORTS.md). El catálogo de estaciones ANA no se trata como observaciones de caudal.
+
+
+## Inventario local de fuentes hidrometeorológicas
+
+Antes de volver a adquirir o copiar fuentes, identifica qué CSV, Excel, NetCDF, GeoJSON, manifiestos y ZIP ya existen localmente con `python scripts/inventory_local_hydromet_assets.py`. El diagnóstico solo devuelve encabezados/metadatos estructurales, rutas y tamaños; no exporta filas de observaciones ni modifica originales. Véase [docs/LOCAL_HYDROMET_ASSET_INVENTORY.md](docs/LOCAL_HYDROMET_ASSET_INVENTORY.md).

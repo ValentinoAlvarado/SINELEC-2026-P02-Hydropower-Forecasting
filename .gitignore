@@ -49,3 +49,6 @@ cookies.txt
 outputs/multisource_readiness/
 outputs/institutional_crosswalk_audit.json
 outputs/coes_static_ficha_audit/
+
+# Local inventories of untracked hydrometeorological source assets
+outputs/local_hydromet_inventory*

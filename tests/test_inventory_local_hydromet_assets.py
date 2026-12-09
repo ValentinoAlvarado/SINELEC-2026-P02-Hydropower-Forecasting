@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+import json
+import zipfile
+from pathlib import Path
+
+from scripts.inventory_local_hydromet_assets import inventory_roots
+
+
+def test_inventory_reads_csv_header_without_exporting_rows(tmp_path):
+    source = tmp_path / "station_senamhi.csv"
+    source.write_text(
+        "fecha,precipitacion_mm\n2020-01-01,SECRET_OBSERVATION_VALUE\n",
+        encoding="utf-8",
+    )
+    report = inventory_roots([tmp_path], repo_root=tmp_path)
+    asset = report["assets"][0]
+
+    assert asset["source_class"] == "senamhi"
+    assert asset["columns"] == ["fecha", "precipitacion_mm"]
+    assert report["privacy"]["observation_rows_exported"] is False
+    assert report["privacy"]["raw_file_contents_exported"] is False
+    assert "SECRET_OBSERVATION_VALUE" not in json.dumps(report)
+
+
+def test_inventory_identifies_manifest_and_missing_raw(tmp_path):
+    manifest = tmp_path / "ana_station.json"
+    manifest.write_text(json.dumps({
+        "source_id": "ana_snirh",
+        "institution": "ANA",
+        "raw": {
+            "relative_path": "data/raw/external/ana_snirh/original.csv",
+            "bytes": 123,
+            "sha256": "a" * 64,
+        },
+    }), encoding="utf-8")
+
+    report = inventory_roots([tmp_path], repo_root=tmp_path)
+    assert report["manifest_count"] == 1
+    assert report["assets"][0]["json_type"] == "SOURCE_MANIFEST"
+    assert report["assets"][0]["raw_file_exists"] is False
+    assert report["manifests_with_missing_raw"][0]["source_id"] == "ana_snirh"
+
+
+def test_inventory_lists_zip_members_without_extracting(tmp_path):
+    archive_path = tmp_path / "restore_phase3.zip"
+    with zipfile.ZipFile(archive_path, "w") as archive:
+        archive.writestr("ANA/flow_history.csv", "date,flow\n2020-01-01,1.2\n")
+        archive.writestr("PISCO/PISCOp_d.nc", b"not-a-real-netcdf")
+
+    report = inventory_roots([tmp_path], repo_root=tmp_path)
+    asset = next(item for item in report["assets"] if item["extension"] == ".zip")
+
+    assert asset["source_class"] == "unclassified"
+    assert asset["candidate_member_count"] == 2
+    assert asset["inspection_status"] == "MEMBER_NAMES_ONLY_NOT_EXTRACTED"
+    assert not (tmp_path / "ANA").exists()
+    assert report["privacy"]["archives_extracted"] is False
+
+
+def test_inventory_reports_canonical_missing_locations(tmp_path):
+    report = inventory_roots([tmp_path], repo_root=tmp_path)
+    locations = report["canonical_locations"]
+    assert locations["piscop_manifest"]["exists"] is False
+    assert locations["era5_land_manifest_directory"]["exists"] is False
+
+
+def test_inventory_skips_virtual_environments_and_cache_dirs(tmp_path):
+    (tmp_path / ".venv").mkdir()
+    (tmp_path / ".venv" / "hidden.csv").write_text("x\n1\n")
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "visible.csv").write_text("x\n1\n")
+
+    report = inventory_roots([tmp_path], repo_root=tmp_path)
+    assert [item["filename"] for item in report["assets"]] == ["visible.csv"]
