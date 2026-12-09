@@ -60,10 +60,14 @@ sources:
     variables: [precipitation, temperature_max, temperature_min]
     temporal_fields: [observed_at, available_at]
     max_event_age: null  # Set only after reviewing cadence and release latency.
-    status: APPROVED_OBSERVATORY_ACCOUNT_API_KEY_AND_PUBLIC_IP_ALLOWLIST_REQUIRED
+    status: LOCAL_GARUA_OR_APPROVED_OBSERVATORY_API_REQUIRED
     access_portal: "https://observatorio.senamhi.gob.pe/investigadores/"
     interoperability_manual: "https://observatorio.senamhi.gob.pe/investigadores/interoperabilidad/guia/"
-    notes: Historical station observations are exposed through the SENAMHI Observatory REST API. The API requires an approved account, API key in the apikey header and registered public caller IP. Public WFS layers are downloadable without a key but are station/geospatial catalogues, not historical observations. Do not mark station observations acquired until actual station-variable-date records and their publication metadata are stored.
+    local_acquisition_tool: "Garua 0.32.0"
+    local_acquisition_script: "scripts/acquire_senamhi_garua_export.py"
+    local_request_template: "templates/senamhi_garua_request_template.json"
+    local_method_documentation: "docs/SENAMHI_GARUA_STATION_OBSERVATIONS.md"
+    notes: Historical station observations can be acquired through the SENAMHI REST API (approved account/API key/public-IP allowlist) or from the user's local browser with Garua 0.32.0, which downloads the official station CSV and completes Cloudflare Turnstile interactively when presented. Public WFS carries spatial inventory only. Garua acquisition preserves exact station code, source columns, unit/frequency metadata, received period and original CSV SHA-256. License/terms and available_at remain HOLD unless source evidence is recorded. Do not infer station-to-basin/plant links from nearest distance.
 
   piscop_v3:
     dataset_id: senamhi_piscop_v3_daily_precipitation
