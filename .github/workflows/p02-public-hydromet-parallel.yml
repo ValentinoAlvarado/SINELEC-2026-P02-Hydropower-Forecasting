@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 jobs:
-  ana-station-inventory:
+  ana_station_inventory:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -34,7 +34,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: p02-ana-station-inventory-${{ github.run_id }}
+          name: p02-ana_station_inventory-${{ github.run_id }}
           path: |
             data/raw/ana/**
             data/interim/ana/**
@@ -46,7 +46,7 @@ jobs:
         if: always()
         run: echo "ANA station inventory step result: ${{ steps.acquire.outcome }}" >> "$GITHUB_STEP_SUMMARY"
 
-  ana-hydrographic-units:
+  ana_hydrographic_units:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -76,7 +76,7 @@ jobs:
         if: always()
         run: echo "ANA hydrographic geometry step result: ${{ steps.acquire.outcome }}" >> "$GITHUB_STEP_SUMMARY"
 
-  senamhi-station-inventory:
+  senamhi_station_inventory:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -94,7 +94,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: p02-senamhi-station-inventory-${{ github.run_id }}
+          name: p02-senamhi_station_inventory-${{ github.run_id }}
           path: |
             data/raw/senamhi/**
             data/interim/senamhi/**
@@ -106,7 +106,7 @@ jobs:
         if: always()
         run: echo "SENAMHI WFS station inventory step result: ${{ steps.acquire.outcome }}" >> "$GITHUB_STEP_SUMMARY"
 
-  piscop-v3:
+  piscop_v3:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -124,7 +124,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: p02-piscop-v3-${{ github.run_id }}
+          name: p02-piscop_v3-${{ github.run_id }}
           path: |
             data/raw/pisco/**
             data/manifests/pisco/**
@@ -135,7 +135,7 @@ jobs:
         if: always()
         run: echo "PISCOp v3.0 acquisition result: ${{ steps.acquire.outcome }}" >> "$GITHUB_STEP_SUMMARY"
 
-  pisco-arnovic-v1-1:
+  pisco_arnovic_v1_1:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
@@ -153,7 +153,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: p02-pisco-arnovic-v1-1-${{ github.run_id }}
+          name: p02-pisco_arnovic_v1_1-${{ github.run_id }}
           path: |
             data/raw/pisco_arnovic_v1_1/**
             data/manifests/pisco_arnovic/**
@@ -167,32 +167,20 @@ jobs:
   summary:
     if: always()
     needs:
-      - ana-station-inventory
-      - ana-hydrographic-units
-      - senamhi-station-inventory
-      - piscop-v3
-      - pisco-arnovic-v1-1
+      - ana_station_inventory
+      - ana_hydrographic_units
+      - senamhi_station_inventory
+      - piscop_v3
+      - pisco_arnovic_v1_1
     runs-on: ubuntu-latest
     steps:
-      - name: Publish acquisition job outcomes
-        env:
-          ANA_STATIONS: ${{ needs.ana-station-inventory.result }}
-          ANA_BASINS: ${{ needs.ana-hydrographic-units.result }}
-          SENAMHI_WFS: ${{ needs.senamhi-station-inventory.result }}
-          PISCOP: ${{ needs.piscop-v3.result }}
-          PISCO_ARNOVIC: ${{ needs.pisco-arnovic-v1-1.result }}
+      - name: Publish acquisition artifact locations
         run: |
           {
             echo "# P02 public hydrometeorological acquisition"
             echo
-            echo "| Source | Job result |"
-            echo "|---|---|"
-            echo "| ANA station inventory | $ANA_STATIONS |"
-            echo "| ANA Pfafstetter polygons | $ANA_BASINS |"
-            echo "| SENAMHI WFS station inventory | $SENAMHI_WFS |"
-            echo "| PISCOp v3.0 precipitation | $PISCOP |"
-            echo "| PISCO-ARNOVIC v1.1 simulated flow | $PISCO_ARNOVIC |"
-            echo
-            echo "Artifacts are uploaded per source. Station inventories are not observations; PISCO-ARNOVIC is simulated discharge, not gauge data."
+            echo "Five source-specific acquisition jobs were evaluated."
+            echo "Download their separate artifacts from this workflow run."
+            echo "Station inventories are not observations; PISCO-ARNOVIC is simulated flow."
             echo "Gold and model training remain HOLD."
           } >> "$GITHUB_STEP_SUMMARY"
