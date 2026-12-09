@@ -31,6 +31,11 @@ THREDDS_CATALOG = (
 )
 LICENSE_URL = "https://creativecommons.org/licenses/by/4.0/"
 EXPECTED_FILES = {
+    "PISCO_ARNOVIC_v1.1_header_info.txt": {
+        "url": f"{THREDDS_BASE}PISCO_ARNOVIC_v1.1_header_info.txt",
+        "bytes": 657,
+        "kind": "header_text",
+    },
     "PISCO_ARNOVIC_v1.1.nc": {
         "url": f"{THREDDS_BASE}PISCO_ARNOVIC_v1.1.nc",
         "bytes": 783_443_920,
