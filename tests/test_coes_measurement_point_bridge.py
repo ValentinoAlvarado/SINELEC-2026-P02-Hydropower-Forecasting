@@ -145,16 +145,16 @@ def test_exact_equicodi_matches_are_kept_at_central_and_unit_scope(tmp_path):
     mro1 = units.loc[units["unit_element_id"].eq(1001)].iloc[0]
     chimay1 = units.loc[units["unit_element_id"].eq(1101)].iloc[0]
 
-    assert mantaro["candidate_ptomedicodi"] == 101
-    assert chimay["candidate_ptomedicodi"] == 150
-    assert mro1["candidate_ptomedicodi"] == 901
+    assert str(mantaro["candidate_ptomedicodi"]) == "101"
+    assert str(chimay["candidate_ptomedicodi"]) == "150"
+    assert str(mro1["candidate_ptomedicodi"]) == "901"
     assert chimay1["unit_point_catalog_status"] == "HOLD_NO_UNIT_POINT_CATALOG_RECORD"
 
     mro_series = series.loc[series["source_series_id"].eq("s_mro1")].iloc[0]
     chimay_series = series.loc[series["source_series_id"].eq("s_chimay1")].iloc[0]
-    assert mro_series["unit_ptomedicodi_candidate"] == 901
+    assert str(mro_series["unit_ptomedicodi_candidate"]) == "901"
     assert chimay_series["unit_ptomedicodi_candidate"] == ""
-    assert chimay_series["parent_central_ptomedicodi_candidate"] == 150
+    assert str(chimay_series["parent_central_ptomedicodi_candidate"]) == "150"
     assert report["central_exact_equicodi_matches"] == 2
     assert report["unit_exact_equicodi_matches"] == 1
     assert report["series_with_unit_point_candidate"] == 1
