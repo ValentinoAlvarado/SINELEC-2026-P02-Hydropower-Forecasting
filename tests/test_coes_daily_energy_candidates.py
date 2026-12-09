@@ -155,7 +155,7 @@ def test_integrates_interval_average_power_only_when_power_statistic_is_explicit
     output = pd.read_csv(silver / "coes_daily_energy_candidates.csv")
     complete = output.loc[output["source_series_id"].eq("s_complete")].iloc[0]
     assert complete["generation_energy_mwh_candidate"] == 24.0
-    assert complete["formula"] == "0.25 * sum(interval_average_power_MW"
+    assert complete["formula"] == "0.25 * sum(interval_average_power_MW)"
 
 
 def test_semantics_manifest_must_be_complete_and_explicit(tmp_path):
