@@ -207,7 +207,8 @@ def acquire(raw_dir: Path, manifest_dir: Path) -> dict[str, Any]:
             cached = json.loads(manifest_path.read_text(encoding="utf-8"))
             cached_raw = cached.get("raw") or {}
             cache_valid = (
-                cached.get("figshare_file_id") == file_info["file_id"]
+                cached.get("dataset_id") == "senamhi_piscop_v3_daily_precipitation"
+                and cached.get("figshare_file_id") == file_info["file_id"]
                 and cached.get("figshare_doi") == article.get("doi")
                 and cached.get("figshare_version") == article.get("version")
                 and cached.get("license") == {
@@ -255,6 +256,7 @@ def acquire(raw_dir: Path, manifest_dir: Path) -> dict[str, Any]:
     coverage = inspect_netcdf(destination)
     sha256 = digest(destination, "sha256")
     manifest = {
+        "dataset_id": "senamhi_piscop_v3_daily_precipitation",
         "source_id": "senamhi_piscop_v3_daily_precipitation",
         "acquisition_code_sha256": acquisition_code_sha256,
         "acquisition_contract_version": acquisition_contract_version,
