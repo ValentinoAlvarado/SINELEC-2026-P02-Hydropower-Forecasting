@@ -133,6 +133,8 @@ def acquire(
             "download_format": "unarchived",
         }
         source_id = f"era5_land_{year}{month}_{area_tag}"
+        acquisition_code_sha256 = sha256_file(Path(__file__).resolve())
+        acquisition_contract_version = "1.1.0"
         filename = f"{source_id}.nc"
         destination = raw_dir / filename
         manifest_path = manifest_dir / f"{source_id}.json"
@@ -200,6 +202,8 @@ def acquire(
                 partial.unlink()
         manifest = {
             "source_id": source_id,
+            "acquisition_code_sha256": acquisition_code_sha256,
+            "acquisition_contract_version": acquisition_contract_version,
             "provider": "Copernicus Climate Data Store / ECMWF",
             "product": DATASET,
             "source_url": "https://cds.climate.copernicus.eu/datasets/reanalysis-era5-land",
