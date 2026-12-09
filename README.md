@@ -56,9 +56,41 @@ de medición y semántica metrológica del target siguen en HOLD.
 
 Runbook: [docs/COES_STATIC_TEMPORAL_CSV_INTEGRATION.md](docs/COES_STATIC_TEMPORAL_CSV_INTEGRATION.md).
 
-La adquisición adicional de SICOES, ANA, SENAMHI, PISCO, ERA5-Land, GSMaP,
-IMERG o SEAS5 sigue siendo un flujo separado. No se declara una fuente adquirida
-cuando no existe un archivo RAW local con su manifiesto y hash.
+### Fuentes externas: adquisición, Silver y disponibilidad
+
+Notebook 02 orquesta los bloques opcionales de fuentes externas; mantiene separados los
+datasets estáticos, las observaciones temporales y los pronósticos. Los identificadores
+canónicos de producto/versión están en `configs/daily_external_sources.yaml`.
+
+- **ANA/SENAMHI:** importar únicamente exportaciones institucionales autorizadas con
+  `scripts/import_institutional_export.py`; normalizarlas con
+  `scripts/normalize_institutional_export.py`. El normalizador conserva
+  `dataset_id`, `source_record_id`, `observed_at`, `available_at` y SHA-256,
+  y reutiliza Silver cuando la receta y el checksum coinciden. El adaptador
+  `scripts/build_institutional_station_panel_silver.py` exige un vínculo estación–cuenca
+  `VALIDATED`, versionado, documentado y con vigencia explícita. Las observaciones no
+  resueltas se conservan separadas.
+- **PISCOp v3 / ERA5-Land:** Notebook 02 tiene switches opt-in para adquisición.
+  PISCOp comprueba versión Figshare/licencia/hash; ERA5-Land reutiliza meses por
+  fingerprint de solicitud y SHA-256. Configura manualmente rango y bounding box de ERA5;
+  CDS exige términos aceptados y credenciales en variables de entorno.
+- **Silver gridded:** `scripts/build_gridded_hydromet_silver.py` exige un AOI GeoJSON
+  con `crosswalk_id`, `crosswalk_version`, `crosswalk_evidence_ref` y
+  `entity_mapping_method`. Genera agregados geodésicos de cuenca, conserva los IDs
+  de las celdas nativas y asigna IDs persistentes por observación. Sin evidencia del
+  vintage de publicación, `available_at` permanece vacío y estas series no se añaden
+  al panel causal.
+- **PISCOt, PISCO-ARNOVIC, SM2RAIN, GSMaP, IMERG y SEAS5:** permanecen catalogados por
+  producto/vintage y bloqueados para el panel hasta disponer de adquisición reproducible,
+  metadatos, AOI/crosswalk y evidencia temporal. IMERG Early, Late y Final no se mezclan.
+
+Un inventario o snapshot no equivale a una serie histórica. La capacidad instalada y
+el estado operativo pueden variar; una fotografía sin vigencias queda como snapshot,
+no como predictor constante hacia atrás. No se declara adquirida una fuente si falta
+el archivo RAW local y su manifiesto con hash.
+
+Runbooks: `docs/INSTITUTIONAL_STATION_PANEL_SILVER.md`,
+`docs/MULTISOURCE_DATA_INGESTION.md` y `docs/ANA_NATIONAL_STATION_CATALOG_ACQUISITION.md`.
 
 # SINELEC 2026 — P02
 ## Pronóstico probabilístico de generación hidroeléctrica en centrales seleccionadas del SEIN, condicionado por variables hidrológicas y régimen de regulación
