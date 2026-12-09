@@ -184,6 +184,37 @@ Mantener panel_eligible: false en configs/daily_external_sources.yaml hasta sati
 - Los retardos físicos embalse→central deben depender del caudal y de la estación climática según el PR-41 modificado. Almacenar rangos documentados por tramo/régimen; no usar un shift global de 1, 2 o 3 días.
 - En cada origen de pronóstico, una observación solo se utiliza cuando observed_at y available_at no son posteriores al origen. Sin disponibilidad histórica probada, se conserva para análisis retrospectivo y no como covariable causal.
 
+## Evidencia de adquisición pública verificada — workflow run #21
+
+**GitHub Actions run:** https://github.com/ValentinoAlvarado/SINELEC-2026-P02-Hydropower-Forecasting/actions/runs/48423494447  
+**Estado:** `success`; los cuatro descargadores, los cuatro uploads y la compuerta final terminaron correctamente.  
+**Fecha de ejecución:** 2026-12-09 UTC.  
+**Retención de artifacts:** hasta 2026-12-23 (14 días desde la carga).
+
+| Fuente / artifact | Resultado validado | Tamaño del ZIP de artifact | SHA-256 del artifact |
+|---|---|---:|---|
+| `p02-piscop-v3-48423494447` | NetCDF PISCOp, 16 436 capas diarias, 1981–2025; eje por catálogo porque el archivo carece de coordenada CF `time` | 1 568 826 016 bytes | `b01dae8a93b02cbfb475c5496583f596063edc02ed8e52fdbabae064b001f8fc` |
+| `p02-pisco-arnovic-v1-1-48423494447` | Encabezado 2025 + NetCDF + red fluvial GPKG + cuencas GPKG; 11 913 COMID | 904 711 758 bytes | `bd5670ef8f617051b760ee95b3afe59aba1cea3baa6cc168bff368254339a959` |
+| `p02-ana-pfafstetter-48423494447` | Capas Pfafstetter 7 y 8; 231 entidades por capa, 462 registros; 231 códigos únicos | 202 145 926 bytes | `5094d2df3cc74fb24d443648c7d202804a19373d7cb1a012f3084ee2f618530b` |
+| `p02-senamhi-station-inventory-48423494447` | 5 343 puntos candidatos de estaciones, ocho capas WFS | 11 171 274 bytes | `70757567f546b9bec16d4c96c1ffe9245e96797f8d6b45c5a3d91aabf0687389` |
+
+Los SHA-256 anteriores corresponden al ZIP de cada artifact de GitHub Actions. Dentro de cada ZIP se encuentran los archivos RAW originales, metadata y manifiestos con sus propios hashes de archivo.
+
+### Calidad del NetCDF PISCO-ARNOVIC
+
+El escaneo completo por bloques registró:
+- 195 802 068 valores finitos;
+- 0 valores faltantes/no finitos;
+- 13 993 valores negativos (0.0071465 %);
+- mínimo −905.796875 m³/s;
+- máximo 401 510.59375 m³/s.
+
+El manifiesto marca `NEGATIVE_VALUES_REVIEW_REQUIRED`. El recuento y la fracción quedan registrados sin modificar los datos. No se recortan, reemplazan por cero ni se descartan los valores negativos. Este producto permanece fuera de Silver, de agregaciones espaciales de P02 y del panel de entrenamiento hasta revisar la metodología ARNO/VIC, el ruteo RAPID y el significado de los valores no físicos. La adquisición Bronze está completa; la admisión científica no.
+
+### Alcance que aún no se adquirió
+
+Los dos inventarios de estaciones (ANA y SENAMHI WFS) y los polígonos ANA no son observaciones hidrométricas. En esta ejecución no se descargaron series históricas observadas de ANA/SENAMHI ni ERA5-Land. Para SENAMHI observacional permanece disponible la ruta local Garúa/API; para ANA hace falta exportación por estación/parámetro desde ONRH/SADHO; ERA5 requiere token CDS, aceptación manual y AOI. Tampoco existe todavía un crosswalk validado COMID/estación/ANA-Pfafstetter → central/unidad COES.
+
 ## Estado de adquisición y acceso (2026-12-09)
 
 | Fuente | Datos originales / vía | Estado y restricción |
