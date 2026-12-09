@@ -19,7 +19,7 @@ permissions:
 
 concurrency:
   group: p02-public-hydromet-acquisition-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   acquire-public-hydromet:
@@ -36,11 +36,11 @@ jobs:
       - name: Install acquisition and geospatial dependencies
         run: python -m pip install -e ".[hydromet,acquisition]"
 
-      - name: Acquire ANA public station inventories
+      - name: Acquire ANA public station inventories (bounded request window)
         id: ana-stations
         continue-on-error: true
         run: |
-          python scripts/acquire_ana_station_catalogs.py --source all
+          timeout --signal=TERM --kill-after=30s 8m python scripts/acquire_ana_station_catalogs.py --source all
 
       - name: Acquire ANA official Pfafstetter hydrographic units
         id: ana-basins
