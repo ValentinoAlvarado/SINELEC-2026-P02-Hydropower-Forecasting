@@ -21,6 +21,37 @@ def _record(path: Path) -> dict:
     return {"path": path.name, "bytes": path.stat().st_size, "sha256": _sha(path)}
 
 
+
+def _write_semantics(
+    root: Path,
+    *,
+    parameter_class: str = "ACTIVE_ENERGY_DELIVERED",
+    quantity_unit: str = "kWh",
+) -> Path:
+    path = root / "coes_interval_semantics.approved.json"
+    payload = {
+        "review_status": "VERIFIED",
+        "parameter_id": "4",
+        "parameter_label": "Energía activa entregada",
+        "information_type": "Activa",
+        "parameter_class": parameter_class,
+        "quantity_unit": quantity_unit,
+        "interval_minutes": 15,
+        "intervals_per_day": 96,
+        "timestamp_timezone": "America/Lima",
+        "timestamp_semantics": "END_OF_INTERVAL",
+        "operating_day_rule": "interval_end_minus_15min_calendar_date",
+        "parameter_evidence_ref": "COES meter export parameter selection",
+        "unit_evidence_ref": "COES export metadata / signed source specification",
+        "measurement_boundary": "Bornes de generación de la unidad",
+        "measurement_boundary_status": "VERIFIED",
+        "measurement_boundary_evidence_ref": "COES approved meter-point record",
+        "reviewer": "P02 engineering review",
+        "reviewed_at": "2026-12-09T15:00:00-05:00",
+    }
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return path
+
 def _build_silver_fixture(root: Path) -> Path:
     silver = root / "silver"
     silver.mkdir(parents=True)
@@ -81,30 +112,69 @@ def _build_silver_fixture(root: Path) -> Path:
     return silver
 
 
-def test_builds_candidate_mwh_only_for_complete_96_interval_days(tmp_path):
+def test_default_behavior_holds_when_source_semantics_are_not_verified(tmp_path):
     silver = _build_silver_fixture(tmp_path)
 
     result = build_daily_energy_candidates(silver)
+    assert result["status"] == "BUILT"
+    assert result["derived_rows"] == 0
+
+    output = pd.read_csv(silver / "coes_daily_energy_candidates.csv")
+    assert output["generation_energy_mwh_candidate"].isna().all()
+    complete = output.loc[output["source_series_id"].eq("s_complete")].iloc[0]
+    incomplete = output.loc[output["source_series_id"].eq("s_incomplete")].iloc[0]
+    assert complete["derivation_status"] == "HOLD_SOURCE_SEMANTICS_NOT_VERIFIED"
+    assert incomplete["derivation_status"] == "HOLD_INCOMPLETE_96_INTERVAL_DAY"
+
+
+def test_sums_interval_energy_and_converts_kwh_to_mwh_only_with_verified_contract(tmp_path):
+    silver = _build_silver_fixture(tmp_path)
+    semantics = _write_semantics(tmp_path, parameter_class="ACTIVE_ENERGY_DELIVERED", quantity_unit="kWh")
+
+    result = build_daily_energy_candidates(silver, semantics_manifest=semantics)
     assert result["status"] == "BUILT"
     assert result["derived_rows"] == 1
 
     output = pd.read_csv(silver / "coes_daily_energy_candidates.csv")
     complete = output.loc[output["source_series_id"].eq("s_complete")].iloc[0]
-    incomplete = output.loc[output["source_series_id"].eq("s_incomplete")].iloc[0]
-
-    assert complete["generation_energy_mwh_candidate"] == 24.0
+    assert complete["generation_energy_mwh_candidate"] == 0.096
     assert complete["valid_interval_count_in_panel"] == 96
-    assert complete["derivation_status"] == (
-        "FORMULA_APPLIED_96_INTERVAL_AVERAGE_MW_ASSUMPTION"
-    )
-    assert pd.isna(incomplete["generation_energy_mwh_candidate"])
-    assert incomplete["derivation_status"] == "HOLD_INCOMPLETE_96_INTERVAL_DAY"
+    assert complete["derivation_status"] == "DERIVED_CANDIDATE_FROM_VERIFIED_INTERVAL_SEMANTICS"
+    assert complete["formula"] == "sum(interval_active_energy) with unit conversion"
+    assert complete["entity_identity_status"] == "UNMAPPED_CANDIDATE_SERIES"
+    assert str(complete["gold_authorized"]).lower() == "false"
+
+
+def test_integrates_interval_average_power_only_when_power_statistic_is_explicit(tmp_path):
+    silver = _build_silver_fixture(tmp_path)
+    semantics = _write_semantics(tmp_path, parameter_class="AVERAGE_ACTIVE_POWER_DELIVERED", quantity_unit="MW")
+
+    result = build_daily_energy_candidates(silver, semantics_manifest=semantics)
+    assert result["derived_rows"] == 1
+
+    output = pd.read_csv(silver / "coes_daily_energy_candidates.csv")
+    complete = output.loc[output["source_series_id"].eq("s_complete")].iloc[0]
+    assert complete["generation_energy_mwh_candidate"] == 24.0
+    assert complete["formula"] == "0.25 * sum(interval_average_power_MW"
+
+
+def test_semantics_manifest_must_be_complete_and_explicit(tmp_path):
+    silver = _build_silver_fixture(tmp_path)
+    semantics = _write_semantics(tmp_path)
+    payload = json.loads(semantics.read_text(encoding="utf-8"))
+    payload["timestamp_semantics"] = "START_OF_INTERVAL"
+    semantics.write_text(json.dumps(payload), encoding="utf-8")
+
+    import pytest
+    with pytest.raises(ValueError, match="END_OF_INTERVAL"):
+        build_daily_energy_candidates(silver, semantics_manifest=semantics)
 
 
 def test_daily_energy_candidate_builder_reuses_matching_output_cache(tmp_path):
     silver = _build_silver_fixture(tmp_path)
-    first = build_daily_energy_candidates(silver)
-    second = build_daily_energy_candidates(silver)
+    semantics = _write_semantics(tmp_path)
+    first = build_daily_energy_candidates(silver, semantics_manifest=semantics)
+    second = build_daily_energy_candidates(silver, semantics_manifest=semantics)
 
     assert first["status"] == "BUILT"
     assert second["status"] == "REUSED"
@@ -125,7 +195,8 @@ def test_negative_interval_keeps_daily_energy_candidate_on_hold(tmp_path):
     manifest["outputs"] = [_record(panel_path), _record(daily_path)]
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
 
-    result = build_daily_energy_candidates(silver)
+    semantics = _write_semantics(tmp_path)
+    result = build_daily_energy_candidates(silver, semantics_manifest=semantics)
     assert result["derived_rows"] == 0
     output = pd.read_csv(silver / "coes_daily_energy_candidates.csv")
     complete = output.loc[output["source_series_id"].eq("s_complete")].iloc[0]
@@ -145,7 +216,8 @@ def test_no_complete_days_emits_hold_candidates_instead_of_crashing(tmp_path):
     manifest["outputs"] = [_record(panel_path), _record(daily_path)]
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
 
-    result = build_daily_energy_candidates(silver)
+    semantics = _write_semantics(tmp_path)
+    result = build_daily_energy_candidates(silver, semantics_manifest=semantics)
     assert result["derived_rows"] == 0
     output = pd.read_csv(silver / "coes_daily_energy_candidates.csv")
     assert output["generation_energy_mwh_candidate"].isna().all()
