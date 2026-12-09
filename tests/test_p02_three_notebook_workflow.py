@@ -120,6 +120,10 @@ def test_notebook_02_orchestrates_daily_external_panel_with_hash_cache() -> None
         "DAILY_EXTERNAL_TARGET_PATH",
         "DAILY_EXTERNAL_OBSERVATION_FILES",
         "DAILY_EXTERNAL_FORECAST_FILES",
+        "DAILY_EXTERNAL_REGISTRY_PATH",
+        "REGISTRY_BY_DATASET_ID",
+        "source_spatial_ids",
+        "basin_id",
         "canonical_plant_id",
         "forecast_origin",
         "daily_external_cache_is_valid",
@@ -128,7 +132,9 @@ def test_notebook_02_orchestrates_daily_external_panel_with_hash_cache() -> None
     ):
         assert marker in code
     assert "no construye Gold" in markdown
-    assert "crosswalk hidrológico documentado" in markdown
+    assert "evidencia del crosswalk" in markdown
+    assert "dataset_id" in markdown
+    assert "IMERG Early/Late/Final" in markdown
 
 
 def test_notebook_03_exposes_explicit_training_reuse_and_force_switch() -> None:
@@ -141,3 +147,28 @@ def test_notebook_03_exposes_explicit_training_reuse_and_force_switch() -> None:
     assert "input_fingerprints" in trainer
     assert "find_reusable_completed_run" in trainer
     assert "FORCE_RETRAIN=True" in markdown
+
+
+
+def test_external_registry_has_distinct_stable_product_and_vintage_ids() -> None:
+    import yaml
+
+    registry = yaml.safe_load(
+        Path("configs/daily_external_sources.yaml").read_text(encoding="utf-8")
+    )
+    sources = registry["sources"]
+    dataset_ids = [item["dataset_id"] for item in sources.values()]
+    assert len(dataset_ids) == len(set(dataset_ids))
+    assert all(item.get("source_id") for item in sources.values())
+    assert all(item.get("spatial_id") and item.get("entity_link_id") for item in sources.values())
+    imerg_ids = {
+        item["dataset_id"] for item in sources.values()
+        if item.get("source_id") == "imerg"
+    }
+    assert imerg_ids == {
+        "gpm_imerg_v07_early",
+        "gpm_imerg_v07_late",
+        "gpm_imerg_v07_final",
+    }
+    assert sources["seas5"]["temporal_kind"] == "forecast"
+    assert sources["coes_daily_target"]["temporal_kind"] == "target"
