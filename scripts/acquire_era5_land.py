@@ -106,28 +106,17 @@ def acquire(
     raw_dir: Path,
     manifest_dir: Path,
 ) -> list[dict[str, Any]]:
-    if os.environ.get("CDS_TERMS_ACCEPTED") != "YES":
-        raise AcquisitionError("Accept the ERA5-Land dataset terms manually in CDS before running.")
-    api_key = os.environ.get("CDSAPI_KEY", "").strip()
-    if not api_key:
-        raise AcquisitionError("Missing CDSAPI_KEY secret.")
     north, west, south, east = area
     if not (-90 <= south < north <= 90 and -180 <= west < east <= 180):
         raise AcquisitionError("Invalid area: require south<north and west<east within lon/lat bounds.")
-    try:
-        import cdsapi
-    except ImportError as exc:
-        raise AcquisitionError("Install cdsapi>=0.7.7.") from exc
-
+    windows = list(month_windows(start, end))
     raw_dir.mkdir(parents=True, exist_ok=True)
     manifest_dir.mkdir(parents=True, exist_ok=True)
-    client = cdsapi.Client(
-        url=os.environ.get("CDSAPI_URL") or "https://cds.climate.ecmwf.int/api",
-        key=api_key,
-    )
     area_tag = f"N{north}_W{west}_S{south}_E{east}".replace("-", "m").replace(".", "p")
+
     results: list[dict[str, Any]] = []
-    for first, last in month_windows(start, end):
+    client = None
+    for first, last in windows:
         days = [
             (first + timedelta(days=offset)).strftime("%d")
             for offset in range((last - first).days + 1)
@@ -143,10 +132,62 @@ def acquire(
             "data_format": "netcdf",
             "download_format": "unarchived",
         }
-        filename = f"era5_land_{year}{month}_{area_tag}.nc"
+        source_id = f"era5_land_{year}{month}_{area_tag}"
+        filename = f"{source_id}.nc"
         destination = raw_dir / filename
-        if destination.exists():
-            raise AcquisitionError(f"Refusing to overwrite existing Bronze file: {destination}")
+        manifest_path = manifest_dir / f"{source_id}.json"
+
+        # A previous month is reusable only when both its request fingerprint and
+        # the immutable RAW checksum still match. This check precedes credentials
+        # and CDS client construction so a full Run All does not require a new
+        # remote request for already-complete months.
+        if destination.exists() or manifest_path.exists():
+            if not destination.is_file() or not manifest_path.is_file():
+                raise AcquisitionError(
+                    f"Incomplete ERA5-Land cache pair for {source_id}; inspect RAW/manifest manually."
+                )
+            try:
+                cached = json.loads(manifest_path.read_text(encoding="utf-8"))
+                raw_record = cached.get("raw") or {}
+                cache_valid = (
+                    cached.get("source_id") == source_id
+                    and cached.get("product") == DATASET
+                    and cached.get("request") == request
+                    and cached.get("requested_period") == {
+                        "start": first.isoformat(), "end": last.isoformat()
+                    }
+                    and raw_record.get("filename") == filename
+                    and raw_record.get("bytes") == destination.stat().st_size
+                    and raw_record.get("sha256") == sha256_file(destination)
+                    and cached.get("coverage", {}).get("time_count") == len(days) * 24
+                )
+            except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                cache_valid = False
+                cached = {}
+            if not cache_valid:
+                raise AcquisitionError(
+                    f"Existing ERA5-Land file/manifest does not match the requested product: {source_id}. "
+                    "The immutable RAW file was not overwritten."
+                )
+            cached["execution_status"] = "REUSED_VALID_CACHE"
+            results.append(cached)
+            continue
+
+        if os.environ.get("CDS_TERMS_ACCEPTED") != "YES":
+            raise AcquisitionError("Accept the ERA5-Land dataset terms manually in CDS before running.")
+        api_key = os.environ.get("CDSAPI_KEY", "").strip()
+        if not api_key:
+            raise AcquisitionError("Missing CDSAPI_KEY secret.")
+        if client is None:
+            try:
+                import cdsapi
+            except ImportError as exc:
+                raise AcquisitionError("Install cdsapi>=0.7.7.") from exc
+            client = cdsapi.Client(
+                url=os.environ.get("CDSAPI_URL") or "https://cds.climate.ecmwf.int/api",
+                key=api_key,
+            )
+
         with tempfile.NamedTemporaryFile(dir=raw_dir, suffix=".nc.part", delete=False) as temp:
             partial = Path(temp.name)
         try:
@@ -158,7 +199,7 @@ def acquire(
             if partial.exists():
                 partial.unlink()
         manifest = {
-            "source_id": f"era5_land_{year}{month}_{area_tag}",
+            "source_id": source_id,
             "provider": "Copernicus Climate Data Store / ECMWF",
             "product": DATASET,
             "source_url": "https://cds.climate.copernicus.eu/datasets/reanalysis-era5-land",
@@ -188,11 +229,14 @@ def acquire(
                 "unit_conversion": "NONE",
                 "silver_status": "HOLD_AOI_AND_SPATIAL_AGGREGATION_REVIEW",
             },
+            "execution_status": "BUILT",
         }
-        (manifest_dir / f"{manifest['source_id']}.json").write_text(
-            json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+        temporary_manifest = manifest_path.with_suffix(manifest_path.suffix + ".tmp")
+        temporary_manifest.write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2) + "\\n",
             encoding="utf-8",
         )
+        os.replace(temporary_manifest, manifest_path)
         results.append(manifest)
     return results
 
