@@ -53,6 +53,14 @@ def _read_verified_silver(silver_dir: Path) -> tuple[Path, Path, dict[str, Any]]
         )
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     outputs = manifest.get("outputs", [])
+    interval_count = int(manifest.get("zero_run_review_threshold_intervals", 0) or 0)
+    threshold_minutes = float(manifest.get("zero_run_review_threshold_minutes", 0) or 0)
+    inferred_interval_minutes = threshold_minutes / interval_count if interval_count else 0
+    if inferred_interval_minutes != 15:
+        raise ValueError(
+            "The supplied formula is specific to 15-minute intervals; "
+            f"Silver manifest indicates {inferred_interval_minutes} minutes."
+        )
     required = {panel_path.name, daily_path.name}
     recorded = {str(item.get("path")) for item in outputs}
     if not required.issubset(recorded):
