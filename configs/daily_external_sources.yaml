@@ -95,7 +95,7 @@ sources:
     dataset_id: senamhi_pisco_arnovic_v1_1_daily_simulated_streamflow
     source_id: pisco_arnovic_v1_1
     product_version: "1.1"
-    temporal_kind: observation
+    temporal_kind: retrospective_model_simulation
     data_class: time_varying
     panel_eligible: false
     product_class: hydrological_model_simulation
@@ -105,15 +105,15 @@ sources:
     entity_link_id: basin_id
     variables: [simulated_daily_discharge]
     quantity_unit: m3/s
-    temporal_fields: [observed_at, available_at]
+    temporal_fields: [valid_date, available_at]
     max_event_age: null
     status: PUBLIC_HYDROSHARE_ACQUISITION_WORKFLOW_ENABLED_RETROSPECTIVE_ONLY
     source_record_url: "https://www.hydroshare.org/resource/f723d6c762ca45b6936dd9489bc44842/"
+    source_catalog_url: "https://thredds.hydroshare.org/thredds/catalog/hydroshare/resources/f723d6c762ca45b6936dd9489bc44842/data/contents/catalog.html"
     license: "CC BY 4.0"
-    coverage: "1981-01-01/2020-12-31"
+    coverage: "1981-01-01/2025-12-31"
     spatial_support: "11913 river reaches identified by COMID"
-    notes: Daily discharge simulated by ARNO/VIC and routed by RAPID; calibration uses 43 gauges but the raw gauge observations are not included. Acquisition script validates NetCDF dimensions/time/units and river/catchment GeoPackages, then stores original binaries and SHA-256 manifests in GitHub Actions artifact. COMID-to-COES plant/basin crosswalk and operational availability vintage remain HOLD. Never label as observed station discharge.
-
+    notes: Current HydroShare THREDDS NetCDF header declares 16,436 daily time steps from 1981-01-01 through 2025-12-31 and title update 2025; the legacy resource readme states 1981-2020 and is stale for the current NetCDF. Model calibration period remains 1981-2020 (43 gauges). The three raw data components are NetCDF discharge, river-network GeoPackage and catchment GeoPackage; header_info.txt is retained as source schema evidence. Daily discharge is simulated by ARNO/VIC and routed by RAPID, not observed gauge data. COMID-to-COES plant/basin crosswalk and operational availability vintage remain HOLD. Never label as observed station discharge.
   piscot_v1_2:
     dataset_id: piscot_v1_2_daily_temperature
     source_id: piscot_v1_2
