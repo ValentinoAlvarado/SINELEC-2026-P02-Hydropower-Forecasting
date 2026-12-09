@@ -23,7 +23,7 @@ FREQUENCY_ALIASES = {
 
 def _timestamps(values: pd.Series, timezone: str, label: str) -> pd.Series:
     converted = []
-    for index, value in values.items():
+    for row_number, value in enumerate(values.tolist(), start=2):
         try:
             stamp = pd.Timestamp(value)
             if pd.isna(stamp):
@@ -32,7 +32,7 @@ def _timestamps(values: pd.Series, timezone: str, label: str) -> pd.Series:
                 stamp = stamp.tz_localize(timezone, ambiguous="raise", nonexistent="raise")
             converted.append(stamp.tz_convert("UTC"))
         except (TypeError, ValueError) as exc:
-            raise ValueError(f"Invalid {label} at source row {index + 2}: {value!r}") from exc
+            raise ValueError(f"Invalid {label} at source row {row_number}: {value!r}") from exc
     return pd.Series(converted, index=values.index, dtype="datetime64[ns, UTC]")
 
 
