@@ -1,0 +1,47 @@
+schema_version: "1.0.0"
+purpose: documentary_series_identity_review
+policy:
+  exact_official_id_required_for_verification: true
+  fuzzy_matching: false
+  identity_promotion: false
+  bess_separate_from_hydropower: true
+  gold_authorized: false
+  training_authorized: false
+
+# Patterns generate review candidates only. They never prove meter/unit identity.
+rules:
+  - rule_id: MANTARO_MRO
+    candidate_group: "ELECTROPERU -MRO1..MRO7"
+    label_regex: "(?=.*ELECTROPERU)(?=.*\\bMRO\\s*[-_]?\\s*[1-7]\\b)"
+    technology_candidate: HYDRO
+    review_action: "Verify each MRO suffix against official COES unit/equipment identifiers and metering boundary."
+  - rule_id: MACHUPICCHU_MACHU
+    candidate_group: "EGEMSA -MACHU1..MACHU4"
+    label_regex: "(?=.*EGEMSA)(?=.*\\bMACHU\\s*[-_]?\\s*[1-4]\\b)"
+    technology_candidate: HYDRO
+    review_action: "Verify each MACHU suffix against official COES unit/equipment identifiers and metering boundary."
+  - rule_id: CHIMAY_UNITS
+    candidate_group: "CHINANGO -CHIMAYG1/G2"
+    label_regex: "(?=.*CHINANGO)(?=.*\\bCHIMAY\\s*[-_]?\\s*G?[12]\\b)"
+    technology_candidate: HYDRO
+    review_action: "Reconcile the source header with the documented Chimay G1/G2 event evidence and COES equipment hierarchy."
+  - rule_id: CHANCAY_UNITS
+    candidate_group: "SINERSA -CHANCAYG1/G2"
+    label_regex: "(?=.*SINERSA)(?=.*\\bCHANCAY\\s*[-_]?\\s*G?[12]\\b)"
+    technology_candidate: HYDRO
+    review_action: "Verify the equipment link and investigate the documented incomplete daily coverage before cohort admission."
+  - rule_id: YARUCAYA_BESS
+    candidate_group: "HUAURA POWER GROUP -YARUCAYAG1/G2; BESS-YARUCAYA"
+    label_regex: "(?=.*HUAURA)(?=.*YARUCAYA)(?=.*\\bBESS\\b)"
+    technology_candidate: BESS
+    review_action: "Keep separate from hydro generation; inspect signed-power semantics and the 55,824 negative intervals."
+  - rule_id: YARUCAYA_HYDRO
+    candidate_group: "HUAURA POWER GROUP -YARUCAYAG1/G2; BESS-YARUCAYA"
+    label_regex: "(?=.*HUAURA)(?=.*YARUCAYA)(?!.*\\bBESS\\b)(?=.*\\bG?[12]\\b)"
+    technology_candidate: HYDRO
+    review_action: "Verify each hydro unit against the COES ficha/equipment hierarchy; do not join the BESS series."
+  - rule_id: MALPASO_UNITS
+    candidate_group: "STATKRAFT -MALPASO1..MALPASO4"
+    label_regex: "(?=.*STATKRAFT)(?=.*\\bMALPASO\\s*[-_]?\\s*[1-4]\\b)"
+    technology_candidate: HYDRO
+    review_action: "G1 has documentary corroboration; verify G2-G4 separately and establish exact meter/equipment links."
