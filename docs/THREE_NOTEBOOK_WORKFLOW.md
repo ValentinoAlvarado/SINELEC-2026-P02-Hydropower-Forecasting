@@ -67,15 +67,3 @@ Ejecuta 01 para ambas ramas de fuentes COES, 02 para screening/auditoría de ser
 - `docs/evidence/COES_POINT_CATALOG_CROSSWALK_2026-12-06.md`
 
 Este documento separa capacidades existentes de trabajo pendiente. Un archivo presente, un parser exitoso o una ejecución CI verde no demuestran validez científica del target.
-
-## Integración de fichas CSV y reutilización de resultados (2026-12-09)
-
-Se mantiene el inventario de **exactamente tres notebooks**; no se crea un notebook adicional:
-
-1. **Notebook 01** ingiere los 154 CSV de fichas técnicas (77 centrales + 77 hojas de unidades), además del flujo RAW/BRONZE/SILVER existente. La salida normalizada central/unidad queda en `data/interim/coes/technical_sheet_exports/`. El parser compara SHA-256 de las entradas y de sus salidas: si no cambiaron, devuelve `REUSED_VALID_CACHE`. La adquisición SICOES de red está desactivada por defecto para no volver a consultar las fichas en cada ejecución.
-2. **Notebook 02** conserva los caches de screening y auditoría por hashes. Reutiliza los puentes de identidad central/unidad únicamente mientras su manifiesto siga correspondiendo al hash del identity review. Después une los IDs COES exactos a las dimensiones extraídas desde las 77 fichas CSV. Genera un panel de target diario candidato con atributos estáticos solo para las series con cruce documental.
-3. **Notebook 03** permanece como interfaz de evaluación/entrenamiento, con entrenamiento opt-in y bloqueado mientras el target y los predictores no superen las compuertas científicas.
-
-No se fuerzan rebuilds de BRONZE/SILVER, screening, priorización, target candidato, fichas ni panel estático cuando las entradas y salidas verificadas mantienen sus SHA-256. Para recalcular una etapa de forma deliberada se utiliza el flag `--force` del script correspondiente (cuando está disponible).
-
-El panel unido no convierte automáticamente las 154 fichas en predictores históricos. La fecha de consulta es un snapshot actual y los atributos pueden cambiar con rehabilitaciones, cambios de configuración o vigencias; hace falta comprobar su disponibilidad `as-of` para cada fecha de pronóstico. Del mismo modo, el target MWh/día es candidato bajo el supuesto de interval-average MW y no tiene identidad de medidor ni frontera certificada. Por ello `gold_authorized=False` y `training_authorized=False` se mantienen explícitamente.
