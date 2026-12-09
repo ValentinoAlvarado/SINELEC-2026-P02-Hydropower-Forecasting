@@ -148,7 +148,10 @@ def test_normalizer_reuses_matching_silver_cache_and_emits_product_ids(tmp_path)
     }
     first = normalize_export(manifest, **kwargs)
     second = normalize_export(manifest, **kwargs)
-    output = pd.read_csv(Path(first["output"]))
+    output_path = Path(first["output"])
+    if not output_path.is_absolute():
+        output_path = tmp_path / output_path
+    output = pd.read_csv(output_path)
 
     assert first["execution_status"] == "BUILT"
     assert second["execution_status"] == "REUSED_VALID_CACHE"
