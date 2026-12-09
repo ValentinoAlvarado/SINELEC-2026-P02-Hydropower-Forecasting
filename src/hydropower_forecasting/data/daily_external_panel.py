@@ -524,9 +524,6 @@ def build_daily_external_candidate_panel(
     missing_files = [str(path) for path in all_inputs if not path.is_file()]
     if missing_files:
         raise FileNotFoundError(f"External panel input files are missing: {missing_files}")
-    if not static_files and not observation_files and not forecast_files:
-        raise DailyExternalPanelError("Configure at least one static, observation or forecast dataset.")
-
     registry, registry_resolved = _load_registry(registry_path)
     target = pd.read_csv(target_file, low_memory=False)
     required_target = {target_entity_column, target_date_column, target_value_column, "forecast_origin"}
@@ -544,6 +541,8 @@ def build_daily_external_candidate_panel(
     if target[target_entity_column].isna().any() or target[target_entity_column].eq("").any():
         raise DailyExternalPanelError(f"Target contains empty {target_entity_column} values.")
     target["forecast_origin"] = pd.to_datetime(target["forecast_origin"], utc=True, errors="raise")
+    if not static_files and not observation_files and not forecast_files:
+        raise DailyExternalPanelError("Configure at least one static, observation or forecast dataset.")
     if target.duplicated([target_entity_column, target_date_column, "forecast_origin"]).any():
         raise DailyExternalPanelError(
             "Target must be unique by entity, target date and forecast_origin; "
