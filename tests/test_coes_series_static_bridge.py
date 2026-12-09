@@ -143,7 +143,7 @@ def test_attaches_central_static_candidates_but_keeps_unit_meter_on_hold(tmp_pat
 
     assert mro["static_bridge_status"] == "ATTACHED_CENTRAL_STATIC_CANDIDATE_UNIT_AND_METER_UNVERIFIED"
     assert str(mro["candidate_central_element_id"]) == "277"
-    assert mro["static_attribute__p46_potencia_efectiva"] == 798
+    assert float(mro["static_attribute__p46_potencia_efectiva"]) == 798.0
     assert bess["static_bridge_status"] == "EXCLUDED_BESS_NO_HYDRO_STATIC_JOIN"
     assert bess["candidate_central_element_id"] == ""
     assert unknown["static_bridge_status"] == "HOLD_NO_DOCUMENTARY_CENTRAL_MAPPING"

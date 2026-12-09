@@ -35,7 +35,9 @@ METADATA_REQUIRED = {
 }
 EQUIPMENT_REQUIRED = {
     "entity_type", "entity_id", "central_id", "collection", "source_sha256",
-    "Equicodi", "Equiabrev", "Equinomb", "Equipadre", "Famcodi",
+}
+EQUIPMENT_OPTIONAL = {
+    "row_index", "Equicodi", "Equiabrev", "Equinomb", "Equipadre", "Famcodi",
 }
 
 
@@ -50,10 +52,19 @@ def _sha256(path: Path) -> str:
 def _read_csv(path: Path, required: set[str], label: str) -> pd.DataFrame:
     if not path.is_file():
         raise FileNotFoundError(f"Missing {label}: {path}")
-    frame = pd.read_csv(path, low_memory=False, keep_default_na=False)
+    try:
+        frame = pd.read_csv(path, low_memory=False, keep_default_na=False)
+    except pd.errors.EmptyDataError:
+        if label != "central equipment":
+            raise
+        frame = pd.DataFrame(columns=sorted(required | EQUIPMENT_OPTIONAL))
     absent = sorted(required - set(frame.columns))
     if absent:
         raise ValueError(f"{label} missing required columns: {absent}")
+    if label == "central equipment":
+        for column in EQUIPMENT_OPTIONAL:
+            if column not in frame.columns:
+                frame[column] = ""
     return frame
 
 
@@ -243,6 +254,10 @@ def build_series_static_bridge(
             "static_ficha_name": "",
             "static_source_file": "",
             "static_source_sha256": "",
+            "static_ficha_status": "",
+            "static_ficha_modified_raw": "",
+            "static_ficha_validity_raw": "",
+            "static_retrieved_at_utc": "",
         })
         if out_row["candidate_central_element_id"] != "":
             central_id = int(out_row["candidate_central_element_id"])
@@ -255,6 +270,10 @@ def build_series_static_bridge(
                 "static_ficha_name": metadata_row["ficha_name"],
                 "static_source_file": static_row["source_file"],
                 "static_source_sha256": static_row["source_sha256"],
+                "static_ficha_status": metadata_row.get("ficha_status", ""),
+                "static_ficha_modified_raw": metadata_row.get("ficha_modified_raw", ""),
+                "static_ficha_validity_raw": metadata_row.get("ficha_validity_raw", ""),
+                "static_retrieved_at_utc": metadata_row.get("retrieved_at_utc", ""),
             })
             for column in static.columns:
                 if column not in STATIC_REQUIRED and column != "_central_id_int":
