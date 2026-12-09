@@ -8,6 +8,7 @@ import pytest
 from netCDF4 import Dataset, date2num
 
 from scripts import acquire_pisco_arnovic as acquisition
+from scripts.acquire_pisco_arnovic import AcquisitionError, validate_header_info
 
 
 def _write_flow_netcdf(
