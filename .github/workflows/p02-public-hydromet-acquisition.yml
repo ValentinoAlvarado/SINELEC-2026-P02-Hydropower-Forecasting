@@ -1,0 +1,158 @@
+name: p02-public-hydromet-acquisition
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/coes-meter-export-ingestion-gate]
+    paths:
+      - .github/workflows/p02-public-hydromet-acquisition.yml
+      - scripts/acquire_ana_station_catalogs.py
+      - scripts/acquire_ana_hydrographic_units.py
+      - scripts/acquire_piscop_v3.py
+      - scripts/acquire_pisco_arnovic.py
+      - scripts/summarize_hydromet_acquisition.py
+      - configs/daily_external_sources.yaml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: p02-public-hydromet-acquisition-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  acquire-public-hydromet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/coes-meter-export-ingestion-gate
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Install acquisition and geospatial dependencies
+        run: python -m pip install -e ".[hydromet,acquisition]"
+
+      - name: Acquire ANA public station inventories
+        id: ana-stations
+        continue-on-error: true
+        run: |
+          python scripts/acquire_ana_station_catalogs.py --source all
+
+      - name: Acquire ANA official Pfafstetter hydrographic units
+        id: ana-basins
+        continue-on-error: true
+        run: |
+          python scripts/acquire_ana_hydrographic_units.py
+
+      - name: Acquire SENAMHI PISCOp v3.0 daily precipitation
+        id: piscop
+        continue-on-error: true
+        run: |
+          python scripts/acquire_piscop_v3.py
+
+      - name: Acquire SENAMHI PISCO-ARNOVIC v1.1 daily simulated streamflow
+        id: arnovic
+        continue-on-error: true
+        run: |
+          python scripts/acquire_pisco_arnovic.py --timeout 900
+
+      - name: Build checksum-verified hydromet acquisition summary
+        if: always()
+        id: summary
+        run: |
+          python scripts/summarize_hydromet_acquisition.py
+
+      - name: Write acquisition result to job summary
+        if: always()
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          summary = json.loads(Path("data/manifests/external/hydromet_acquisition_summary.json").read_text())
+          lines = [
+              "# P02 public hydrometeorological acquisition",
+              "",
+              f"Decision: **{summary['decision']}**",
+              "",
+              "| Source | Status |",
+              "|---|---|",
+          ]
+          for name, record in summary["source_results"].items():
+              lines.append(f"| {name} | {record.get('status', 'UNKNOWN')} |")
+          lines += [
+              "",
+              "Observed ANA/SENAMHI station time series are not inferred from catalogue layers.",
+              "PISCO-ARNOVIC is simulated flow, not observed gauge discharge.",
+              "Gold and model training remain unauthorized.",
+          ]
+          Path("$GITHUB_STEP_SUMMARY").write_text("\n".join(lines) + "\n")
+          PY
+
+      - name: Upload ANA station catalogues, hydrographic polygons and manifests
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p02-ana-public-geodata-${{ github.run_id }}
+          path: |
+            data/raw/ana/**
+            data/interim/ana/**
+            data/manifests/ana/**
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload original PISCOp v3.0 NetCDF and provenance
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p02-senamhi-piscop-v3-${{ github.run_id }}
+          path: |
+            data/raw/pisco/**
+            data/manifests/pisco/**
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload PISCO-ARNOVIC NetCDF, GeoPackages and provenance
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p02-senamhi-pisco-arnovic-v1-1-${{ github.run_id }}
+          path: |
+            data/raw/pisco_arnovic_v1_1/**
+            data/manifests/pisco_arnovic/**
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload consolidated source acquisition audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p02-hydromet-acquisition-summary-${{ github.run_id }}
+          path: data/manifests/external/hydromet_acquisition_summary.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Fail the acquisition job if required public sources did not validate
+        if: always()
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("data/manifests/external/hydromet_acquisition_summary.json").read_text())
+          required = ["ana_hydrographic_units", "piscop_v3", "pisco_arnovic_v1_1"]
+          failed = {
+              source: report["source_results"].get(source, {}).get("status", "MISSING")
+              for source in required
+              if report["source_results"].get(source, {}).get("status") not in {
+                  "ACQUIRED_BRONZE", "ACQUIRED_CANDIDATE_AOI_GEOMETRY"
+              }
+          }
+          if failed:
+              print("::error::Public hydromet acquisition incomplete: " + json.dumps(failed))
+              raise SystemExit(1)
+          PY
