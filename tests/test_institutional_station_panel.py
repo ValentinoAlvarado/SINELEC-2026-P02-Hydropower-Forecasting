@@ -44,7 +44,8 @@ def _normalized_station(tmp_path: Path, body: str) -> Path:
         output_root=tmp_path / "silver",
         repo_root=tmp_path,
     )
-    return Path(normalized["output"])
+    normalized_path = Path(normalized["output"])
+    return normalized_path if normalized_path.is_absolute() else tmp_path / normalized_path
 
 
 def _crosswalk(path: Path, status: str = "VALIDATED") -> Path:
