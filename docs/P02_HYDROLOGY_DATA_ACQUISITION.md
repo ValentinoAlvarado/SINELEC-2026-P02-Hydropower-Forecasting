@@ -37,17 +37,36 @@ Para habilitar unión con cuenca se requiere crosswalk estación→cuenca valida
 
 ### 3. SENAMHI — estaciones convencionales y automáticas
 
-Portal: https://www.senamhi.gob.pe/?p=estaciones
+Portal oficial de investigación: https://observatorio.senamhi.gob.pe/investigadores/
 
-SENAMHI describe datos convencionales diarios y automáticos horarios. Para P02, priorizar precipitación, temperatura máxima/mínima y, cuando exista, nivel o caudal en estaciones relevantes. El inventario de estaciones no es una observación.
+El portal actual del Observatorio Nacional del Tiempo, Agua y Clima (2026) ofrece búsqueda de estaciones y consulta/descarga de series históricas y en tiempo real en CSV/Excel. La plataforma de interoperabilidad separa dos vías:
 
-Flujo:
+- **WMS/WFS espacial:** acceso libre, sin cuenta ni API key. Sirve para descargar la red de estaciones, sus ubicaciones y atributos; no sustituye las observaciones históricas.
+- **API REST de datos:** requiere cuenta gratuita aprobada por SENAMHI, API key en la cabecera `apikey` y registro de la IP pública de origen. La aprobación se comunica por correo; la API aplica cuotas por día/minuto.
 
-    python scripts/import_institutional_export.py --source senamhi --file <RUTA_EXPORT> --metadata <RUTA_METADATA_JSON>
+Manual oficial, versión 1.0 (octubre de 2026):
+https://observatorio.senamhi.gob.pe/investigadores/interoperabilidad/guia/
 
-    python scripts/normalize_institutional_export.py --manifest <RUTA_MANIFEST> --observed-at-column <COLUMNA_EVENTO> --available-at-column <COLUMNA_DISPONIBILIDAD> --value-column <COLUMNA_VALOR> --source-timezone <ZONA_IANA>
+La ruta de API no se debe marcar como descargada hasta disponer de una cuenta aprobada y un endpoint concreto del catálogo OpenAPI. No se incorpora una API key personal a Git ni a los logs. Los servicios WFS se pueden descargar sin autenticación con las direcciones de capa que publica cada ficha:
 
-Si el proveedor no entrega disponibilidad histórica, no se inventa a partir de observed_at. Se conserva como retrospectiva y se excluye del backtest causal.
+```text
+WMS: https://idesep.senamhi.gob.pe/geoserver/{workspace}/wms
+WFS: https://idesep.senamhi.gob.pe/geoserver/{workspace}/ows
+```
+
+El importador de exports oficiales de series ya está disponible:
+
+```powershell
+python scripts/import_institutional_export.py --source senamhi --file <RUTA_EXPORT> --metadata <RUTA_METADATA_JSON>
+python scripts/normalize_institutional_export.py --manifest <RUTA_MANIFEST> --observed-at-column <COLUMNA_EVENTO> --available-at-column <COLUMNA_DISPONIBILIDAD> --value-column <COLUMNA_VALOR> --source-timezone <ZONA_IANA>
+```
+
+La metadata debe fijar station_id, parameter/variable, unidad, frecuencia, periodo, fuente de dato, flags, zona horaria, disponibilidad/publicación y términos de uso. Si `available_at` no está probado, no se retrodata a `observed_at` ni se utiliza como covariable causal.
+
+La ruta antigua de descarga histórica de SENAMHI también indica registro y contraseña remitida por correo:
+https://www.gob.pe/9312-conocer-los-datos-hidrometeorologicos-del-peru-descargar-los-datos-meteorologicos
+
+**Estado de P02:** no se confunde el catálogo WFS ni la demostración TENDHIS con una serie meteorológica observada adquirida. La adquisición histórica de estaciones permanece pendiente de aprobación del API/credencial y descarga de los registros originales.
 
 ### 4. SENAMHI PISCOp v3.0 — precipitación gridded
 
@@ -67,7 +86,39 @@ Para la agregación espacial se necesita AOI oficial de cuenca WGS84 y crosswalk
 
 Limitación crítica: la primera comunicación pública oficial de SENAMHI localizada para PISCOp v3.0 es del 28 de mayo de 2026. Cobertura 1981–2025 no demuestra que cada valor estuviera disponible en los orígenes de pronóstico de 2018–2025. No se retrodata available_at = observed_at. Para backtests anteriores a la publicación, PISCOp v3.0 es diagnóstico retrospectivo/ablación no causal, salvo evidencia de una versión realmente disponible en ese momento.
 
-### 5. ERA5-Land — reanálisis
+### 5. SENAMHI PISCO-ARNOVIC v1.1 — caudal diario simulado
+
+Registro público HydroShare:
+https://www.hydroshare.org/resource/f723d6c762ca45b6936dd9489bc44842/
+
+La versión 1.1 publica un producto diario de descarga fluvial para 11 913 tramos identificados por `COMID`, periodo 1981–2020, variable `flow` en m³/s y geometrías de la red fluvial/cuencas en GeoPackage. El recurso declara licencia CC BY 4.0.
+
+Archivos originales:
+- `PISCO_ARNOVIC_v1.1.nc`: matriz diaria tiempo×COMID;
+- `riv_pisco_arnovic_v1.1.gpkg`: red fluvial;
+- `cat_pisco_arnovic_v1.1.gpkg`: cuencas.
+
+El caudal es una **simulación hidrológica** obtenida mediante ARNO/VIC y ruteada con RAPID; el modelo fue calibrado con 43 estaciones de aforo, pero el paquete no contiene las observaciones brutas de esas estaciones. No se etiqueta como caudal observado.
+
+Adquisición reproducible:
+```powershell
+python scripts/acquire_pisco_arnovic.py --timeout 900
+```
+
+El adaptador valida:
+- byte count de cada archivo contra el recurso;
+- SHA-256 local registrado en el manifiesto;
+- continuidad diaria 1981-01-01 a 2020-12-31;
+- 14 610 fechas, 11 913 COMID únicos y unidad m³/s;
+- integridad SQLite de los GeoPackages, geometría lineal/poligonal y CRS EPSG:4326;
+- coherencia de la caché con un manifiesto previo; no reutiliza RAW sin checksum previo.
+
+GitHub Actions ejecuta este descargador y publica los tres binarios originales y sus manifiestos como artifact:
+`p02-senamhi-pisco-arnovic-v1-1-<run_id>`.
+
+**Límite científico:** COMID no es un identificador de cuenca COES ni de central. La asociación tramo/cuenca→central requiere conectividad aguas arriba, topología y evidencia hidráulica; ni el nombre parecido ni la estación más cercana son suficientes. `available_at` de la versión histórica no está establecido. Por eso el producto se admite como covariable retrospectiva candidata, no como observación ni como feature causal hasta validar vintage y crosswalk.
+
+### 6. ERA5-Land — reanálisis
 
 ERA5-Land es reanálisis, no pronóstico ni observación de estación. La descarga requiere credenciales CDS y AOI; mantener versión, variables, unidades, celdas y checksum.
 
@@ -98,14 +149,31 @@ Mantener panel_eligible: false en configs/daily_external_sources.yaml hasta sati
 - Los retardos físicos embalse→central deben depender del caudal y de la estación climática según el PR-41 modificado. Almacenar rangos documentados por tramo/régimen; no usar un shift global de 1, 2 o 3 días.
 - En cada origen de pronóstico, una observación solo se utiliza cuando observed_at y available_at no son posteriores al origen. Sin disponibilidad histórica probada, se conserva para análisis retrospectivo y no como covariable causal.
 
-## Estado tras la intervención
+## Estado de adquisición y acceso (2026-12-09)
 
-| Fuente | Qué existe | Insumo indispensable | Elegibilidad |
-|---|---|---|---|
-| COES Histórico Hidrología | Portal y filtros oficiales identificados; no hay export RAW en los artefactos revisados | Export por punto/variable/periodo con unidades y disponibilidad | HOLD |
-| ANA | Catálogos de estaciones, no observaciones | Export histórico autorizado + crosswalk estación-cuenca | HOLD |
-| SENAMHI | Adaptador/normalizador listos | Export autorizado + metadatos/latencia | HOLD |
-| PISCOp v3.0 | Adquiridor reproducible; dataset público declarado | NetCDF descargado, AOI oficial y evidencia temporal | Retrospectivo; no causal prepublicación |
-| ERA5-Land | Adquiridor/constructor preparados | CDS RAW + AOI + día local correcto + disponibilidad | HOLD |
+| Fuente | Datos originales / vía | Estado y restricción |
+|---|---|---|
+| ANA estaciones | Catálogos ArcGIS nacionales y Mantaro | Inventarios candidatos; no son observaciones. Rights/crosswalk en HOLD. |
+| ANA unidades hidrográficas | ZIP Shapefile Pfafstetter oficial, 1:100 000, WGS84 | Adquisición automatizada; AOIs candidatos sin asignación a centrales COES. |
+| ANA observaciones históricas | ONRH / SADHO y reportes hidrológicos | Export de aforo/embalse por estación y parámetro todavía requerido; los catálogos no son series. |
+| SENAMHI estaciones | API REST del Observatorio | Cuenta aprobada + API key + IP pública allowlist; las capas WFS públicas son solo inventario. |
+| PISCOp v3.0 | NetCDF diario 1981–2025, grilla 0.1° | Descarga automatizada y artefacto GitHub; vintage causal no establecido. |
+| PISCO-ARNOVIC v1.1 | NetCDF diario simulado 1981–2020 + red y catchments GPKG | Descarga automatizada y artefacto GitHub; simulación, no aforo observado. |
+| ERA5-Land | CDS API, NetCDF mensual por variable/AOI | Workflow existente requiere `CDSAPI_KEY`, aceptación manual de términos y AOI aprobado. |
+
+### Workflow de adquisición pública
+
+`.github/workflows/p02-public-hydromet-acquisition.yml` se ejecuta en push a la rama técnica y mediante `workflow_dispatch`. Descarga las capas/catálogos ANA, el Shapefile Pfafstetter, PISCOp v3.0 y los tres componentes PISCO-ARNOVIC. Cada original se conserva en el runner, se valida y se publica como artifact separado durante 7 días; los manifiestos de procedencia contienen bytes, SHA-256, cobertura/licencia y límites científicos.
+
+Artifacts de cada ejecución:
+- `p02-ana-public-geodata-<run_id>`
+- `p02-senamhi-piscop-v3-<run_id>`
+- `p02-senamhi-pisco-arnovic-v1-1-<run_id>`
+- `p02-hydromet-acquisition-summary-<run_id>`
+
+El archivo local de resumen se genera en:
+`data/manifests/external/hydromet_acquisition_summary.json`.
+
+Las series observadas de ANA y SENAMHI, y ERA5-Land, no se marcarán como descargadas mientras no se obtengan los datos originales con el acceso necesario y sus manifiestos de publicación/licencia/unidad. Ningún workflow activa Gold o entrenamiento por el mero hecho de descargar un producto.
 
 No se declara una serie hidrológica adquirida cuando solo se dispone de catálogo de estaciones.
