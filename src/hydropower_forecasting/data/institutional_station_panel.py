@@ -10,7 +10,7 @@ from typing import Any
 
 import pandas as pd
 
-from scripts.validate_institutional_crosswalk import validate_rows
+from hydropower_forecasting.data.institutional_crosswalk import validate_rows
 
 
 class InstitutionalStationPanelError(ValueError):
@@ -255,7 +255,7 @@ def standardize_institutional_station_observations(
         crosswalk_file, source_system, relationship
     )
 
-    validator_file = root / "scripts/validate_institutional_crosswalk.py"
+    validator_file = Path(__file__).with_name("institutional_crosswalk.py")
     inputs = [
         _fingerprint("normalized_silver", normalized_path),
         _fingerprint("normalizer_sidecar", sidecar_path),
