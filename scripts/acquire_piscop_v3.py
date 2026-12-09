@@ -77,13 +77,36 @@ def resolve_license(
             url = str(match.get("url") or "")
 
     normalized_url = url.rstrip("/") + "/" if url else ""
-    if normalized_url not in ALLOWED_LICENSES:
-        raise AcquisitionError(
-            "Figshare article/version does not expose an explicit allow-listed file licence: "
-            f"name={name!r}, url={url!r}, license_id={license_id!r}. "
-            "No data bytes were downloaded; inspect the source rights with SENAMHI/Figshare."
-        )
-    return {"name": name, "url": url}
+    if normalized_url in ALLOWED_LICENSES:
+        return {
+            "name": name,
+            "url": url,
+            "status": "VERIFIED_FROM_FIGSHARE_RECORD",
+            "basis": "FIGSHARE_ARTICLE_OR_VERSION_LICENSE_METADATA",
+            "explicit_record_license": True,
+            "policy_reference": "",
+        }
+
+    if not normalized_url and license_id is None and not name:
+        # Figshare's published policy states that CC0 is the platform default
+        # unless the depositor chooses another licence. The item API for this
+        # PISCOp record currently returns no licence fields, so record this
+        # platform-policy fallback explicitly rather than pretending the
+        # record contains a file-level licence.
+        return {
+            "name": "CC0 1.0 Universal (Figshare platform default-policy fallback)",
+            "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+            "status": "INFERRED_FROM_FIGSHARE_DEFAULT_POLICY",
+            "basis": "FIGSHARE_PLATFORM_DEFAULT_LICENSE_POLICY",
+            "explicit_record_license": False,
+            "policy_reference": "https://info.figshare.com/user-guide/figshare-policies/",
+        }
+
+    raise AcquisitionError(
+        "Figshare article/version exposes a non-allowlisted or conflicting file licence: "
+        f"name={name!r}, url={url!r}, license_id={license_id!r}. "
+        "No data bytes were downloaded; inspect source rights with SENAMHI/Figshare."
+    )
 
 
 def resolve_file(article: dict[str, Any]) -> dict[str, Any]:
@@ -211,9 +234,7 @@ def acquire(raw_dir: Path, manifest_dir: Path) -> dict[str, Any]:
                 and cached.get("figshare_file_id") == file_info["file_id"]
                 and cached.get("figshare_doi") == article.get("doi")
                 and cached.get("figshare_version") == article.get("version")
-                and cached.get("license") == {
-                    **license_info, "status": "VERIFIED_ALLOWLISTED_FROM_FIGSHARE_RECORD"
-                }
+                and cached.get("license") == license_info
                 and cached_raw.get("bytes") == destination.stat().st_size
                 and cached_raw.get("md5") == file_info["expected_md5"]
                 and cached_raw.get("sha256") == digest(destination, "sha256")
@@ -273,7 +294,7 @@ def acquire(raw_dir: Path, manifest_dir: Path) -> dict[str, Any]:
         "coverage": coverage,
         "spatial_support": "national/transboundary gridded coverage; not station observations",
         "station_count_in_download": 0,
-        "license": {**license_info, "status": "VERIFIED_ALLOWLISTED_FROM_FIGSHARE_RECORD"},
+        "license": license_info,
         "raw": {
             "filename": destination.name,
             "relative_path": destination.as_posix(),
