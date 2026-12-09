@@ -583,6 +583,11 @@ def build_daily_external_candidate_panel(
     ]
     if registry_resolved:
         input_files.append(_input_record("registry", Path(registry_resolved)))
+    repository_root = Path(__file__).resolve().parents[3]
+    input_files.extend([
+        _input_record("builder_module", Path(__file__)),
+        _input_record("builder_cli", repository_root / "scripts/build_daily_external_candidate_panel.py"),
+    ])
     report = {
         "status": "CANDIDATE_PANEL_NOT_GOLD",
         "rows": int(len(result)),
