@@ -98,10 +98,11 @@ canónicos de producto/versión están en `configs/daily_external_sources.yaml`.
   (1981–2025), 11 913 COMID y `flow` en m³/s; el README heredado del recurso aún dice
   1981–2020 y no refleja el NetCDF actualizado. La calibración documentada permanece
   1981–2020 con 43 aforos. Es simulación ARNO/VIC + RAPID, no observación de caudal.
-  El barrido inicial del NetCDF detectó un mínimo de −905.796875 m³/s; el adaptador
-  ahora cuenta valores negativos y marca `NEGATIVE_VALUES_REVIEW_REQUIRED`. Se
-  preservan sin clipping ni reemplazo; ARNOVIC queda fuera de Silver/panel/entrenamiento
-  hasta revisar la metodología y el significado de esos valores.
+  El escaneo completo registró 13,993 negativos de 195,802,068 valores finitos
+  (0.0071465 %), cero faltantes/no finitos y mínimo −905.796875 m³/s. El manifiesto
+  marca `NEGATIVE_VALUES_REVIEW_REQUIRED`; se preservan sin clipping ni reemplazo.
+  ARNOVIC queda fuera de Silver/panel/entrenamiento hasta revisar la metodología
+  y el significado de esos valores.
 - **ANA:** `scripts/acquire_ana_station_catalogs.py` descarga inventarios de estaciones
   candidatos. Para los polígonos Pfafstetter, `scripts/acquire_ana_hydrographic_units_idep.py`
   usa las capas públicas 7 y 8 del FeatureServer IDEP/GeoIDEP, conserva páginas GeoJSON,
