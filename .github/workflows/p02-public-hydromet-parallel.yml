@@ -71,7 +71,7 @@ jobs:
       - name: Acquire ANA official Pfafstetter polygons from public IDEP FeatureServer
         id: ana_basins
         continue-on-error: true
-        run: timeout --signal=TERM --kill-after=30s 20m python scripts/acquire_ana_hydrographic_units_idep.py --page-size 1000 --timeout 120
+        run: timeout --signal=TERM --kill-after=30s 20m python scripts/acquire_ana_hydrographic_units_idep.py --page-size 25 --timeout 120
       - name: Upload ANA polygons and provenance immediately
         if: always()
         uses: actions/upload-artifact@v4
