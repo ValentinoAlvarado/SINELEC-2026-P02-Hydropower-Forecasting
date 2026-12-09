@@ -196,7 +196,21 @@ sources:
       minimum_simulated_flow_m3_s: -905.796875
       negative_value_count: NOT_YET_RECALCULATED_WITH_COUNTING_VALIDATOR
       disposition: PRESERVE_RAW_NO_CLIPPING_NO_PANEL_ADMISSION
-    notes: Current HydroShare THREDDS NetCDF header declares 16,436 daily time steps from 1981-01-01 through 2025-12-31 and title update 2025; the legacy resource readme states 1981-2020 and is stale for the current NetCDF. Model calibration period remains 1981-2020 (43 gauges). Four source components are retained: header_info.txt, NetCDF discharge, river-network GeoPackage and catchment GeoPackage. Daily discharge is simulated by ARNO/VIC and routed by RAPID, not observed gauge data. The current Bronze scan found a minimum value of -905.796875 m3/s. Negative values are retained unchanged and require review against model/source documentation before any Silver, spatial aggregation, panel or training use. COMID-to-COES plant/basin crosswalk and operational availability vintage remain HOLD. Never label as observed gauge discharge.
+    notes: >-
+      Current HydroShare THREDDS NetCDF header declares 16,436 daily time steps
+      from 1981-01-01 through 2025-12-31 and title update 2025; the legacy
+      resource readme states 1981-2020 and is stale for the current NetCDF.
+      Model calibration period remains 1981-2020 (43 gauges). Four source
+      components are retained: header_info.txt, NetCDF discharge, river-network
+      GeoPackage and catchment GeoPackage. Daily discharge is simulated by
+      ARNO/VIC and routed by RAPID, not observed gauge data. The current Bronze
+      scan found a minimum value of -905.796875 m3/s; the next full scan records
+      the exact negative-value count and fraction. Negative values are retained
+      unchanged and require review against model/source documentation before
+      any Silver, spatial aggregation, panel or training use. COMID-to-COES
+      plant/basin crosswalk and operational availability vintage remain HOLD.
+      Never label as observed gauge discharge.
+
   piscot_v1_2:
     dataset_id: piscot_v1_2_daily_temperature
     source_id: piscot_v1_2
