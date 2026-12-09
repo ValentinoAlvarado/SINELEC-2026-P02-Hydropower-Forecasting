@@ -180,6 +180,11 @@ def validate_external_records(
                     f"Variables not registered for {dataset_id}: {unexpected_variables}"
                 )
 
+    if registry and kind == "observation":
+        data["max_event_age"] = data["dataset_id"].map(
+            lambda dataset_id: str(registry[str(dataset_id)]["max_event_age"])
+        )
+
     if kind == "static":
         data["valid_from"] = pd.to_datetime(data["valid_from"], errors="raise").dt.date
         # A null valid_to means the attribute has no declared end of validity.
@@ -548,6 +553,8 @@ def build_daily_external_candidate_panel(
             "Target must be unique by entity, target date and forecast_origin; "
             "the same target date may have different forecast origins/horizons."
         )
+    if not static_files and not observation_files and not forecast_files:
+        raise DailyExternalPanelError("Configure at least one static, observation or forecast dataset.")
     origin_local_date = target["forecast_origin"].dt.tz_convert("America/Lima").dt.date
     if (origin_local_date >= target[target_date_column]).any():
         raise DailyExternalPanelError(
