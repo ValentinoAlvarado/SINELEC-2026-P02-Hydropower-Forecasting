@@ -210,6 +210,7 @@ def summarize_inventory(
         "canonical_locations": report.get("canonical_locations", {}),
         "inventory_issues": report.get("issues", []),
         "privacy": {
+            "raw_assets_opened": False,
             "raw_table_assets_opened": False,
             "observation_rows_read": False,
             "observation_values_exported": False,

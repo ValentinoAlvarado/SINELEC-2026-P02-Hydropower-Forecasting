@@ -105,7 +105,7 @@ def test_aoi_shapefile_is_inspected_in_memory_without_feature_values(tmp_path, m
 
     result = _inspect_aoi_zip(archive_path)
     assert result["feature_count"] == 1
-    assert result["geometry_type"] == "Polygon"
+    assert result["geometry_type"] == "POLYGON"
     assert result["fields"][0]["name"] == "BASIN_ID"
     assert result["extracted_to_disk"] is False
     assert result["feature_attributes_exported"] is False
