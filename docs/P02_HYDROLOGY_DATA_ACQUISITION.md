@@ -111,7 +111,7 @@ Archivos originales:
 
 El caudal es una **simulación hidrológica** obtenida mediante ARNO/VIC y ruteada con RAPID; el modelo fue calibrado con 43 estaciones de aforo, pero el paquete no contiene las observaciones brutas de esas estaciones. No se etiqueta como caudal observado.
 
-**Alerta de calidad observada en la adquisición #19 (09-dic-2026):** el barrido completo de 195 802 068 valores finitos encontró un mínimo de **−905.796875 m³/s** y cero valores faltantes/no finitos. El conteo exacto de negativos no quedó registrado en ese primer manifiesto; el adaptador ahora lo calcula por bloques y asigna `NEGATIVE_VALUES_REVIEW_REQUIRED` si encuentra alguno. Se preservan los valores originales: no se recortan, no se convierten a cero ni se interpreta su signo sin revisar la metodología de ARNO/VIC y el postprocesamiento RAPID. El producto permanece `panel_eligible=false` hasta resolver la anomalía.
+**Alerta de calidad confirmada en la adquisición #21 (09-dic-2026):** el barrido completo registró **13 993 valores negativos de 195 802 068 finitos (0.0071465 %)**, cero valores faltantes/no finitos, mínimo **−905.796875 m³/s** y máximo **401 510.59375 m³/s**. El manifiesto marca `NEGATIVE_VALUES_REVIEW_REQUIRED`. Se preservan los valores originales: no se recortan, no se convierten a cero ni se interpreta su signo sin revisar la metodología de ARNO/VIC, la parametrización de pérdidas/ganancias y el postprocesamiento RAPID. El producto permanece `panel_eligible=false` hasta resolver la anomalía.
 
 Adquisición reproducible:
 ```powershell
