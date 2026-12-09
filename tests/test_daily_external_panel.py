@@ -128,8 +128,10 @@ def test_daily_panel_manifest_hashes_every_input_file(tmp_path):
     panel = pd.read_csv(output)
 
     assert report["status"] == "CANDIDATE_PANEL_NOT_GOLD"
-    assert len(manifest["input_files"]) == 2
-    assert {item["kind"] for item in manifest["input_files"]} == {"target", "observation"}
+    assert len(manifest["input_files"]) == 4
+    assert {item["kind"] for item in manifest["input_files"]} == {
+        "target", "observation", "builder_module", "builder_cli"
+    }
     assert panel.loc[0, "ana_snirh_station_observations__streamflow__m3_s"] == 12.0
     assert manifest["gold_authorized"] is False
 
