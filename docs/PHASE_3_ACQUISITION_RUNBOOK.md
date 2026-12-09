@@ -52,7 +52,7 @@ El workflow efectivo de adquisición pública es `.github/workflows/p02-public-h
 
 El script no escanea todos los píxeles ni crea Silver. Las unidades se leen de los atributos del NetCDF; no se convierten. La disponibilidad histórica \`available_at\` no se deduce de la fecha de descarga actual, de modo que la causalidad del backtest sigue \`HOLD\`. No asigna la grilla a centrales sin AOI y evidencia hidrográfica.
 
-**Adquisición confirmada:** run #21 `48423494447`, artifact `p02-piscop-v3-48423494447` (ID `16343399337`). El ZIP y SHA-256 están registrados en la tabla y en `docs/P02_HYDROLOGY_DATA_ACQUISITION.md`. La verificación de extracción del ZIP en esta sesión no se completó por un fallo de la acción de descarga del conector; los logs de Actions sí muestran el nombre del NetCDF, manifiesto, tamaño y digest del ZIP subido. En el entorno local, revalidar el hash interno del NetCDF contra el manifiesto antes de integrarlo.
+**Adquisición confirmada:** run #21 `48423494447`, artifact `p02-piscop-v3-48423494447` (ID `16343399337`). GitHub confirma el ZIP (tamaño y SHA-256) y los logs de Actions registran el NetCDF original y su manifiesto en el upload. La inspección directa de los bytes internos del ZIP no quedó cerrada en esta sesión; antes de integrarlo localmente, extraerlo y revalidar el SHA-256 del NetCDF contra el manifiesto.
 
 ## 4. ERA5-Land — reanálisis horario
 
