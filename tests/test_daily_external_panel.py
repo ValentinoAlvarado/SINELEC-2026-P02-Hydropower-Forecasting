@@ -516,17 +516,17 @@ def test_observation_staleness_uses_registry_threshold(tmp_path):
         available_at="2020-01-02T12:00:00Z",
     )]).to_csv(observations, index=False)
     registry.write_text(
-        "sources:\\n"
-        "  ana:\\n"
-        "    dataset_id: ana_snirh_station_observations\\n"
-        "    source_id: ana_snirh\\n"
-        "    data_class: time_varying\\n"
-        "    panel_eligible: true\\n"
-        "    temporal_kind: observation\\n"
-        "    max_event_age: 24h\\n"
-        "    spatial_id: station_id\\n"
-        "    entity_link_id: canonical_plant_id\\n"
-        "    variables: [streamflow]\\n",
+        "sources:\n"
+        "  ana:\n"
+        "    dataset_id: ana_snirh_station_observations\n"
+        "    source_id: ana_snirh\n"
+        "    data_class: time_varying\n"
+        "    panel_eligible: true\n"
+        "    temporal_kind: observation\n"
+        "    max_event_age: 24h\n"
+        "    spatial_id: station_id\n"
+        "    entity_link_id: canonical_plant_id\n"
+        "    variables: [streamflow]\n",
         encoding="utf-8",
     )
 
