@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import zipfile
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -49,6 +50,69 @@ def _public_asset_fields(asset: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def _classify_archive_member(name: str) -> str:
+    text = name.casefold().replace("\\", "/")
+    if "piscop" in text or re.search(r"(^|[/_.-])pisco([/_.-]|$)", text):
+        return "piscop"
+    if "era5" in text:
+        return "era5_land"
+    if "senamhi" in text:
+        return "senamhi"
+    if "snirh" in text or re.search(r"(^|[/_.-])ana([/_.-]|$)", text):
+        return "ana"
+    if "minem" in text:
+        return "minem"
+    if "osinergmin" in text:
+        return "osinergmin"
+    if "coes" in text or "sicoes" in text:
+        return "coes"
+    if "cuenca" in text or "basin" in text:
+        return "basin_aoi"
+    return "unclassified"
+
+
+def _inspect_archive_directory(asset: dict[str, Any], max_members: int = 120) -> dict[str, Any]:
+    path = Path(str(asset.get("path") or ""))
+    result = {
+        "path": _relative_or_full(str(path)),
+        "filename": asset.get("filename") or path.name,
+        "extension": ".zip",
+        "bytes": asset.get("bytes"),
+        "source_class": asset.get("source_class", "unclassified"),
+        "inspection_status": "MEMBER_DIRECTORY_ONLY",
+        "payloads_extracted": False,
+        "member_contents_read": False,
+    }
+    if not path.is_file():
+        result["inspection_status"] = "LOCAL_ARCHIVE_NOT_FOUND"
+        return result
+    try:
+        with zipfile.ZipFile(path, mode="r") as archive:
+            candidates = [
+                item for item in archive.infolist()
+                if not item.is_dir()
+            ]
+            counts = Counter(_classify_archive_member(item.filename) for item in candidates)
+            result.update({
+                "candidate_member_count": len(candidates),
+                "candidate_member_counts_by_source": dict(sorted(counts.items())),
+                "members": [
+                    {
+                        "name": item.filename,
+                        "bytes": item.file_size,
+                        "source_class": _classify_archive_member(item.filename),
+                    }
+                    for item in candidates[:max_members]
+                ],
+                "members_truncated": len(candidates) > max_members,
+                "inspection_status": "MEMBER_NAMES_ONLY_NOT_EXTRACTED",
+            })
+    except (OSError, zipfile.BadZipFile, RuntimeError) as exc:
+        result["inspection_status"] = "ARCHIVE_DIRECTORY_READ_ERROR"
+        result["inspection_error"] = f"{type(exc).__name__}: {exc}"
+    return result
+
+
 def summarize_inventory(
     inventory_path: str | Path,
     *,
@@ -87,7 +151,7 @@ def summarize_inventory(
         source_class = str(item.get("source_class") or "unclassified")
         is_archive = extension == ".zip"
         if is_archive:
-            archive_assets.append(_public_asset_fields(item))
+            archive_assets.append(_inspect_archive_directory(item))
         if extension in {".json", ".geojson"}:
             json_assets.append(_public_asset_fields(item))
         has_keyword = any(token in name for token in KEYWORDS)
@@ -146,10 +210,12 @@ def summarize_inventory(
         "canonical_locations": report.get("canonical_locations", {}),
         "inventory_issues": report.get("issues", []),
         "privacy": {
-            "raw_assets_opened": False,
+            "raw_table_assets_opened": False,
             "observation_rows_read": False,
             "observation_values_exported": False,
-            "only_inventory_json_read": True,
+            "zip_central_directories_inspected": True,
+            "zip_member_contents_read": False,
+            "zip_payloads_extracted": False,
         },
     }
 

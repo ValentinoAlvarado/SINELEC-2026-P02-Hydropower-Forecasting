@@ -43,7 +43,7 @@ Reconoce clases ANA, SENAMHI, PISCOp, ERA5-Land, COES, MINEM, OSINERGMIN y geome
 
 ## Privacidad e integridad
 
-No imprime registros ni valores de medición. No copia, convierte, mueve, elimina ni extrae datos. El cálculo de hashes es opcional mediante --hash y puede tardar con archivos grandes. Compartir únicamente el JSON resultante permite preparar los importadores sin transmitir los originales.
+No imprime registros ni valores de medición. No copia, convierte, mueve, elimina ni extrae datos. Al resumir, solo inspecciona el índice central de los ZIP; no lee los bytes de sus miembros. El cálculo de hashes es opcional mediante --hash y puede tardar con archivos grandes. Compartir únicamente el JSON resultante permite preparar los importadores sin transmitir los originales.
 
 ## Interpretación
 
@@ -56,6 +56,6 @@ Para no volver a explorar los originales, resume el JSON local ya generado:
 
     python scripts/summarize_local_hydromet_inventory.py --input outputs/local_hydromet_inventory.json
 
-El resumidor abre únicamente el JSON del inventario, no abre de nuevo CSV/XLSX/NetCDF/ZIP. Devuelve extensiones, directorios con más archivos no clasificados, rutas candidatas por nombre/extensión, metadatos NetCDF, encabezados, estructura JSON y nombres de miembros ZIP. Por defecto limita cada colección detallada a 120 elementos; ajusta --max-items si hace falta.
+El resumidor abre el JSON del inventario y, adicionalmente, consulta solo el directorio central de los ZIP locales para recuperar nombres/tamaños de miembros. No extrae ni lee el contenido de los ZIP, ni vuelve a abrir CSV/XLSX/NetCDF. Devuelve extensiones, directorios con más archivos no clasificados, rutas candidatas por nombre/extensión, metadatos NetCDF, encabezados, estructura JSON y nombres de miembros ZIP. Por defecto limita cada colección detallada a 120 elementos; ajusta --max-items si hace falta.
 
     python scripts/summarize_local_hydromet_inventory.py --input outputs/local_hydromet_inventory.json --max-items 250 --output outputs/local_hydromet_inventory_summary.json

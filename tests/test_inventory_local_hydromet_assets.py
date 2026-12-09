@@ -165,3 +165,33 @@ def test_summary_reads_only_inventory_and_exposes_relevant_asset_metadata(tmp_pa
     assert summary["archive_member_counts_by_source"] == {"era5_land": 1}
     assert summary["privacy"]["raw_assets_opened"] is False
     assert any(item["filename"] == "PISCO_daily.nc" for item in summary["target_assets"])
+
+def test_summary_reads_zip_directory_without_extracting_member_contents(tmp_path):
+    from scripts.summarize_local_hydromet_inventory import summarize_inventory
+
+    archive_path = tmp_path / "hydromet_sources.zip"
+    with zipfile.ZipFile(archive_path, "w") as archive:
+        archive.writestr("PISCO/PISCOp_daily.nc", b"DO_NOT_READ_THIS_PAYLOAD")
+        archive.writestr("ERA5/temperature.nc", b"DO_NOT_READ_THIS_PAYLOAD")
+        archive.writestr("ANA/caudal.csv", b"date,flow\\nDO_NOT_READ_THIS_PAYLOAD")
+
+    inventory_path = tmp_path / "inventory.json"
+    inventory_path.write_text(json.dumps({
+        "assets": [{
+            "path": str(archive_path),
+            "filename": archive_path.name,
+            "extension": ".zip",
+            "bytes": archive_path.stat().st_size,
+            "source_class": "unclassified",
+            "status": "INSPECTION_ERROR",
+        }]
+    }), encoding="utf-8")
+
+    summary = summarize_inventory(inventory_path)
+    archive = summary["archives"][0]
+    assert archive["candidate_member_count"] == 3
+    assert archive["candidate_member_counts_by_source"] == {
+        "ana": 1, "era5_land": 1, "piscop": 1,
+    }
+    assert summary["privacy"]["zip_member_contents_read"] is False
+    assert summary["privacy"]["zip_payloads_extracted"] is False
