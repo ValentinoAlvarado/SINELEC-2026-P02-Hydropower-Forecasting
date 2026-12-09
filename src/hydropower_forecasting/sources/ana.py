@@ -12,6 +12,7 @@ ANA_PORTAL = "https://snirh.ana.gob.pe/observatoriosnirh/Index.aspx"
 class ANAExportAdapter:
     source_id = "ana_snirh"
     institution = "Autoridad Nacional del Agua (ANA)"
+    dataset_id = "ana_snirh_station_observations"
 
     def import_export(
         self, source_file: str | Path, repo_root: str | Path, metadata: dict[str, Any]
@@ -30,4 +31,5 @@ class ANAExportAdapter:
             source_file=source_file,
             repo_root=repo_root,
             metadata=metadata,
+            dataset_id=self.dataset_id,
         )
