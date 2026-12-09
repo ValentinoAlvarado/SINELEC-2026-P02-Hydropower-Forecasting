@@ -270,7 +270,12 @@ def main() -> int:
         print(f"ERA5-Land failed closed: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
     print(json.dumps([
-        {"source_id": item["source_id"], "bytes": item["raw"]["bytes"], "sha256": item["raw"]["sha256"]}
+        {
+            "source_id": item["source_id"],
+            "execution_status": item.get("execution_status", "BUILT"),
+            "bytes": item["raw"]["bytes"],
+            "sha256": item["raw"]["sha256"],
+        }
         for item in results
     ], ensure_ascii=False, indent=2))
     return 0
