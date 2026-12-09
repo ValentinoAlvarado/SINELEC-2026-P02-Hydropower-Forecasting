@@ -82,7 +82,10 @@ def test_station_observations_require_validated_documented_basin_edge(tmp_path):
     report = standardize_institutional_station_observations(
         normalized, crosswalk, output_dir=tmp_path / "standardized", repo_root=tmp_path
     )
-    panel = pd.read_csv(report["outputs"]["standardized_silver"]["path"])
+    panel = pd.read_csv(
+        report["outputs"]["standardized_silver"]["path"],
+        dtype={"dataset_id": str, "source_id": str, "crosswalk_id": str, "crosswalk_version": str},
+    )
     assert report["status"] == "BUILT_CANDIDATE_SILVER"
     assert report["rows_standardized"] == 2
     assert panel["dataset_id"].eq("senamhi_station_observations").all()
