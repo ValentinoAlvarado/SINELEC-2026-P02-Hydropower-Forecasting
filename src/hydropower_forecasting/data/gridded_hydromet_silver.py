@@ -143,6 +143,7 @@ def _load_aois(path: Path) -> list[dict[str, Any]]:
         entity_id = str(properties.get("entity_id") or "").strip()
         basin_id = str(properties.get("basin_id") or "").strip()
         aoi_id = str(properties.get("aoi_id") or basin_id).strip()
+        crosswalk_status = str(properties.get("crosswalk_status") or "").strip().upper()
         crosswalk_id = str(properties.get("crosswalk_id") or "").strip()
         crosswalk_version = str(properties.get("crosswalk_version") or "").strip()
         crosswalk_evidence_ref = str(properties.get("crosswalk_evidence_ref") or "").strip()
@@ -150,6 +151,11 @@ def _load_aois(path: Path) -> list[dict[str, Any]]:
         if not entity_id or not basin_id or not aoi_id:
             raise GriddedHydrometError(
                 f"AOI feature {index} requires properties.entity_id, basin_id, and aoi_id (or basin_id)."
+            )
+        if crosswalk_status != "VALIDATED":
+            raise GriddedHydrometError(
+                f"AOI feature {index} must declare crosswalk_status=VALIDATED; "
+                "candidate or held basin mappings are not panel-eligible."
             )
         missing_crosswalk = [
             name for name, value in (
@@ -183,6 +189,7 @@ def _load_aois(path: Path) -> list[dict[str, Any]]:
             "aoi_id": aoi_id,
             "entity_id": entity_id,
             "basin_id": basin_id,
+            "crosswalk_status": crosswalk_status,
             "crosswalk_id": crosswalk_id,
             "crosswalk_version": crosswalk_version,
             "crosswalk_evidence_ref": crosswalk_evidence_ref,
@@ -460,6 +467,7 @@ def _aggregate_file(
                 "spatial_id_type": "basin_aoi_id",
                 "source_spatial_id_type": "grid_cell_id",
                 "source_spatial_ids": source_spatial_ids_json,
+                "crosswalk_status": aoi["crosswalk_status"],
                 "crosswalk_id": aoi["crosswalk_id"],
                 "crosswalk_version": aoi["crosswalk_version"],
                 "crosswalk_evidence_ref": aoi["crosswalk_evidence_ref"],
@@ -711,6 +719,7 @@ def build_gridded_hydromet_silver(
                 "aoi_id": item["aoi_id"],
                 "entity_id": item["entity_id"],
                 "basin_id": item["basin_id"],
+                "crosswalk_status": item["crosswalk_status"],
                 "crosswalk_id": item["crosswalk_id"],
                 "crosswalk_version": item["crosswalk_version"],
                 "crosswalk_evidence_ref": item["crosswalk_evidence_ref"],
