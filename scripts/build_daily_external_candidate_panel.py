@@ -21,7 +21,7 @@ def main() -> int:
     parser.add_argument("--observation", action="append", default=[])
     parser.add_argument("--forecast", action="append", default=[])
     parser.add_argument("--registry", default="configs/daily_external_sources.yaml")
-    parser.add_argument("--target-entity-column", default="canonical_plant_id")
+    parser.add_argument("--target-entity-column", default="canonical_unit_id")
     parser.add_argument("--target-date-column", default="target_date")
     parser.add_argument("--target-value-column", default="generation_energy_mwh")
     parser.add_argument(
