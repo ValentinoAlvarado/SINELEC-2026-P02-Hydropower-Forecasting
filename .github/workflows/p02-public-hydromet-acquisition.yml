@@ -70,6 +70,7 @@ jobs:
         run: |
           python - <<'PY'
           import json
+          import os
           from pathlib import Path
           summary = json.loads(Path("data/manifests/external/hydromet_acquisition_summary.json").read_text())
           lines = [
