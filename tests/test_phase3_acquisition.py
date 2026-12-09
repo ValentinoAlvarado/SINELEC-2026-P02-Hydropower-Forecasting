@@ -33,9 +33,11 @@ def test_pisco_accepts_explicit_allowlisted_file_licence():
     assert result["url"].endswith("/by/4.0/")
 
 
-def test_pisco_fails_closed_when_file_licence_is_absent():
-    with pytest.raises(PISCOError, match="No data bytes were downloaded"):
-        resolve_license({}, {}, NoNetworkSession())
+def test_pisco_uses_figshare_default_cc0_policy_when_record_omits_licence_fields():
+    result = resolve_license({}, {}, NoNetworkSession())
+    assert result["url"] == "https://creativecommons.org/publicdomain/zero/1.0/"
+    assert result["status"] == "INFERRED_FROM_FIGSHARE_DEFAULT_POLICY"
+    assert result["explicit_record_license"] is False
 
 
 def test_pisco_resolves_numeric_licence_id_from_figshare_catalogue():
@@ -167,7 +169,14 @@ def test_pisco_reuses_matching_bronze_and_manifest_without_redownload(tmp_path, 
     manifest_dir.mkdir()
     destination = raw_dir / "PISCOp_d_v3.0_1981-2025.nc"
     destination.write_bytes(expected_bytes)
-    license_info = {"name": "CC BY 4.0", "url": "https://creativecommons.org/licenses/by/4.0/"}
+    license_info = {
+        "name": "CC BY 4.0",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "status": "VERIFIED_FROM_FIGSHARE_RECORD",
+        "basis": "FIGSHARE_ARTICLE_OR_VERSION_LICENSE_METADATA",
+        "explicit_record_license": True,
+        "policy_reference": "",
+    }
     article = {
         "title": "PISCOp v3.0 - Daily and Monthly Precipitation",
         "doi": "10.6084/m9.figshare.32411886.v2",
@@ -212,7 +221,7 @@ def test_pisco_reuses_matching_bronze_and_manifest_without_redownload(tmp_path, 
             Path(pisco.__file__).resolve().read_bytes()
         ).hexdigest(),
         "acquisition_contract_version": "1.1.0",
-        "license": {**license_info, "status": "VERIFIED_ALLOWLISTED_FROM_FIGSHARE_RECORD"},
+        "license": license_info,
         "coverage": {"received_start": pisco.EXPECTED_START, "received_end": pisco.EXPECTED_END},
         "raw": {
             "bytes": len(expected_bytes),
