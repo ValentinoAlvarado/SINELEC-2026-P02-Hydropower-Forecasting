@@ -427,7 +427,9 @@ def _inspect_aoi_zip(path: Path) -> dict[str, Any]:
                     "archive_sha256": _sha256(path),
                     "shapefile_member": shp_name,
                     "feature_count": len(reader),
-                    "geometry_type": shapefile.shapeTypeName(reader.shapeType),
+                    "geometry_type": shapefile.SHAPETYPE_LOOKUP.get(
+                        reader.shapeType, f"UNKNOWN_SHAPE_TYPE_{reader.shapeType}"
+                    ),
                     "bounding_box_xy": [
                         float(value) for value in reader.bbox
                     ] if reader.bbox else None,
