@@ -64,9 +64,13 @@ def build_summary(root: Path) -> dict[str, Any]:
     ]
     records["ana_station_catalogues"] = {
         "status": (
-            "ACQUIRED_CANDIDATE_INVENTORY"
-            if ana_station_manifest and len(station_successes) == len(station_results) and station_results
-            else "PARTIAL_OR_NOT_ACQUIRED"
+            "NOT_ACQUIRED"
+            if not ana_station_manifest
+            else (
+                "ACQUIRED_CANDIDATE_INVENTORY"
+                if len(station_successes) == len(station_results) and station_results
+                else "PARTIAL_OR_NOT_ACQUIRED"
+            )
         ),
         "manifest": str(ana_station_path.relative_to(root)) if ana_station_path else None,
         "requested_sources": (ana_station_manifest or {}).get("requested_sources", []),
@@ -224,14 +228,21 @@ def build_summary(root: Path) -> dict[str, Any]:
         ),
     }
 
+    public_sources = (
+        "ana_station_catalogues",
+        "ana_hydrographic_units",
+        "piscop_v3",
+        "pisco_arnovic_v1_1",
+    )
     acquired_public = [
-        source for source in (
-            "ana_station_catalogues",
-            "ana_hydrographic_units",
-            "piscop_v3",
-            "pisco_arnovic_v1_1",
+        source for source in public_sources
+        if str(records[source].get("status", "")).startswith("ACQUIRED")
+    ]
+    partial_public = [
+        source for source in public_sources
+        if str(records[source].get("status", "")).startswith(
+            ("PARTIAL", "INVALID", "HOLD_OR_FAILED")
         )
-        if str(records[source].get("status", "")).startswith(("ACQUIRED", "PARTIAL"))
     ]
     return {
         "dataset_id": "P02_PUBLIC_HYDROMET_ACQUISITION_STATUS",
@@ -239,11 +250,23 @@ def build_summary(root: Path) -> dict[str, Any]:
         "repository_branch": "feature/coes-meter-export-ingestion-gate",
         "source_results": records,
         "public_source_acquisition_count": len(acquired_public),
+        "public_source_partial_or_failed_count": len(partial_public),
+        "public_sources_acquired": acquired_public,
+        "public_sources_partial_or_failed": partial_public,
         "model_training_authorized": False,
         "gold_authorized": False,
         "decision": (
-            "PUBLIC_SOURCES_ACQUIRED_OR_PARTIALLY_ACQUIRED"
-            if acquired_public else "NO_PUBLIC_SOURCE_ACQUISITION_VALIDATED"
+            "PUBLIC_SOURCES_ACQUIRED"
+            if acquired_public and not partial_public
+            else (
+                "PUBLIC_SOURCES_PARTIALLY_ACQUIRED"
+                if acquired_public
+                else (
+                    "PUBLIC_SOURCE_ACQUISITION_ATTEMPTED_WITH_ERRORS"
+                    if partial_public
+                    else "NO_PUBLIC_SOURCE_ACQUISITION_VALIDATED"
+                )
+            )
         ),
         "important_distinction": (
             "PISCO-ARNOVIC is model-simulated discharge, PISCOp is gridded precipitation, "
