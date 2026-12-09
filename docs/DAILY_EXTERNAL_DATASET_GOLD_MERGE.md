@@ -13,7 +13,8 @@ Every standardized external record preserves:
 - `dataset_id`: immutable product identity; includes product version and, where applicable, vintage (e.g. IMERG Early/Late/Final).
 - `source_id`: provider/product-family namespace.
 - `source_record_id`: unique source-native record key, not a generated row number.
-- `spatial_id` and `spatial_id_type`: source or approved aggregate spatial support identifier.
+- `spatial_id` and `spatial_id_type`: approved spatial support used by the panel join. For grids this is the basin AOI ID after spatial aggregation.
+- `source_spatial_id_type` and `source_spatial_ids`: native provider spatial-key type and a JSON array of all native station/grid/reach IDs contributing to the standardized record.
 - `entity_key`: the target column used for joining that dataset (normally `basin_id` for hydrometeorology; `canonical_plant_id` only for plant-specific data).
 - `entity_id`: identifier in that target key's namespace.
 - `crosswalk_id`, `crosswalk_version`, `crosswalk_evidence_ref`, `entity_mapping_method`: evidence for the spatial/entity mapping.
@@ -65,8 +66,9 @@ Observation CSVs contain at least:
 
 ```text
 dataset_id,source_id,source_record_id,entity_key,entity_id,
-spatial_id,spatial_id_type,crosswalk_id,crosswalk_version,
-crosswalk_evidence_ref,entity_mapping_method,variable,value,unit,
+spatial_id,spatial_id_type,source_spatial_id_type,source_spatial_ids,
+crosswalk_id,crosswalk_version,crosswalk_evidence_ref,
+entity_mapping_method,variable,value,unit,
 observed_at,available_at
 ```
 
@@ -76,7 +78,7 @@ Forecast CSVs use the same identity/provenance fields and replace the event time
 forecast_issue_at,available_at,ensemble_member,valid_time
 ```
 
-The `dataset_id` and `source_id` must match the registry. `spatial_id_type`, `entity_key`, and variable names are checked against the registry. Every row needs crosswalk evidence. A single `entity_id × available_at` may not have duplicate records for one dataset/variable; any aggregation is performed and documented upstream.
+The `dataset_id` and `source_id` must match the registry. `source_spatial_id_type` must match the native key declared by the registry; `spatial_id_type` must be one of that product's approved panel spatial types (for gridded products, normally `basin_aoi_id`). `source_spatial_ids` retains the contributing native IDs. `entity_key` and variable names are checked against the registry. Every row needs crosswalk evidence. A single `entity_id × available_at` may not have duplicate records for one dataset/variable; any aggregation is performed and documented upstream.
 
 ## Current implementation
 
