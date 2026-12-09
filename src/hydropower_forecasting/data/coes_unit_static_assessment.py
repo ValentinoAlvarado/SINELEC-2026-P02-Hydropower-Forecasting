@@ -34,7 +34,8 @@ METADATA_REQUIRED = {
 }
 BRIDGE_REQUIRED = {
     "source_series_id", "unit_static_bridge_status",
-    "candidate_unit_element_id", "candidate_unit_ficha_id",
+    "candidate_central_element_id", "candidate_unit_element_id",
+    "candidate_unit_ficha_id",
 }
 UNIT_METADATA_COLUMNS = UNIT_WIDE_REQUIRED
 
@@ -323,6 +324,25 @@ def _load_and_audit(
         for row in bridge_attached
         if parse_integer(row.get("candidate_unit_ficha_id"), "unit_bridge.candidate_unit_ficha_id") != 32
     ]
+    bridge_parent_mismatches = []
+    for row in bridge_attached:
+        unit_id = parse_integer(
+            row.get("candidate_unit_element_id"), "unit_bridge.candidate_unit_element_id"
+        )
+        central_id = parse_integer(
+            row.get("candidate_central_element_id"), "unit_bridge.candidate_central_element_id"
+        )
+        wide_row = wide_by_id.get(unit_id)
+        parent_ids = {
+            parse_integer(value, "unit_static_wide.central_ids")
+            for value in parse_list(wide_row.get("central_ids"))
+        } if wide_row is not None else set()
+        if central_id not in parent_ids:
+            bridge_parent_mismatches.append(str(row.get("source_series_id", "")))
+    bridge_source_series = [str(row.get("source_series_id", "")) for row in bridge_attached]
+    duplicate_bridge_series = sorted(
+        key for key, count in Counter(bridge_source_series).items() if count > 1
+    )
     bridge_id_set = set(bridge_ids)
     bridge_only_ids = sorted(bridge_id_set - unit_id_set)
     wide_only_ids = sorted(unit_id_set - bridge_id_set)
@@ -342,7 +362,10 @@ def _load_and_audit(
         issues.append("long_wide_value_disagreement")
     if metadata_mismatches:
         issues.append("unit_metadata_integrity_mismatch")
-    if bridge_duplicate_ids or bridge_wrong_ficha or bridge_only_ids or wide_only_ids:
+    if (
+        bridge_duplicate_ids or bridge_wrong_ficha or bridge_only_ids or wide_only_ids
+        or bridge_parent_mismatches or duplicate_bridge_series
+    ):
         issues.append("series_unit_bridge_population_mismatch")
     if expected_units is not None and len(unit_rows) != expected_units:
         issues.append("unit_row_count_mismatch")
@@ -379,6 +402,8 @@ def _load_and_audit(
         "bridge_unique_units": len(bridge_id_set),
         "bridge_duplicate_unit_ids": bridge_duplicate_ids,
         "bridge_wrong_ficha_series_ids": bridge_wrong_ficha,
+        "bridge_parent_mismatches": bridge_parent_mismatches,
+        "duplicate_bridge_source_series_ids": duplicate_bridge_series,
         "bridge_units_missing_from_wide": bridge_only_ids,
         "wide_units_missing_from_bridge": wide_only_ids,
         "blocking_issues": issues,
@@ -579,8 +604,6 @@ def classify_unit_feature(
     """Classify unit attributes; all observed physical fields remain on HOLD."""
     label = normalise(label_raw or field_key.replace("_", " "))
     section = normalise(section_group_raw)
-    units = normalise(declared_units)
-
     result = {
         "physical_group": "OTHER_OR_UNCLASSIFIED",
         "physical_relevance": "UNRESOLVED",
@@ -843,8 +866,11 @@ def build_assessment(
     }
     assessments.sort(
         key=lambda row: (
-            {"REQUIRES_ENGINEERING_REVIEW": 0, "METADATA_ONLY": 1, "EXCLUDE_FROM_MODEL": 2}
-            .get(row["decision"], 3),
+            {
+                "REQUIRES_ENGINEERING_REVIEW": 0,
+                "METADATA_ONLY": 1,
+                "EXCLUDE_FROM_MODEL": 2,
+            }.get(row["decision"], 3),
             -float(row["coverage_pct"] or 0),
             row["physical_group"],
             row["field_key"],
@@ -905,7 +931,10 @@ def main_profile() -> int:
     args = parser.parse_args()
     summary = profile_files(args.input_dir, args.output_dir, args.bridge_path, args.expected_units)
     print(json.dumps(summary, ensure_ascii=False, indent=2))
-    return 0 if summary["population"]["population_status"] == "MATCHES_EXPECTED" else 1
+    return 0 if (
+        summary["population"]["population_status"] == "MATCHES_EXPECTED"
+        and summary["population"]["integrity_status"] == "PASS"
+    ) else 1
 
 
 def main_assess() -> int:
@@ -924,4 +953,7 @@ def main_assess() -> int:
     args = parser.parse_args()
     summary = assess_files(args.input_dir, args.output_dir, args.bridge_path, args.expected_units)
     print(json.dumps(summary, ensure_ascii=False, indent=2))
-    return 0 if summary["population"]["population_status"] == "MATCHES_EXPECTED" else 1
+    return 0 if (
+        summary["population"]["population_status"] == "MATCHES_EXPECTED"
+        and summary["population"]["integrity_status"] == "PASS"
+    ) else 1
