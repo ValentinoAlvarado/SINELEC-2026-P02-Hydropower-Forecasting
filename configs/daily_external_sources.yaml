@@ -85,7 +85,7 @@ sources:
     coverage: "1981-01-01/2025-12-31"
     spatial_resolution_degrees: 0.1
     source_record_url: "https://doi.org/10.6084/m9.figshare.32411886.v2"
-    notes: Public NetCDF acquisition is automated by .github/workflows/p02-public-hydromet-acquisition.yml and scripts/acquire_piscop_v3.py. The source adapter verifies Figshare DOI/version, file-level license, byte count, MD5, NetCDF daily axis and 1981-2025 coverage; GitHub Actions uploads the original and manifest as a downloadable artifact. Do not backdate available_at; coverage alone does not prove historical availability at 2018-2025 forecast origins. Retrospective diagnostic/ablation only until vintage availability is demonstrated.
+    notes: Public NetCDF acquisition is automated by .github/workflows/p02-public-hydromet-parallel.yml and scripts/acquire_piscop_v3.py. The adapter verifies Figshare DOI/version, byte count, MD5, NetCDF daily axis and 1981-2025 coverage. The item API omits per-record licence fields; the manifest records the CC0 default only as an inference from Figshare's published platform policy (not as a file-level declaration). Public-source artifact delivery is separated from model-use approval; check SENAMHI attribution and rights before redistributing derived data. Do not backdate available_at; coverage alone does not prove historical availability at 2018-2025 forecast origins.
 
   pisco_arnovic_v1_1:
     dataset_id: senamhi_pisco_arnovic_v1_1_daily_simulated_streamflow
