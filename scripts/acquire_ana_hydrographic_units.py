@@ -14,6 +14,7 @@ import json
 import os
 import tempfile
 import zipfile
+from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -24,7 +25,7 @@ from pyproj import CRS
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_URL = "https://geosnirh.ana.gob.pe/Repositorio/Shape/UnidadesHidrograficas.zip"
 CATALOGUE_URL = "https://catalogo.geoidep.gob.pe/metadatos/srv/api/records/7479fd98-28a4-4a33-8ee8-01b55dfc1108"
-SOURCE_DATASET_ID = "ana_pfాఫstetter_hydrographic_units_2008"
+SOURCE_DATASET_ID = "ana_pfafstetter_hydrographic_units_2008"
 EXPECTED_CRS = CRS.from_epsg(4326)
 CANDIDATE_FIELDS = [
     "source_dataset_id",
@@ -41,6 +42,12 @@ CANDIDATE_FIELDS = [
     "aoi_id",
     "crosswalk_status",
     "canonical_basin_id",
+    "basin_id",
+    "entity_id",
+    "crosswalk_id",
+    "crosswalk_version",
+    "crosswalk_evidence_ref",
+    "entity_mapping_method",
     "geometry_status",
 ]
 
@@ -58,10 +65,10 @@ def sha256_file(path: Path) -> str:
 
 
 def _safe_extract_components(archive: zipfile.ZipFile) -> dict[str, bytes]:
-    components: dict[str, bytes] = {}
+    components: dict[str, dict[str, bytes]] = {}
     for name in archive.namelist():
         member = PurePosixPath(name)
-        if member.is_absolute() or ".." in member.parts:
+        if member.is_absolute() or ".." in member.parts or "\\\\" in name or ":" in member.parts[0]:
             raise AcquisitionError(f"Unsafe path in ANA shapefile archive: {name!r}")
         suffix = member.suffix.casefold()
         if suffix in {".shp", ".shx", ".dbf", ".prj", ".cpg"}:
@@ -150,6 +157,12 @@ def _convert(
             "aoi_id": aoi_id,
             "crosswalk_status": "CANDIDATE",
             "canonical_basin_id": "",
+            "basin_id": code,
+            "entity_id": "",
+            "crosswalk_id": "",
+            "crosswalk_version": "",
+            "crosswalk_evidence_ref": "",
+            "entity_mapping_method": "",
             "geometry_status": "OFFICIAL_ANA_PFAFSTETTER_POLYGON_NOT_LINKED_TO_COES",
         }
         features.append({
@@ -246,9 +259,7 @@ def acquire(
         "provider": "Autoridad Nacional del Agua (ANA)",
         "source_url": SOURCE_URL,
         "catalogue_metadata_url": CATALOGUE_URL,
-        "retrieved_at_utc": __import__("datetime").datetime.now(
-            __import__("datetime").timezone.utc
-        ).isoformat(),
+        "retrieved_at_utc": datetime.now(UTC).isoformat(),
         "official_method": "Pfafstetter",
         "cartographic_scale": "1:100000",
         "source_reference_crs": crs_name,
