@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import requests
+import numpy as np
 
 RESOURCE_ID = "f723d6c762ca45b6936dd9489bc44842"
 RESOURCE_URL = f"https://www.hydroshare.org/resource/{RESOURCE_ID}/"
@@ -24,7 +25,7 @@ LICENSE_URL = "https://creativecommons.org/licenses/by/4.0/"
 EXPECTED_FILES = {
     "PISCO_ARNOVIC_v1.1.nc": {
         "url": f"{RESOURCE_URL}data/contents/PISCO_ARNOVIC_v1.1.nc",
-        "bytes": 783_450_000,
+        "bytes": 783_443_920,
         "kind": "netcdf_daily_flow",
     },
     "riv_pisco_arnovic_v1.1.gpkg": {
@@ -117,6 +118,26 @@ def validate_netcdf(path: Path) -> dict[str, Any]:
                 f"Unexpected flow matrix shape/dimension order: "
                 f"{flow_var.dimensions!r} / {flow_var.shape!r}."
             )
+        finite_count = 0
+        missing_count = 0
+        minimum_flow = float("inf")
+        maximum_flow = float("-inf")
+        time_axis = flow_var.dimensions.index("time")
+        for start_index in range(0, EXPECTED_TIME_COUNT, 31):
+            stop_index = min(start_index + 31, EXPECTED_TIME_COUNT)
+            selectors = [slice(None)] * flow_var.ndim
+            selectors[time_axis] = slice(start_index, stop_index)
+            chunk = np.ma.asarray(flow_var[tuple(selectors)])
+            values = np.asarray(np.ma.filled(chunk, np.nan), dtype="float64")
+            valid = np.isfinite(values)
+            finite_chunk = values[valid]
+            finite_count += int(finite_chunk.size)
+            missing_count += int(values.size - finite_chunk.size)
+            if finite_chunk.size:
+                minimum_flow = min(minimum_flow, float(finite_chunk.min()))
+                maximum_flow = max(maximum_flow, float(finite_chunk.max()))
+        if finite_count <= 0 or not np.isfinite(minimum_flow) or not np.isfinite(maximum_flow):
+            raise AcquisitionError("PISCO-ARNOVIC flow matrix contains no finite observations.")
         return {
             "format": "NetCDF",
             "variables": {
@@ -136,6 +157,10 @@ def validate_netcdf(path: Path) -> dict[str, Any]:
                     "shape": list(flow_var.shape),
                     "units": str(getattr(flow_var, "units", "")),
                     "long_name": str(getattr(flow_var, "long_name", "")),
+                    "finite_value_count": finite_count,
+                    "missing_or_nonfinite_value_count": missing_count,
+                    "minimum_simulated_flow_m3_s": minimum_flow,
+                    "maximum_simulated_flow_m3_s": maximum_flow,
                 },
             },
             "modelled_not_observed": True,
