@@ -446,7 +446,7 @@ def _aggregate_file(
                 "source_record_id": source_record_id,
                 "source_record_id_method": "sha256(dataset_id|source_id|product_source_id|aoi_id|variable|source_valid_time|raw_sha256|temporal_mode)",
                 "entity_key": "basin_id",
-                "entity_id": aoi["basin_id"],
+                "entity_id": aoi["entity_id"],
                 "spatial_id": aoi["aoi_id"],
                 "spatial_id_type": "basin_aoi_id",
                 "source_spatial_id_type": "grid_cell_id",
