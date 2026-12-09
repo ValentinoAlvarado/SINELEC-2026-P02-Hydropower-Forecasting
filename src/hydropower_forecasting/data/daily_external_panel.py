@@ -181,9 +181,6 @@ def build_daily_external_candidate_panel(
     missing_files = [str(path) for path in all_inputs if not path.is_file()]
     if missing_files:
         raise FileNotFoundError(f"External panel input files are missing: {missing_files}")
-    if not observation_files and not forecast_files:
-        raise DailyExternalPanelError("At least one standardized observation or forecast file is required.")
-
     registry, registry_resolved = _load_registry(registry_path)
     target = pd.read_csv(target_file, low_memory=False)
     required_target = {target_entity_column, target_date_column, target_value_column, "forecast_origin"}
@@ -203,6 +200,8 @@ def build_daily_external_candidate_panel(
     if target[target_entity_column].isna().any() or target[target_entity_column].eq("").any():
         raise DailyExternalPanelError(f"Target contains empty {target_entity_column} values.")
     target["forecast_origin"] = pd.to_datetime(target["forecast_origin"], utc=True, errors="raise")
+    if not observation_files and not forecast_files:
+        raise DailyExternalPanelError("At least one standardized observation or forecast file is required.")
     origin_local_date = target["forecast_origin"].dt.tz_convert("America/Lima").dt.date
     not_forecast = origin_local_date >= target[target_date_column]
     if not_forecast.any():
