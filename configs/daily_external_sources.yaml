@@ -231,6 +231,8 @@ sources:
   coes_daily_target:
     dataset_id: coes_official_daily_generation
     source_id: coes
+    data_class: time_varying
+    panel_eligible: false
     temporal_kind: target
     data_class: target_series
     panel_eligible: false
