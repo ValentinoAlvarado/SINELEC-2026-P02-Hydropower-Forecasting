@@ -20,6 +20,7 @@ DOI_PREFIX = f"10.6084/m9.figshare.{ARTICLE_ID}"
 RECORD_URL = "https://doi.org/10.6084/m9.figshare.32411886.v2"
 FILE_NAME = "PISCOp_d.nc"
 EXPECTED_START, EXPECTED_END = "1981-01-01", "2025-12-31"
+EXPECTED_TIME_COUNT = 16_436
 # The PISCOp Figshare item API currently returns no licence fields. Figshare's
 # published copyright policy makes CC0 the default for datasets unless the depositor
 # chooses another licence. The manifest records this as a policy fallback, not as an
@@ -143,33 +144,16 @@ def inspect_netcdf(path: Path) -> dict[str, Any]:
     except ImportError as exc:
         raise AcquisitionError("Install netCDF4>=1.7.2 before PISCO acquisition.") from exc
     with Dataset(path, mode="r") as dataset:
+        # Some PISCOp NetCDF builds store the temporal stack as an unnamed z
+        # dimension and omit CF "units since ..." time metadata. The SENAMHI
+        # product catalogue declares 16,436 daily layers for 1981-2025, and
+        # the rpisco reader applies exactly this declared period/layer-count
+        # fallback when terra reports no time attribute.
         coordinates = [
             (name, variable)
             for name, variable in dataset.variables.items()
             if variable.ndim == 1 and " since " in str(getattr(variable, "units", "")).lower()
         ]
-        if len(coordinates) != 1:
-            raise AcquisitionError(f"Expected one CF time coordinate; found {[n for n, _ in coordinates]}.")
-        time_name, time_variable = coordinates[0]
-        units = str(time_variable.units)
-        calendar = str(getattr(time_variable, "calendar", "standard"))
-        dates = [
-            value.strftime("%Y-%m-%d")
-            for value in num2date(
-                time_variable[:], units, calendar=calendar,
-                only_use_cftime_datetimes=True,
-            )
-        ]
-        if not dates or dates[0] != EXPECTED_START or dates[-1] != EXPECTED_END:
-            raise AcquisitionError(f"Unexpected PISCO coverage: {dates[:1]}..{dates[-1:]}.")
-        parsed = [datetime.strptime(value, "%Y-%m-%d").date() for value in dates]
-        duplicate_count = len(parsed) - len(set(parsed))
-        non_daily_steps = sum((right - left).days != 1 for left, right in zip(parsed, parsed[1:]))
-        if duplicate_count or non_daily_steps:
-            raise AcquisitionError(
-                f"Time coordinate is not continuous daily: duplicates={duplicate_count}, "
-                f"non_daily_steps={non_daily_steps}."
-            )
         variables = [
             {
                 "name": name,
@@ -179,15 +163,81 @@ def inspect_netcdf(path: Path) -> dict[str, Any]:
                 "shape": list(variable.shape),
             }
             for name, variable in dataset.variables.items()
-            if name != time_name and time_name in variable.dimensions
+            if variable.ndim >= 3
         ]
         if not variables:
-            raise AcquisitionError("NetCDF contains no time-dependent data variables.")
+            raise AcquisitionError("NetCDF contains no 3-D gridded precipitation variable.")
+
+        if len(coordinates) == 1:
+            time_name, time_variable = coordinates[0]
+            units = str(time_variable.units)
+            calendar = str(getattr(time_variable, "calendar", "standard"))
+            dates = [
+                value.strftime("%Y-%m-%d")
+                for value in num2date(
+                    time_variable[:], units, calendar=calendar,
+                    only_use_cftime_datetimes=True,
+                )
+            ]
+            time_basis = "CF_TIME_COORDINATE"
+            time_count = len(dates)
+            if time_count != EXPECTED_TIME_COUNT:
+                raise AcquisitionError(
+                    f"Unexpected PISCOp time count: {time_count}; expected {EXPECTED_TIME_COUNT}."
+                )
+            for item in variables:
+                if time_name not in item["dimensions"]:
+                    raise AcquisitionError(
+                        f"Gridded variable {item['name']!r} does not use CF time dimension {time_name!r}."
+                    )
+        elif len(coordinates) == 0:
+            candidates = [
+                (name, len(dimension))
+                for name, dimension in dataset.dimensions.items()
+                if len(dimension) == EXPECTED_TIME_COUNT
+            ]
+            if len(candidates) != 1:
+                raise AcquisitionError(
+                    "NetCDF has no CF time coordinate and the declared daily layer axis is "
+                    f"ambiguous: candidates={candidates!r}."
+                )
+            time_name, time_count = candidates[0]
+            if not any(time_name in item["dimensions"] for item in variables):
+                raise AcquisitionError(
+                    f"Declared daily layer dimension {time_name!r} is not present in a gridded variable."
+                )
+            units = ""
+            calendar = ""
+            dates = [
+                stamp.strftime("%Y-%m-%d")
+                for stamp in pd.date_range(
+                    EXPECTED_START, EXPECTED_END, freq="D"
+                ).to_pydatetime()
+            ]
+            time_basis = "FIGSHARE_SENAMHI_PRODUCT_CATALOGUE_LAYER_COUNT_FALLBACK"
+        else:
+            raise AcquisitionError(
+                f"Expected at most one CF time coordinate; found {[name for name, _ in coordinates]}."
+            )
+
+        if not dates or dates[0] != EXPECTED_START or dates[-1] != EXPECTED_END:
+            raise AcquisitionError(f"Unexpected PISCO coverage: {dates[:1]}..{dates[-1:]}.")
+        parsed = [datetime.strptime(value, "%Y-%m-%d").date() for value in dates]
+        duplicate_count = len(parsed) - len(set(parsed))
+        non_daily_steps = sum(
+            (right - left).days != 1 for left, right in zip(parsed, parsed[1:])
+        )
+        if duplicate_count or non_daily_steps:
+            raise AcquisitionError(
+                f"Time coordinate is not continuous daily: duplicates={duplicate_count}, "
+                f"non_daily_steps={non_daily_steps}."
+            )
         return {
             "time_coordinate": time_name,
             "time_units": units,
             "calendar": calendar,
-            "time_count": len(dates),
+            "time_axis_basis": time_basis,
+            "time_count": time_count,
             "received_start": dates[0],
             "received_end": dates[-1],
             "duplicate_time_count": duplicate_count,
@@ -196,7 +246,6 @@ def inspect_netcdf(path: Path) -> dict[str, Any]:
             "variables": variables,
             "spatial_missingness_scanned": False,
         }
-
 
 def acquire(raw_dir: Path, manifest_dir: Path) -> dict[str, Any]:
     raw_dir.mkdir(parents=True, exist_ok=True)
