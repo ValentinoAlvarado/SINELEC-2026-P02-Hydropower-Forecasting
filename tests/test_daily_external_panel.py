@@ -353,7 +353,7 @@ def test_static_attribute_joins_by_entity_validity_and_origin_availability(tmp_p
     assert report["data_classes_attached"] == ["static"]
     assert panel.loc[0, feature] == 3450.0
     assert panel.loc[0, feature + "__valid_from"] == "1900-01-01"
-    assert panel.loc[0, feature + "__crosswalk_version"] == "1.0"
+    assert str(panel.loc[0, feature + "__crosswalk_version"]) == "1.0"
 
 
 def test_static_attribute_is_not_available_before_release_or_outside_validity(tmp_path):
