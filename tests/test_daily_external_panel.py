@@ -152,7 +152,7 @@ def test_forecast_uses_latest_issue_available_at_origin_and_only_its_members(tmp
     feature = "ecmwf_seas5_forecast__precipitation__mm__forecast"
     assert panel.loc[0, feature] == pytest.approx(15.0)
     assert panel.loc[0, feature + "__ensemble_members"] == 2
-    assert panel.loc[0, feature + "__issue_at"] == "2020-01-02T06:00:00+00:00"
+    assert pd.Timestamp(panel.loc[0, feature + "__issue_at"]) == pd.Timestamp("2020-01-02T06:00:00Z")
 
 
 def test_reject_multiple_spatial_ids_per_entity_without_documented_aggregation(tmp_path):
