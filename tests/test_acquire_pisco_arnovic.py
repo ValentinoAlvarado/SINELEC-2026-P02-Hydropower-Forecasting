@@ -17,6 +17,7 @@ def _write_flow_netcdf(
     dates: list[datetime] | None = None,
     comids: list[int] | None = None,
     units: str = "m3/s",
+    negative_value: float | None = None,
 ) -> Path:
     dates = dates or [datetime(1981, 1, 1) + timedelta(days=index) for index in range(3)]
     comids = comids or [100, 101]
@@ -33,6 +34,8 @@ def _write_flow_netcdf(
         flow.units = units
         flow.long_name = "simulated daily discharge"
         flow[:] = 1.0
+        if negative_value is not None:
+            flow[0, 0] = negative_value
     return path
 
 
@@ -148,8 +151,33 @@ def test_validates_daily_simulated_flow_netcdf(monkeypatch, tmp_path):
     assert result["variables"]["time"]["end"] == "1981-01-03"
     assert result["variables"]["comid"]["unique_count"] == 2
     assert result["variables"]["flow"]["units"] == "m3/s"
+    assert result["variables"]["flow"]["negative_value_count"] == 0
+    assert result["variables"]["flow"]["quality_status"] == "NO_NEGATIVE_VALUES_DETECTED"
     assert result["modelled_not_observed"] is True
 
+
+
+def test_flags_negative_simulated_flow_without_modifying_or_clipping_values(monkeypatch, tmp_path):
+    monkeypatch.setattr(acquisition, "EXPECTED_TIME_COUNT", 3)
+    monkeypatch.setattr(acquisition, "EXPECTED_COMID_COUNT", 2)
+    monkeypatch.setattr(acquisition, "EXPECTED_START", "1981-01-01")
+    monkeypatch.setattr(acquisition, "EXPECTED_END", "1981-01-03")
+    path = _write_flow_netcdf(
+        tmp_path / "flow_negative.nc",
+        negative_value=-0.25,
+    )
+
+    result = acquisition.validate_netcdf(path)
+    flow = result["variables"]["flow"]
+
+    assert flow["negative_value_count"] == 1
+    assert flow["negative_value_fraction_of_finite"] == 1 / 6
+    assert flow["minimum_simulated_flow_m3_s"] == -0.25
+    assert flow["quality_status"] == "NEGATIVE_VALUES_REVIEW_REQUIRED"
+    assert flow["negative_flow_review_required"] is True
+
+    with Dataset(path, "r") as dataset:
+        assert float(dataset.variables["flow"][0, 0]) == -0.25
 
 def test_rejects_non_daily_time_axis(monkeypatch, tmp_path):
     monkeypatch.setattr(acquisition, "EXPECTED_TIME_COUNT", 3)
