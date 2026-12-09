@@ -57,6 +57,7 @@ sources:
     product_class: gridded_precipitation_analysis
     record_id_recipe: product_version + grid_cell_id + valid_date + product_revision
     spatial_id: grid_cell_id
+    panel_spatial_id_types: [basin_aoi_id]
     entity_link_id: basin_id
     variables: [precipitation]
     temporal_fields: [observed_at, available_at]
@@ -70,6 +71,7 @@ sources:
     product_class: gridded_temperature_analysis
     record_id_recipe: product_version + grid_cell_id + valid_date + product_revision
     spatial_id: grid_cell_id
+    panel_spatial_id_types: [basin_aoi_id]
     entity_link_id: basin_id
     variables: [temperature_max, temperature_min]
     temporal_fields: [observed_at, available_at]
@@ -96,6 +98,7 @@ sources:
     product_class: reanalysis
     record_id_recipe: product_version + grid_cell_id + valid_time + stream_or_revision
     spatial_id: grid_cell_id
+    panel_spatial_id_types: [basin_aoi_id]
     entity_link_id: basin_id
     variables: [temperature_2m, total_precipitation, total_evaporation, potential_evaporation, runoff, wind_u10, wind_v10]
     temporal_fields: [observed_at, available_at]
@@ -109,6 +112,7 @@ sources:
     product_class: satellite_precipitation_estimate
     record_id_recipe: product_version + grid_cell_id + valid_date + product_revision
     spatial_id: grid_cell_id
+    panel_spatial_id_types: [basin_aoi_id]
     entity_link_id: basin_id
     variables: [satellite_precipitation]
     temporal_fields: [observed_at, available_at]
@@ -122,6 +126,7 @@ sources:
     product_class: satellite_precipitation_estimate
     record_id_recipe: product_variant + grid_cell_id + valid_time + product_revision
     spatial_id: grid_cell_id
+    panel_spatial_id_types: [basin_aoi_id]
     entity_link_id: basin_id
     variables: [precipitation]
     temporal_fields: [observed_at, available_at]
@@ -137,6 +142,7 @@ sources:
     product_class: satellite_precipitation_estimate
     record_id_recipe: product_vintage + granule_id + grid_cell_id + valid_time
     spatial_id: grid_cell_id
+    panel_spatial_id_types: [basin_aoi_id]
     entity_link_id: basin_id
     variables: [precipitation_rate, precipitation]
     temporal_fields: [observed_at, available_at]
@@ -151,6 +157,7 @@ sources:
     product_class: satellite_precipitation_estimate
     record_id_recipe: product_vintage + granule_id + grid_cell_id + valid_time
     spatial_id: grid_cell_id
+    panel_spatial_id_types: [basin_aoi_id]
     entity_link_id: basin_id
     variables: [precipitation_rate, precipitation]
     temporal_fields: [observed_at, available_at]
@@ -165,6 +172,7 @@ sources:
     product_class: satellite_precipitation_estimate
     record_id_recipe: product_vintage + granule_id + grid_cell_id + valid_time
     spatial_id: grid_cell_id
+    panel_spatial_id_types: [basin_aoi_id]
     entity_link_id: basin_id
     variables: [precipitation_rate, precipitation]
     temporal_fields: [observed_at, available_at]
@@ -178,6 +186,7 @@ sources:
     product_class: seasonal_ensemble_forecast
     record_id_recipe: model_version + forecast_issue_at + ensemble_member + grid_cell_id + valid_time
     spatial_id: grid_cell_id
+    panel_spatial_id_types: [basin_aoi_id]
     entity_link_id: basin_id
     variables: [total_precipitation, temperature_2m, runoff_if_available]
     temporal_fields: [forecast_issue_at, available_at, ensemble_member, valid_time]
