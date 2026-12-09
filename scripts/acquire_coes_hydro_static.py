@@ -35,7 +35,7 @@ CENTRAL_FICHA_ID = 31
 REQUIRED_HIDDEN = ("hfTipoElemento", "hfTipoElementoId", "hfCodigo", "hfCodigoFicha")
 NULL_TOKENS = {"", "-", "—", "–", "na", "n/a", "n.a.", "none", "null", "s/d", "sin dato"}
 UNIT_LINK_RE = re.compile(
-    r"verDetalle\s*\(\s*['\"](?P<ficha>\d+)['\"]\s*,\s*['\"](?P<element>\d+)['\"]",
+    r"verDetalle\s*\(\s*['\"]?(?P<ficha>\d+)['\"]?\s*,\s*['\"]?(?P<element>\d+)['\"]?",
     re.IGNORECASE,
 )
 
@@ -300,6 +300,7 @@ def acquire_entity(session: requests.Session, raw_root: Path, entity_type: str,
             "raw_sha256": sha256_bytes(raw_body),
             "page_sha256": sha256_bytes(page_bytes),
             "unit_links": parse_unit_links(page_text) if entity_type == "central" else [],
+            "page_refreshed": page_refreshed,
         }
 
     headers = {
@@ -356,6 +357,7 @@ def acquire_entity(session: requests.Session, raw_root: Path, entity_type: str,
         "raw_sha256": manifest["raw_sha256"],
         "page_sha256": manifest["page_sha256"],
         "unit_links": parse_unit_links(page_text) if entity_type == "central" else [],
+        "page_refreshed": page_refreshed,
     }
 
 
@@ -882,7 +884,8 @@ def acquire_all(catalog: dict[str, Any], raw_root: Path, output_dir: Path,
                 association["source_page_files"].add(str(page_path).replace("\\", "/"))
                 if page_path.exists():
                     association["source_page_sha256s"].add(sha256_file(page_path))
-            print(f"CENTRAL [{index:02d}/{len(elements):02d}] {result['status']}: {central_id} | unidades={len(unit_links)}", flush=True)
+            page_note = " (HTML actualizado; JSON RAW reutilizado)" if result.get("page_refreshed") and result["status"] == "REUSED" else ""
+            print(f"CENTRAL [{index:02d}/{len(elements):02d}] {result['status']}{page_note}: {central_id} | unidades={len(unit_links)}", flush=True)
         except Exception as exc:
             error = {"entity_type": "central", "id_elemento": central_id, "error": f"{type(exc).__name__}: {exc}"}
             errors.append(error)
