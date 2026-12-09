@@ -124,7 +124,7 @@ def test_normalizes_ana_feature_preserving_pfafstetter_hierarchy():
     assert row["source_hydrographic_unit_code"] == "UH001"
 
 
-def test_acquires_both_ana_id ep_layers_and_writes_hash_manifests(tmp_path):
+def test_acquires_both_ana_idep_layers_and_writes_hash_manifests(tmp_path):
     session = _FakeSession()
     result = acquire(
         raw_dir=tmp_path / "raw",
