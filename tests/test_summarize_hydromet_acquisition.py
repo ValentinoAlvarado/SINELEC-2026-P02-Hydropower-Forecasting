@@ -32,6 +32,34 @@ def test_summary_does_not_mark_missing_hydromet_sources_as_acquired(tmp_path):
     assert summary["model_training_authorized"] is False
 
 
+
+def test_summary_reports_senamhi_wfs_catalogue_as_inventory_not_observations(tmp_path):
+    raw_path = tmp_path / "data/raw/senamhi/station_catalogue_wfs/run/capabilities.xml"
+    raw_record = _write_file(raw_path, b"<WFS_Capabilities/>")
+    csv_record = _write_file(
+        tmp_path / "data/interim/senamhi/stations.csv",
+        b"station_code_candidate,station_name_candidate\\n1,Station\\n",
+    )
+    manifest_path = tmp_path / "data/manifests/senamhi/senamhi_station_catalogue_wfs.json"
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    manifest_path.write_text(
+        json.dumps({
+            "raw_files": [raw_record],
+            "normalized_csv": csv_record,
+            "candidate_layer_count": 1,
+            "feature_count_downloaded": 1,
+            "layers": [{"type_name": "stations"}],
+        }),
+        encoding="utf-8",
+    )
+
+    summary = build_summary(tmp_path)
+
+    result = summary["source_results"]["senamhi_station_catalogue"]
+    assert result["status"] == "ACQUIRED_CANDIDATE_STATION_GEOMETRY"
+    assert result["historical_station_observations_acquired"] is False
+    assert result["panel_eligible"] is False
+
 def test_summary_accepts_only_pisco_raw_with_matching_manifest_sha256(tmp_path):
     raw_path = tmp_path / "data/raw/pisco/PISCOp_d_v3.0_1981-2025.nc"
     raw_record = _write_file(raw_path, b"netcdf-test-content")
