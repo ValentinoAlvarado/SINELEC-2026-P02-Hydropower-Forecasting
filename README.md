@@ -383,3 +383,8 @@ The audit should report 309,696 timestamp rows if the reported endpoints have co
 Los adquisidores existentes conservan los originales NetCDF y sus manifiestos. El nuevo procesador genera Silver por cuenca con pesos de área geodésica, verificaciones SHA-256, control de cobertura espacial, agregación temporal explícita y caché reproducible. Consulte [docs/GRIDDED_HYDROMET_SILVER.md](docs/GRIDDED_HYDROMET_SILVER.md).
 
 No se incluyen polígonos ficticios: el AOI debe construirse con geometrías oficiales en WGS84. Tampoco se infiere un vínculo cuenca–central ni la disponibilidad histórica de un producto. Todos los resultados quedan sin autorización para entrenamiento hasta cerrar esas compuertas.
+
+
+## ANA y SENAMHI: exportaciones de estaciones
+
+Los adaptadores conservan originales autorizados, registran procedencia y normalizan series por variable sin inventar unidades ni disponibilidad. El procedimiento de importación/normalización, el formato de metadatos y los comandos están en [docs/ANA_SENAMHI_STATION_EXPORTS.md](docs/ANA_SENAMHI_STATION_EXPORTS.md). El catálogo de estaciones ANA no se trata como observaciones de caudal.

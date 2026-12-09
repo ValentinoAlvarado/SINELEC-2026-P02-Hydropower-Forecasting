@@ -38,7 +38,7 @@ def normalize_export(
     manifest_path: str | Path,
     *,
     observed_at_column: str,
-    available_at_column: str,
+    available_at_column: str | None,
     value_column: str,
     source_timezone: str | None = None,
     trace_code: str | None = None,
@@ -68,7 +68,9 @@ def normalize_export(
         raw_path, sep=None, engine="python", dtype=str,
         keep_default_na=False, encoding="utf-8-sig",
     )
-    needed = {observed_at_column, available_at_column, value_column}
+    needed = {observed_at_column, value_column}
+    if available_at_column:
+        needed.add(available_at_column)
     missing_columns = needed - set(source.columns)
     if missing_columns:
         raise ValueError(f"Source columns not found: {sorted(missing_columns)}")
@@ -76,7 +78,11 @@ def normalize_export(
         raise ValueError("Source CSV/TXT contains no data records.")
 
     observed = _timestamps(source[observed_at_column], timezone, observed_at_column)
-    available = _timestamps(source[available_at_column], timezone, available_at_column)
+    available = (
+        _timestamps(source[available_at_column], timezone, available_at_column)
+        if available_at_column
+        else pd.Series(pd.NaT, index=source.index, dtype="datetime64[ns, UTC]")
+    )
     raw_values = source[value_column].astype(str).str.strip()
     trace_mask = pd.Series(False, index=source.index)
     if trace_code is not None:
@@ -117,7 +123,9 @@ def normalize_export(
         "value": numeric,
         "unit": unit,
         "observed_at": observed.map(lambda value: value.isoformat()),
-        "available_at": available.map(lambda value: value.isoformat()),
+        "available_at": available.map(
+            lambda value: value.isoformat() if pd.notna(value) else ""
+        ),
         "source_id": manifest["source_id"],
         "quality_flag": quality,
         "source_record_number": range(2, len(source) + 2),
@@ -137,9 +145,17 @@ def normalize_export(
         output_reference = resolved_output.relative_to(root.resolve()).as_posix()
     except ValueError:
         output_reference = str(resolved_output)
+    quality_status = (
+        "HOLD_DATA_QUALITY"
+        if gap_count not in (None, 0) or numeric.isna().any()
+        else "HOLD_AVAILABILITY_NOT_ESTABLISHED"
+        if not available_at_column
+        else "PENDING_CROSSWALK_AND_RIGHTS"
+    )
     report = {
         "normalization_status": "NORMALIZED",
-        "quality_status": "HOLD" if gap_count not in (None, 0) or numeric.isna().any() else "PENDING_CROSSWALK_AND_RIGHTS",
+        "quality_status": quality_status,
+        "availability_status": "EXPLICIT_COLUMN_NORMALIZED" if available_at_column else "NOT_ESTABLISHED",
         "source_id": manifest["source_id"],
         "station_id": station_id,
         "basin_id": manifest["request"].get("basin_id"),
@@ -172,7 +188,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", required=True)
     parser.add_argument("--observed-at-column", required=True)
-    parser.add_argument("--available-at-column", required=True)
+    parser.add_argument(
+        "--available-at-column",
+        help="Verified source publication/availability timestamp column; omit when not supplied by source.",
+    )
     parser.add_argument("--value-column", required=True)
     parser.add_argument("--source-timezone")
     parser.add_argument("--trace-code")

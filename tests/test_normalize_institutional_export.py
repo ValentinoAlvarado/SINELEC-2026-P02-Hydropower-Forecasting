@@ -106,3 +106,28 @@ def test_normalizer_rejects_duplicates_and_missing_availability(tmp_path):
             value_column="rain", output_root=tmp_path / "silver2",
             repo_root=tmp_path,
         )
+
+
+
+def test_normalizer_builds_observations_without_inventing_availability(tmp_path):
+    manifest = _manifest(
+        tmp_path,
+        "date,rain\n2020-01-01,1.5\n2020-01-02,2.0\n",
+    )
+    report = normalize_export(
+        manifest,
+        observed_at_column="date",
+        available_at_column=None,
+        value_column="rain",
+        output_root=tmp_path / "silver",
+        repo_root=tmp_path,
+    )
+    output_path = Path(report["output"])
+    if not output_path.is_absolute():
+        output_path = tmp_path / output_path
+    output = pd.read_csv(output_path)
+    assert report["normalization_status"] == "NORMALIZED"
+    assert report["availability_status"] == "NOT_ESTABLISHED"
+    assert report["quality_status"] == "HOLD_AVAILABILITY_NOT_ESTABLISHED"
+    assert output["available_at"].isna().all()
+    assert report["training_authorized"] is False
