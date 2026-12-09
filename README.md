@@ -75,8 +75,8 @@ canónicos de producto/versión están en `configs/daily_external_sources.yaml`.
   fingerprint de solicitud y SHA-256. Configura manualmente rango y bounding box de ERA5;
   CDS exige términos aceptados y credenciales en variables de entorno.
 - **Silver gridded:** `scripts/build_gridded_hydromet_silver.py` exige un AOI GeoJSON
-  con `crosswalk_id`, `crosswalk_version`, `crosswalk_evidence_ref` y
-  `entity_mapping_method`. Genera agregados geodésicos de cuenca, conserva los IDs
+  con `crosswalk_status=VALIDATED`, `crosswalk_id`, `crosswalk_version`,
+  `crosswalk_evidence_ref` y `entity_mapping_method`. Genera agregados geodésicos de cuenca, conserva los IDs
   de las celdas nativas y asigna IDs persistentes por observación. Sin evidencia del
   vintage de publicación, `available_at` permanece vacío y estas series no se añaden
   al panel causal.
