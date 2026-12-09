@@ -36,7 +36,7 @@ LAYERS = {
         "url": f"{SERVICE_ROOT}/8",
     },
 }
-PAGE_SIZE = 1000
+PAGE_SIZE = 25
 REQUIRED_FIELDS = {
     "CODIGO", "NOMBRE",
     "NIVEL1", "NIVEL2", "NIVEL3", "NIVEL4",
@@ -306,7 +306,11 @@ def _download_layer(
     while offset < expected_count:
         params = {
             "where": "1=1",
-            "outFields": "*",
+            "outFields": (
+                "OBJECTID_1,OBJECTID,CODIGO,NOMBRE,NIVEL1,NIVEL2,NIVEL3,NIVEL4,"
+                "NIVEL5,NIVEL6,NIVEL7,NOMB_UH_N1,NOMB_UH_N2,NOMB_UH_N3,"
+                "NOMB_UH_N4,NOMB_UH_N5,NOMB_UH_N6,NOMB_UH_N7,ORDEN,AREA_KM2"
+            ),
             "returnGeometry": "true",
             "outSR": "4326",
             "f": "geojson",
