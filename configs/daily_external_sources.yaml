@@ -140,6 +140,8 @@ sources:
     product_class: station_location_and_metadata_inventory
     record_id_recipe: service_layer + source_feature_id + service_revision
     spatial_id: station_code_candidate
+    panel_spatial_id_types: [basin_aoi_id]
+    entity_link_id: basin_id
     variables: [station_location, station_metadata]
     status: PUBLIC_WFS_INVENTORY_ACQUIRED_CANDIDATE_ONLY
     service_base_url: "https://idesep.senamhi.gob.pe/geoserver/ows"
