@@ -133,6 +133,7 @@ def validate_netcdf(path: Path) -> dict[str, Any]:
             )
         finite_count = 0
         missing_count = 0
+        negative_value_count = 0
         minimum_flow = float("inf")
         maximum_flow = float("-inf")
         time_axis = flow_var.dimensions.index("time")
@@ -146,6 +147,7 @@ def validate_netcdf(path: Path) -> dict[str, Any]:
             finite_chunk = values[valid]
             finite_count += int(finite_chunk.size)
             missing_count += int(values.size - finite_chunk.size)
+            negative_value_count += int(np.count_nonzero(finite_chunk < 0))
             if finite_chunk.size:
                 minimum_flow = min(minimum_flow, float(finite_chunk.min()))
                 maximum_flow = max(maximum_flow, float(finite_chunk.max()))
@@ -172,6 +174,16 @@ def validate_netcdf(path: Path) -> dict[str, Any]:
                     "long_name": str(getattr(flow_var, "long_name", "")),
                     "finite_value_count": finite_count,
                     "missing_or_nonfinite_value_count": missing_count,
+                    "negative_value_count": negative_value_count,
+                    "negative_value_fraction_of_finite": (
+                        negative_value_count / finite_count if finite_count else None
+                    ),
+                    "negative_flow_review_required": negative_value_count > 0,
+                    "quality_status": (
+                        "NEGATIVE_VALUES_REVIEW_REQUIRED"
+                        if negative_value_count > 0
+                        else "NO_NEGATIVE_VALUES_DETECTED"
+                    ),
                     "minimum_simulated_flow_m3_s": minimum_flow,
                     "maximum_simulated_flow_m3_s": maximum_flow,
                 },
@@ -413,6 +425,28 @@ def acquire(
     finally:
         session.close()
 
+    flow_quality = (
+        ((validations.get("PISCO_ARNOVIC_v1.1.nc") or {}).get("variables") or {}).get("flow", {})
+    )
+    data_quality = {
+        "status": (
+            "NEGATIVE_VALUES_REVIEW_REQUIRED"
+            if int(flow_quality.get("negative_value_count", 0)) > 0
+            else "NO_NEGATIVE_VALUES_DETECTED"
+        ),
+        "negative_value_count": int(flow_quality.get("negative_value_count", 0)),
+        "negative_value_fraction_of_finite": flow_quality.get("negative_value_fraction_of_finite"),
+        "minimum_simulated_flow_m3_s": flow_quality.get("minimum_simulated_flow_m3_s"),
+        "maximum_simulated_flow_m3_s": flow_quality.get("maximum_simulated_flow_m3_s"),
+        "finite_value_count": int(flow_quality.get("finite_value_count", 0)),
+        "missing_or_nonfinite_value_count": int(flow_quality.get("missing_or_nonfinite_value_count", 0)),
+        "decision": (
+            "Preserve all source values unchanged. Negative simulated discharge requires "
+            "source/model documentation review before any Silver, spatial aggregation or panel use."
+            if int(flow_quality.get("negative_value_count", 0)) > 0
+            else "No negative values detected in the source matrix."
+        ),
+    }
     manifest = {
         "dataset_id": "senamhi_pisco_arnovic_v1_1_daily_simulated_streamflow",
         "source_id": "pisco_arnovic_v1_1",
@@ -434,6 +468,7 @@ def acquire(
         "requested_components": sorted(output_records),
         "components": output_records,
         "validation": validations,
+        "data_quality": data_quality,
         "hydrology_product_class": "HYDROLOGICAL_MODEL_SIMULATION",
         "variable": "simulated_daily_discharge",
         "unit": "m3/s",
@@ -461,13 +496,15 @@ def acquire(
         "available_at_status": "V1_1_RELEASE_VINTAGE_NOT_ESTABLISHED",
         "basin_crosswalk_status": "COMID_TO_COES_PLANT_OR_CENTRAL_NOT_VALIDATED",
         "panel_eligible": False,
+        "data_quality_status": data_quality["status"],
         "gold_authorized": False,
         "training_authorized": False,
         "limitations": [
             "Flow is simulated by ARNO/VIC and RAPID; it is not direct gauge observation.",
             "Model calibration used observed streamflow from 43 gauges, but their raw observations are not included in this resource.",
             "COMID is a reach identifier. COES central/plant-to-COMID mapping must use catchment/routing/engineering evidence; name or nearest-distance matching alone is insufficient.",
-            "The current v1.1 release was updated in 2026; historical operational availability is not established.",
+            "The current NetCDF header identifies the 2025 update; historical operational availability is not established.",
+            "Negative simulated discharge values are counted and flagged. Preserve raw values; do not clip, zero-fill or reinterpret them without model/source documentation review.",
         ],
     }
     manifest_path = manifest_dir / "pisco_arnovic_daily.json"
