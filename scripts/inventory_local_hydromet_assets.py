@@ -192,7 +192,7 @@ def _zip_metadata(path: Path) -> dict[str, Any]:
             "bytes": item.file_size,
             "source_class": source_class(item.filename),
         } for item in candidates[:MAX_ARCHIVE_MEMBERS]]
-        member_counts = Counter(item["source_class"] for item in candidates)
+        member_counts = Counter(source_class(item.filename) for item in candidates)
         return {
             "candidate_member_count": len(candidates),
             "candidate_member_counts_by_source": dict(sorted(member_counts.items())),

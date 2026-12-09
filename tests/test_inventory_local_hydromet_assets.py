@@ -117,3 +117,51 @@ def test_inventory_does_not_inventory_its_own_previous_json_report(tmp_path):
 
     report = inventory_roots([tmp_path], repo_root=tmp_path)
     assert [asset["filename"] for asset in report["assets"]] == ["station_senamhi.csv"]
+
+
+def test_inventory_zip_member_counts_classify_member_names(tmp_path):
+    from scripts.inventory_local_hydromet_assets import inventory_roots
+
+    archive_path = tmp_path / "bundle.zip"
+    with zipfile.ZipFile(archive_path, "w") as archive:
+        archive.writestr("PISCO/PISCOp_daily.nc", b"not-a-real-netcdf")
+        archive.writestr("ERA5/temperature.nc", b"not-a-real-netcdf")
+        archive.writestr("ANA/flow.csv", "date,flow\n")
+
+    report = inventory_roots([tmp_path], repo_root=tmp_path)
+    asset = next(item for item in report["assets"] if item["extension"] == ".zip")
+    assert asset["candidate_member_count"] == 3
+    assert asset["candidate_member_counts_by_source"] == {
+        "ana": 1,
+        "era5_land": 1,
+        "piscop": 1,
+    }
+
+
+def test_summary_reads_only_inventory_and_exposes_relevant_asset_metadata(tmp_path):
+    from scripts.summarize_local_hydromet_inventory import summarize_inventory
+
+    inventory_path = tmp_path / "inventory.json"
+    inventory_path.write_text(json.dumps({
+        "schema_version": "1.1.0",
+        "asset_count": 3,
+        "assets": [
+            {"path": str(tmp_path / "PISCO_daily.nc"), "filename": "PISCO_daily.nc",
+             "extension": ".nc", "source_class": "piscop", "dimensions": {"time": 10},
+             "data_variables": {"precip": {"units": "mm"}}},
+            {"path": str(tmp_path / "other.csv"), "filename": "other.csv",
+             "extension": ".csv", "source_class": "unclassified"},
+            {"path": str(tmp_path / "era5_bundle.zip"), "filename": "era5_bundle.zip",
+             "extension": ".zip", "source_class": "era5_land",
+             "candidate_member_count": 1,
+             "candidate_member_counts_by_source": {"era5_land": 1},
+             "members": [{"name": "ERA5/temp.nc", "bytes": 12, "source_class": "era5_land"}]},
+        ],
+    }), encoding="utf-8")
+
+    summary = summarize_inventory(inventory_path)
+    assert summary["class_counts"]["piscop"] == 1
+    assert summary["archive_count"] == 1
+    assert summary["archive_member_counts_by_source"] == {"era5_land": 1}
+    assert summary["privacy"]["raw_assets_opened"] is False
+    assert any(item["filename"] == "PISCO_daily.nc" for item in summary["target_assets"])

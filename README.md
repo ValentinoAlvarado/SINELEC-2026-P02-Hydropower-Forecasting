@@ -396,3 +396,6 @@ Antes de volver a adquirir o copiar fuentes, identifica qué CSV, Excel, NetCDF,
 
 
 El inventario local de fuentes ahora prioriza `data/`, los directorios de restauración y los ZIP, con límite configurable de 5000 activos. Evita el auto-inventario del JSON anterior; véase [docs/LOCAL_HYDROMET_ASSET_INVENTORY.md](docs/LOCAL_HYDROMET_ASSET_INVENTORY.md).
+
+
+Para analizar el resultado sin volver a escanear archivos, utiliza `python scripts/summarize_local_hydromet_inventory.py --input outputs/local_hydromet_inventory.json`. El resumidor trabaja solo sobre el JSON y destaca los NetCDF, ZIP, GeoJSON, JSON y archivos con nombres hidrometeorológicos.

@@ -48,3 +48,14 @@ No imprime registros ni valores de medición. No copia, convierte, mueve, elimin
 ## Interpretación
 
 El inventario distingue entre archivo encontrado, manifiesto existente, original referenciado y metadatos estructurales. Un archivo dentro de un ZIP no se considera adquirido/registrado en Bronze hasta que se extraiga deliberadamente mediante un flujo de importación y se genere su manifiesto con hash.
+
+
+## Resumen de un inventario existente
+
+Para no volver a explorar los originales, resume el JSON local ya generado:
+
+    python scripts/summarize_local_hydromet_inventory.py --input outputs/local_hydromet_inventory.json
+
+El resumidor abre únicamente el JSON del inventario, no abre de nuevo CSV/XLSX/NetCDF/ZIP. Devuelve extensiones, directorios con más archivos no clasificados, rutas candidatas por nombre/extensión, metadatos NetCDF, encabezados, estructura JSON y nombres de miembros ZIP. Por defecto limita cada colección detallada a 120 elementos; ajusta --max-items si hace falta.
+
+    python scripts/summarize_local_hydromet_inventory.py --input outputs/local_hydromet_inventory.json --max-items 250 --output outputs/local_hydromet_inventory_summary.json
