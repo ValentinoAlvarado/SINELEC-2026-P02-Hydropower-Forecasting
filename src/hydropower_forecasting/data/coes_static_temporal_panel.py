@@ -148,7 +148,8 @@ def build_static_temporal_candidate_panel(
     if "unit_identity_bridge" in paths:
         unit_bridge = _read_csv(
             paths["unit_identity_bridge"],
-            {"source_series_id", "unit_static_bridge_status", "candidate_central_element_id", "candidate_unit_element_id"},
+            {"source_series_id", "source_series_label_candidate", "matched_candidate_group", "matched_rule_ids",
+             "unit_static_bridge_status", "candidate_central_element_id", "candidate_unit_element_id"},
             "existing COES unit identity bridge",
         )
         if unit_bridge["source_series_id"].astype(str).duplicated().any():
@@ -157,10 +158,20 @@ def build_static_temporal_candidate_panel(
         bridge_ids = set(unit_bridge["source_series_id"].astype(str))
         if not bridge_ids.issubset(identity_ids):
             raise ValueError("Existing COES unit identity bridge contains series absent from identity review.")
-        unit_bridge_by_series = {
+        identity_by_series = {
             str(row["source_series_id"]): row
-            for row in unit_bridge.to_dict("records")
+            for row in identity.to_dict("records")
         }
+        unit_bridge_by_series = {}
+        for bridge_row in unit_bridge.to_dict("records"):
+            series_id = str(bridge_row["source_series_id"])
+            identity_row = identity_by_series[series_id]
+            for field in ("source_series_label_candidate", "matched_candidate_group", "matched_rule_ids"):
+                if str(bridge_row.get(field, "")) != str(identity_row.get(field, "")):
+                    raise ValueError(
+                        f"Stale unit identity bridge for {series_id}: {field} differs from current identity review."
+                    )
+            unit_bridge_by_series[series_id] = bridge_row
 
     crosswalk_rows: list[dict[str, Any]] = []
     feature_rows: list[dict[str, Any]] = []
