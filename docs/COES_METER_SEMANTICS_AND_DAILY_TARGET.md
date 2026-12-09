@@ -58,6 +58,8 @@ retrieved_at (momento de descarga) no equivale a available_at (momento en que el
 
 - scripts/build_coes_daily_energy_candidates.py ya no calcula MWh con una suposición implícita. Sin --semantics-manifest devuelve HOLD_SOURCE_SEMANTICS_NOT_VERIFIED y valores nulos.
 - configs/coes_interval_semantics.template.yaml es una plantilla sin aprobación. Debe copiarse, completarse con evidencia primaria y revisarse antes de establecer review_status: VERIFIED.
+- templates/coes_meter_identity_crosswalk_template.csv registra cada source_series_id contra Ptomedicodi/Equicodi/Emprcodi, punto/central, unidad y frontera.
+- scripts/validate_coes_meter_identity_crosswalk.py exige cobertura exacta de las series priorizadas y valida métodos/evidencias sin promover Gold ni entrenamiento.
 - Con el manifiesto aprobado, el generador suma energía por intervalo con conversión de unidad o integra potencia media. Aun así, identidad sigue sin mapear, disponibilidad no establecida, Gold no autorizado y entrenamiento no autorizado.
 - El constructor Gold continúa exigiendo target diario con identidad, cantidad, frontera, trazabilidad y disponibilidad verificadas.
 
