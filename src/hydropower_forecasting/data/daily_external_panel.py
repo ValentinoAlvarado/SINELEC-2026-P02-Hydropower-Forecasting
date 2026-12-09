@@ -240,15 +240,13 @@ def _check_target_entity_key(
     result: pd.DataFrame,
     entity_key: str,
     dataset_id: str,
-) -> None:
+) -> int:
     if entity_key not in result.columns:
         raise DailyExternalPanelError(
             f"Target does not contain entity key '{entity_key}' required by {dataset_id}."
         )
-    if result[entity_key].isna().any() or result[entity_key].astype("string").str.strip().eq("").any():
-        raise DailyExternalPanelError(
-            f"Target contains empty {entity_key} values required by {dataset_id}."
-        )
+    values = result[entity_key].astype("string").str.strip()
+    return int((values.isna() | values.eq("")).sum())
 
 
 def _attach_static(
@@ -261,7 +259,7 @@ def _attach_static(
         return result
     groups = ["dataset_id", "source_id", "entity_key", "variable", "unit"]
     for (dataset_id, source_id, entity_key, variable, unit), group in static.groupby(groups, dropna=False):
-        _check_target_entity_key(result, entity_key, str(dataset_id))
+        unmatched_entity_rows = _check_target_entity_key(result, entity_key, str(dataset_id))
         spatial_counts = group.groupby("entity_id")["spatial_id"].nunique()
         if spatial_counts.gt(1).any():
             raise DailyExternalPanelError(
@@ -341,6 +339,7 @@ def _attach_static(
             "entity_key": entity_key, "variable": variable, "unit": unit,
             "kind": "static",
             "selection": "latest available static record whose validity covers target_date",
+            "target_rows_missing_entity_key": unmatched_entity_rows,
         })
     return result
 
@@ -355,7 +354,7 @@ def _attach_observations(
         return result
     groups = ["dataset_id", "source_id", "entity_key", "variable", "unit"]
     for (dataset_id, source_id, entity_key, variable, unit), group in observations.groupby(groups, dropna=False):
-        _check_target_entity_key(result, entity_key, str(dataset_id))
+        unmatched_entity_rows = _check_target_entity_key(result, entity_key, str(dataset_id))
         spatial_counts = group.groupby("entity_id")["spatial_id"].nunique()
         if spatial_counts.gt(1).any():
             raise DailyExternalPanelError(
@@ -429,6 +428,7 @@ def _attach_observations(
             "dataset_id": dataset_id, "source_id": source_id,
             "entity_key": entity_key, "variable": variable, "unit": unit,
             "kind": "observation",
+            "target_rows_missing_entity_key": unmatched_entity_rows,
         })
     return result
 
@@ -443,7 +443,7 @@ def _attach_forecasts(
         return result
     groups = ["dataset_id", "source_id", "entity_key", "variable", "unit"]
     for (dataset_id, source_id, entity_key, variable, unit), group in forecasts.groupby(groups, dropna=False):
-        _check_target_entity_key(result, entity_key, str(dataset_id))
+        unmatched_entity_rows = _check_target_entity_key(result, entity_key, str(dataset_id))
         spatial_counts = group.groupby("entity_id")["spatial_id"].nunique()
         if spatial_counts.gt(1).any():
             raise DailyExternalPanelError(
@@ -504,6 +504,7 @@ def _attach_forecasts(
             "kind": "forecast",
             "forecast_vintage_policy": "latest issue available at forecast_origin",
             "ensemble_aggregation": "mean of members from selected issue",
+            "target_rows_missing_entity_key": unmatched_entity_rows,
         })
     return result
 
