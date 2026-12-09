@@ -45,6 +45,10 @@ def _write_manifest(tmp_path: Path, source_type: str, dataset: xr.Dataset, filen
         else "era5_land_202001_AOI"
     )
     body = {
+        "dataset_id": (
+            "senamhi_piscop_v3_daily_precipitation"
+            if source_type == "piscop_v3" else "era5_land_reanalysis"
+        ),
         "source_id": source_id,
         "product": "PISCOp v3.0 daily precipitation" if source_type == "piscop_v3" else "reanalysis-era5-land",
         "license": {"status": "VERIFIED_ALLOWLISTED_FROM_FIGSHARE_RECORD"} if source_type == "piscop_v3" else {},
