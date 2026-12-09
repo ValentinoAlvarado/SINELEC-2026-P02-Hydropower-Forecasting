@@ -399,3 +399,12 @@ El inventario local de fuentes ahora prioriza `data/`, los directorios de restau
 
 
 Para analizar el resultado sin volver a escanear archivos, utiliza `python scripts/summarize_local_hydromet_inventory.py --input outputs/local_hydromet_inventory.json`. El resumidor trabaja solo sobre el JSON y destaca los NetCDF, ZIP, GeoJSON, JSON y archivos con nombres hidrometeorológicos.
+
+
+## Diagnóstico local de ANA, PISCOp y AOI
+
+Después del inventario general, inspecciona los errores locales de PISCOp, el perfil estadístico del catálogo ANA, las geometrías AOI de Bajo Piura/Catacaos y los encabezados que podrían corresponder a series observadas:
+
+    python scripts/inspect_local_hydromet_assets.py --output outputs/local_hydromet_diagnostic.json
+
+El diagnóstico no lee filas de observaciones, no muestra atributos de estaciones ni extrae ZIP a disco. Documentación: [docs/LOCAL_HYDROMET_DIAGNOSTIC.md](docs/LOCAL_HYDROMET_DIAGNOSTIC.md).
