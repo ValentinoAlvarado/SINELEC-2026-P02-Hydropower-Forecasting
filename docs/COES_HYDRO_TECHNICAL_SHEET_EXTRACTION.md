@@ -21,29 +21,3 @@ Raw JSON is immutable. Explicit null tokens are normalized in a separate field; 
 
 ## Modeling eligibility
 Only truly invariant, semantically verified plant attributes may be considered for AutoGluon static features. Versioned attributes require defensible validity intervals and as-of joins. Equipment-level attributes remain distinct from plant-level attributes. The notebook creates an editable review register; it does not authorize model training or claim empirical results.
-
-## 8. Exportes CSV de las 77 fichas centrales y sus unidades (2026-12-09)
-
-Se incorporó una segunda ruta de ingestión para los 154 CSV exportados desde Excel: un archivo `<central_id>__CENTRALES.csv` y otro `<central_id>__UNIDADES DE GENERACIÓN.csv` por ficha. El directorio de entrada local es `data/raw/coes/technical_sheets/`. El parser no consulta COES ni vuelve a abrir Excel.
-
-Ejecución desde la raíz del repositorio:
-
-```powershell
-python scripts/ingest_coes_technical_sheet_exports.py
-```
-
-El módulo valida los pares por ID central, las identidades de ficha, extrae valores, etiquetas, códigos jerárquicos, unidades declaradas, ID de central y los IDs de unidades indicados en las cabeceras. Produce:
-
-- `data/interim/coes/technical_sheet_exports/central_dimension.csv` y `unit_dimension.csv`: una fila por central/unidad, con atributos originales como columnas.
-- `central_attributes_long.csv` y `unit_attributes_long.csv`: registros atributo-valor en formato largo, conservando etiqueta, código, sección, unidad y valor RAW.
-- `technical_sheet_exports_manifest.json`: SHA-256 de los 154 CSV, conteos y checksums de salida.
-
-Si todos los hashes de entrada y salida coinciden con el manifiesto, la ejecución devuelve `REUSED_VALID_CACHE` y no vuelve a parsear. Para forzar una reconstrucción deliberada, añade `--force`.
-
-## 9. Unión con las series temporales y el target diario candidato
-
-Notebook 02 reutiliza los puentes de identidad COES ya validados para series → central/unidad y une sus IDs exactos con las dimensiones CSV. No vuelve a inferir IDs por similitud de nombres. Los productos se guardan en `data/processed/coes_static_temporal_bridge_2018_2026/`.
-
-Cuando existe `coes_daily_energy_candidates.csv`, el notebook produce además `data/processed/coes_static_target_candidate_panel_2018_2026/P02_COES_static_target_candidate_panel.csv`, que combina las filas serie-fecha de target candidato con atributos estáticos centrales/unidad para series con cruce documental. El script también es idempotente por SHA-256.
-
-**Interpretación obligatoria:** esto es un panel de investigación candidato, no GOLD ni un dataset autorizado para entrenamiento. El target diario proviene del supuesto no verificado de 96 valores de potencia activa media MW por intervalos de 15 minutos; el cruce temporal no demuestra que la serie sea el medidor físico de la unidad. Además, las fichas CSV son snapshots consultados el 09/12/2026 y no prueban disponibilidad histórica de variables estáticas en los orígenes 2018–2026. Identidad de punto/medidor, frontera, estadístico, unidad y vintage siguen en HOLD.
