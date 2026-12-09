@@ -134,9 +134,25 @@ def _load_aois(path: Path) -> list[dict[str, Any]]:
         entity_id = str(properties.get("entity_id") or "").strip()
         basin_id = str(properties.get("basin_id") or "").strip()
         aoi_id = str(properties.get("aoi_id") or basin_id).strip()
+        crosswalk_id = str(properties.get("crosswalk_id") or "").strip()
+        crosswalk_version = str(properties.get("crosswalk_version") or "").strip()
+        crosswalk_evidence_ref = str(properties.get("crosswalk_evidence_ref") or "").strip()
+        entity_mapping_method = str(properties.get("entity_mapping_method") or "").strip()
         if not entity_id or not basin_id or not aoi_id:
             raise GriddedHydrometError(
                 f"AOI feature {index} requires properties.entity_id, basin_id, and aoi_id (or basin_id)."
+            )
+        missing_crosswalk = [
+            name for name, value in (
+                ("crosswalk_id", crosswalk_id),
+                ("crosswalk_version", crosswalk_version),
+                ("crosswalk_evidence_ref", crosswalk_evidence_ref),
+                ("entity_mapping_method", entity_mapping_method),
+            ) if not value
+        ]
+        if missing_crosswalk:
+            raise GriddedHydrometError(
+                f"AOI feature {index} requires explicit, versioned basin mapping evidence: {missing_crosswalk}."
             )
         if entity_id in seen_entities or aoi_id in seen_aoi_ids:
             raise GriddedHydrometError(f"Duplicate AOI entity_id/aoi_id: {entity_id!r}/{aoi_id!r}")
@@ -158,6 +174,10 @@ def _load_aois(path: Path) -> list[dict[str, Any]]:
             "aoi_id": aoi_id,
             "entity_id": entity_id,
             "basin_id": basin_id,
+            "crosswalk_id": crosswalk_id,
+            "crosswalk_version": crosswalk_version,
+            "crosswalk_evidence_ref": crosswalk_evidence_ref,
+            "entity_mapping_method": entity_mapping_method,
             "geometry": geometry,
         })
     return result
@@ -334,6 +354,11 @@ def _aggregate_file(
         raise GriddedHydrometError("Install the hydromet extra: xarray and netCDF4 are required.") from exc
 
     raw_path = input_record["raw_path"]
+    dataset_id = {
+        "piscop_v3": "senamhi_piscop_v3_daily_precipitation",
+        "era5_land": "era5_land_reanalysis",
+    }[source_type]
+    source_id = source_type
     with xr.open_dataset(raw_path, decode_cf=True, mask_and_scale=True) as dataset:
         if variable not in dataset.data_vars:
             available = sorted(dataset.data_vars)
@@ -367,6 +392,14 @@ def _aggregate_file(
         y_indices, x_indices, weights, basin_area, grid_coverage = _spatial_weights(
             latitude, longitude, aoi["geometry"]
         )
+        normalized_longitude = ((longitude + 180.0) % 360.0) - 180.0
+        source_grid_cell_ids = [
+            f"lat={latitude[int(y)]:.8f},lon={normalized_longitude[int(x)]:.8f}"
+            for y, x in zip(y_indices, x_indices, strict=True)
+        ]
+        if len(source_grid_cell_ids) != len(set(source_grid_cell_ids)):
+            raise GriddedHydrometError("Grid-cell identifiers are not unique within the AOI.")
+        source_spatial_ids_json = json.dumps(source_grid_cell_ids, separators=(",", ":"))
         times = pd.DatetimeIndex(pd.to_datetime(dataset[time_name].values, utc=True, errors="coerce"))
         if times.isna().any() or times.has_duplicates or not times.is_monotonic_increasing:
             raise GriddedHydrometError(f"Invalid, duplicate, or non-monotonic time axis in {raw_path.name}.")
@@ -396,12 +429,35 @@ def _aggregate_file(
                 else temporal_flag if temporal_flag != "PASS"
                 else "HOLD_LOW_SPATIAL_COVERAGE"
             )
+            record_key = "|".join([
+                dataset_id,
+                source_id,
+                str(input_record["source_id"]),
+                str(aoi["aoi_id"]),
+                variable,
+                source_valid_time.isoformat(),
+                str(input_record["raw_sha256"]),
+                temporal_mode,
+            ])
+            source_record_id = hashlib.sha256(record_key.encode("utf-8")).hexdigest()
             rows.append({
-                "entity_id": aoi["entity_id"],
+                "dataset_id": dataset_id,
+                "source_id": source_id,
+                "source_record_id": source_record_id,
+                "source_record_id_method": "sha256(dataset_id|source_id|product_source_id|aoi_id|variable|source_valid_time|raw_sha256|temporal_mode)",
+                "entity_key": "basin_id",
+                "entity_id": aoi["basin_id"],
+                "spatial_id": aoi["aoi_id"],
+                "spatial_id_type": "basin_aoi_id",
+                "source_spatial_id_type": "grid_cell_id",
+                "source_spatial_ids": source_spatial_ids_json,
+                "crosswalk_id": aoi["crosswalk_id"],
+                "crosswalk_version": aoi["crosswalk_version"],
+                "crosswalk_evidence_ref": aoi["crosswalk_evidence_ref"],
+                "entity_mapping_method": aoi["entity_mapping_method"],
                 "aoi_id": aoi["aoi_id"],
                 "basin_id": aoi["basin_id"],
-                "source_id": source_type,
-                "source_record_id": input_record["source_id"],
+                "product_source_id": input_record["source_id"],
                 "variable": variable,
                 "value": float(value) if valid_value and spatial_ok and temporal_flag == "PASS" else np.nan,
                 "unit": units,
@@ -618,7 +674,8 @@ def build_gridded_hydromet_silver(
         "sha256": output_sha,
     }
     summary = {
-        "dataset_id": f"P02_{source_type.upper()}_BASIN_DAILY_SILVER",
+        "dataset_id": dataset_id,
+        "source_id": source_id,
         "status": "BUILT",
         "source_type": source_type,
         "variable": variable,
@@ -634,7 +691,15 @@ def build_gridded_hydromet_silver(
         "recipe_signature": signature,
         "recipe": recipe,
         "aois": [
-            {"aoi_id": item["aoi_id"], "entity_id": item["entity_id"], "basin_id": item["basin_id"]}
+            {
+                "aoi_id": item["aoi_id"],
+                "entity_id": item["entity_id"],
+                "basin_id": item["basin_id"],
+                "crosswalk_id": item["crosswalk_id"],
+                "crosswalk_version": item["crosswalk_version"],
+                "crosswalk_evidence_ref": item["crosswalk_evidence_ref"],
+                "entity_mapping_method": item["entity_mapping_method"],
+            }
             for item in aois
         ],
         "availability_status": "NOT_ESTABLISHED",
