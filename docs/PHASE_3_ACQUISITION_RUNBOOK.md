@@ -17,10 +17,13 @@
 | Fuente | Evidencia del original | Cobertura/estaciones | Estado de adquisición | Próxima acción |
 |---|---|---|---|---|
 | COES generación diaria | Existe adquisición previa en el flujo de proyecto, pero el original no está en el checkout Git actual ni en el artefacto MINEM/OSINERGMIN auditado | No se certifica aquí periodo, cantidad de centrales ni hash del target; leer el manifiesto local original | **Parcial — reutilizar, no redescargar** | Restaurar el original adquirido previamente y revalidar tamaño/SHA-256, periodo, unidad, frontera y \`available_at\`. Esta fase no invoca API/portal COES |
-| ANA/SNIRH | No hay GeoJSON ni series descargadas. El servicio oficial `OA_Mantaro/SW_Estaciones_Aforo` describe 37 estaciones hidrométricas candidatas, pero el endpoint agotó timeout de 60 s en Actions | 37 registros reportados a nivel de capa, sin fichas/periodos/series inspeccionados | **Bloqueado por disponibilidad del endpoint** | Descargar manualmente la capa/fichas desde el portal SNIRH o reintentar desde una red con acceso a `geosnirh.ana.gob.pe`; la licencia de reutilización sigue sin estar explícita |
-| SENAMHI estaciones | No hay original; existen adaptador e importador | Sin estación/serie recibida | **Bloqueado por cuenta y selección** | Acceder con cuenta autorizada al servicio histórico, elegir estación/variable y descargar ficha, serie y términos |
-| PISCOp v3.0 | El downloader y workflow están añadidos. Aún exige un run exitoso y un artefacto cuyo original SHA-256 se revalide | Catálogo: precipitación diaria 1981-01-01–2025-12-31, 0,1°. Es grilla nacional/transfronteriza; no es una colección de estaciones original | **Pendiente de verificación del run** | Revisar \`p02-pisco-v3-<run_id>\`; solo declarar adquirido si tiene NetCDF original y manifiesto con SHA-256 |
+| ANA estaciones observadas (SNIRH/ONRH) | No hay exportaciones originales de series históricas por estación/parámetro. El timeout del endpoint Mantaro de un intento anterior sigue siendo evidencia de fallo para esa vía concreta; no invalida la adquisición nacional de polígonos IDEP | 37 estaciones Mantaro descritas por catálogo, no descargadas ni inspeccionadas como series | **HOLD — observaciones no adquiridas** | Obtener por canal autorizado ficha y serie con estación, variable, unidad, frecuencia, periodo, flags, disponibilidad y términos; conservar bytes y SHA-256 |
+| SENAMHI estaciones observadas | No se adquirieron series históricas por estación/variable. El inventario geoespacial WFS sí fue descargado en el run #21, pero no equivale a observaciones meteorológicas o hidrológicas | 5 343 puntos candidatos de ocho capas WFS; sin series observadas ni crosswalk | **HOLD — observaciones no adquiridas** | Obtener cuenta/API autorizada, seleccionar estación y variable, descargar serie/ficha y términos, y registrar `observed_at` y `available_at` con evidencia |
+| PISCOp v3.0 | Run #21 `48423494447` completó adquisición y upload del NetCDF y manifiesto; ZIP artifact ID `16343399337`, 1 568 826 016 bytes, SHA-256 `b01dae8a93b02cbfb475c5496583f596063edc02ed8e52fdbabae064b001f8fc` | Producto diario de catálogo 1981-01-01–2025-12-31, 0,1°; 16 436 capas. El archivo carece de coordenada CF `time`; el adquiridor usa fallback explícito de catálogo y recuento de capas | **Adquirido Bronze — validación de adquisición PASS** | Restaurar el ZIP antes de expirar, verificar SHA-256 del original contra manifiesto y preparar AOI oficial; `available_at` causal sigue HOLD por publicación 2026 |
+| PISCO-ARNOVIC v1.1 | Run #21 `48423494447` subió los cuatro originales: encabezado, NetCDF de caudal simulado, red fluvial GPKG y cuencas GPKG; artifact ID `16342702670`, 904 711 758 bytes, SHA-256 ZIP `bd5670ef8f617051b760ee95b3afe59aba1cea3baa6cc168bff368254339a959` | 16 436 días, 1981–2025, 11 913 COMID; 13 993 negativos (0,0071465 %) en 195 802 068 finitos; mínimo −905,796875 m³/s | **Adquirido Bronze — `NEGATIVE_VALUES_REVIEW_REQUIRED`; `panel_eligible=false`** | Revisar metodología ARNO/VIC y ruteo RAPID; no recortar, imputar, pasar a Silver ni entrenar mientras no se resuelva la anomalía y el crosswalk hidráulico |
 | ERA5-Land | No hay original adquirido; existe script y workflow manual con control de acceso | Reanálisis global horario; periodo y bbox no configurados porque no hay cuenca/AOI aprobada | **Bloqueado por credenciales, aceptación y AOI** | Crear cuenta CDS, aceptar términos, añadir secret \`CDSAPI_KEY\` y suministrar bbox hidrográfica aprobada |
+| ANA Pfafstetter (IDEP/GeoIDEP) | Run #21 `48423494447` adquirió capas 7 y 8 de ANA; artifact ID `16343901949`, 202 145 926 bytes, SHA-256 ZIP `5094d2df3cc74fb24d443648c7d202804a19373d7cb1a012f3084ee2f618530b` | 231 entidades por capa, 462 entidades totales y 231 códigos únicos | **Adquirido Bronze — geometría candidata** | Validar AOI/crosswalk cuenca–central con divisorias, conectividad aguas arriba y evidencia de ingeniería; no asignar por nombre o proximidad |
+| SENAMHI WFS — inventario geoespacial | Run #21 `48423494447` adquirió ocho capas WFS; artifact ID `16343359614`, 11 171 274 bytes, SHA-256 ZIP `70757567f546b9bec16d4c96c1ffe9245e96797f8d6b45c5a3d91aabf0687389` | 5 343 puntos candidatos; geometría/atributos de inventario, no datos observados | **Adquirido Bronze — inventario, no series** | Descargar/autorizar series históricas aparte; validar estación→cuenca→central y condiciones de reutilización |
 | SM2RAIN-ASCAT v2.1.2 | Registro de catálogo; no hay archivos | Catálogo 2007–2022, diario, aprox. 10,2 GB global | **Diferido** | No descargar archivos globales antes de delimitar AOI y mostrar valor incremental frente a PISCO/IMERG |
 | GSMaP | Catálogo JAXA; no hay originales | Producto satelital de precipitación; versión/vintage exacta pendiente | **Bloqueado por registro/términos** | Registro JAXA y aceptación de términos/atribución |
 | IMERG V07 | Catálogo NASA GPM; no hay originales | 0,1° y 30 min; se debe elegir Early/Late/Final | **Bloqueado por Earthdata** | Cuenta Earthdata Login y autorización de aplicación GES DISC/Earthdata Cloud |
@@ -45,11 +48,11 @@ Los SHA-256 de cada original están en los manifiestos entregados dentro del ZIP
 
 Producto seleccionado: PISCOp v3.0, NetCDF diario \`PISCOp_d.nc\`, periodo de catálogo 1981–2025 y resolución 0,1°. La publicación científica indica disponibilidad de NetCDF diario y mensual en Figshare y remite al portal de investigadores de SENAMHI. El producto combina observaciones pluviométricas, productos satelitales y procedimientos de relleno; no debe confundirse con aforos observados ni con series originales de las estaciones que aportaron al producto.
 
-El workflow \`.github/workflows/pisco-v3-acquisition.yml\` se dispara manualmente y al introducirse cambios en su downloader/configuración. Consulta el registro Figshare, identifica el fichero diario por nombre y comprueba la licencia de los metadatos del propio archivo antes de transferir datos. Solo permite CC BY 4.0 o CC0; si la licencia falta o difiere, escribe un estado \`BLOCKED_OR_FAILED\` y sale sin descargar. Después verifica el tamaño y MD5 publicados por Figshare, calcula SHA-256 y verifica que el NetCDF tenga coordenada diaria continua entre los límites declarados.
+El workflow efectivo de adquisición pública es `.github/workflows/p02-public-hydromet-parallel.yml`, que ejecutó el run #21. El adquiridor `scripts/acquire_piscop_v3.py` valida identidad Figshare, tamaño, MD5 y SHA-256. Para el NetCDF sin coordenada CF `time`, acepta el eje únicamente cuando hay una sola dimensión de 16 436 capas y esa dimensión pertenece a la variable gridded; construye el calendario diario 1981-01-01–2025-12-31 desde la cobertura del catálogo y registra `FIGSHARE_SENAMHI_PRODUCT_CATALOGUE_LAYER_COUNT_FALLBACK`. Ejes ambiguos o recuentos incorrectos se rechazan. Las pruebas de contrato cubren el eje CF, el fallback sin CF y ambos rechazos.
 
 El script no escanea todos los píxeles ni crea Silver. Las unidades se leen de los atributos del NetCDF; no se convierten. La disponibilidad histórica \`available_at\` no se deduce de la fecha de descarga actual, de modo que la causalidad del backtest sigue \`HOLD\`. No asigna la grilla a centrales sin AOI y evidencia hidrográfica.
 
-**Artefacto esperado:** \`p02-pisco-v3-<run_id>\`. La existencia del workflow/script no equivale a adquisición. La tabla de resultados de la ejecución debe completarse solo después de descargar el artefacto y verificar el SHA-256 del original.
+**Adquisición confirmada:** run #21 `48423494447`, artifact `p02-piscop-v3-48423494447` (ID `16343399337`). El ZIP y SHA-256 están registrados en la tabla y en `docs/P02_HYDROLOGY_DATA_ACQUISITION.md`. La verificación de extracción del ZIP en esta sesión no se completó por un fallo de la acción de descarga del conector; los logs de Actions sí muestran el nombre del NetCDF, manifiesto, tamaño y digest del ZIP subido. En el entorno local, revalidar el hash interno del NetCDF contra el manifiesto antes de integrarlo.
 
 ## 4. ERA5-Land — reanálisis horario
 
@@ -69,9 +72,9 @@ ERA5-Land es reanálisis, no un pronóstico histórico operativo. La descarga ho
 
 ## 5. ANA/SNIRH y SENAMHI estaciones
 
-ANA: el servicio oficial `OA_Mantaro/SW_Estaciones_Aforo/FeatureServer/0` describe 37 estaciones de aforo en la cuenca Mantaro. Se implementó una consulta GeoJSON pública, pero el run `47984607015` agotó un timeout de conexión de 60 s contra `geosnirh.ana.gob.pe`; el artefacto `p02-ana-mantaro-station-candidates-47984607015` (artifact ID `16134311257`, 639 bytes, SHA-256 `c6f824f6ec3fff5662737e2cbf76fe3448021a1a2375a604a3fc66658a93d7d8`) contiene solo `acquisition_status.json` con `raw_written=false`. Por tanto, los 37 son un conteo descrito por el catálogo público, no 37 filas descargadas ni inspeccionadas. El SNIRH/ANA publica información sin costo de descarga según su FAQ, pero el FeatureServer no expone licencia explícita de reutilización; se mantiene legal `HOLD`. Se requiere exportar manualmente ficha y serie con estación, río, unidad hidrográfica, variable, unidad, frecuencia, periodo, datum/coordenadas cuando corresponda, URL/método y licencia.
+ANA estaciones observadas: el intento anterior de descargar `OA_Mantaro/SW_Estaciones_Aforo/FeatureServer/0` sigue fallido (37 estaciones descritas por metadata, no adquiridas). Esto es independiente de la adquisición posterior de polígonos nacionales Pfafstetter: el run #21 descargó las capas 7 y 8 del FeatureServer IDEP/GeoIDEP de ANA (231 entidades por capa). Los polígonos son AOI candidatos, no aforos ni una asociación automática de centrales. La ficha de fuente identifica a ANA como publicador y declara “Sin restricciones de uso”; aun así, el crosswalk cuenca→central exige evidencia hidrográfica e ingeniería.
 
-SENAMHI: la descarga histórica de series requiere registro/cuenta autorizada. Se requiere seleccionar la estación y variable y preservar ficha, serie original y condiciones de uso. No existe aún cuenta/credencial ni estación escogida.
+SENAMHI estaciones observadas: siguen pendientes las series históricas por estación/variable y su `available_at`; el run #21 solo adquirió un inventario geoespacial WFS de 5 343 puntos candidatos en ocho capas. El inventario no contiene valores de precipitación, temperatura, nivel ni caudal. La descarga de observaciones requiere cuenta/API autorizada, selección de estación/variable y conservación de ficha, serie original y condiciones de uso.
 
 Cuando los originales estén descargados, se importan sin tocar los bytes:
 
@@ -125,7 +128,7 @@ Comparar exactamente el valor con \`raw.sha256\` en \`piscop_v3_daily.json\`. Lu
 
 MINEM/OSINERGMIN: extraer artefactos correspondientes a \`data/raw/external\`, \`data/manifests/external\` y \`data/interim/external/silver\`, sin mezclar Silver con Bronze. Los archivos bajo \`data/raw\` están ignorados por Git deliberadamente; no forzar su seguimiento.
 
-Los artifacts de GitHub Actions tienen retención temporal (30 días en los workflows nuevos). Descargar al entorno local o moverlos a almacenamiento de objetos institucional con versionado antes de la expiración. Para archivos globales de varios GB, utilizar object storage con versionado, URI, SHA-256 y manifiesto; no versionar grandes NetCDF en Git.
+Los artifacts del run #21 tienen retención de 14 días y expiran el 23-dic-2026 UTC. Descarga ahora los originales a almacenamiento local u object storage institucional versionado, conserva URI, SHA-256 y manifiestos, y revalida cada hash. No versionar los NetCDF/GPKG pesados en Git.
 
 ## 9. Puertas científicas que siguen cerradas
 
@@ -177,6 +180,24 @@ Silver manifest SHA-256: \`silver_manifest.json\` and report are included in eac
 - Crosswalk: 0 pares por nombre normalizado y 0 relaciones verificadas. No se infiere ninguna asociación MINEM–OSINERGMIN ni planta–cuenca.
 - Estado global: \`SILVER_BUILT_WITH_EXPLICIT_SEMANTIC_HOLDS\`. Gold y entrenamiento permanecen desautorizados.
 
-### PISCO — resultado del intento
+### PISCO — intento anterior bloqueado, superado por run #21
 
 Run \`47983785287\`, artifact \`16133671559\`, ZIP SHA-256 \`660444110eb2a424e725071fca47ed8ae85599ec7d5e5a163869cbff2eca077a\`, 496 bytes: únicamente contiene \`manifests/pisco/acquisition_status.json\` con \`BLOCKED_OR_FAILED\`. No existe original NetCDF en ese artefacto. Motivo: el API Figshare no devolvió licencia explícita en detalle de artículo ni de versión. Requiere aclaración escrita del SENAMHI o corrección del registro Figshare.
+
+### Hidrometeorología pública — adquisición confirmada en run #21
+
+Run: https://github.com/ValentinoAlvarado/SINELEC-2026-P02-Hydropower-Forecasting/actions/runs/48423494447  
+Rama: `feature/coes-meter-export-ingestion-gate`  
+Commit ejecutado: `7cc112fbc1c105b8a6463f08430364ed95949aa7`  
+Estado del job `acquire`: **SUCCESS**. Los cuatro pasos de adquisición, los cuatro uploads y la compuerta final terminaron correctamente. Los ZIP tienen retención hasta el 23-dic-2026 UTC.
+
+| Artefacto | Artifact ID | ZIP (bytes) | SHA-256 ZIP |
+|---|---:|---:|---|
+| `p02-piscop-v3-48423494447` | 16343399337 | 1 568 826 016 | `b01dae8a93b02cbfb475c5496583f596063edc02ed8e52fdbabae064b001f8fc` |
+| `p02-pisco-arnovic-v1-1-48423494447` | 16342702670 | 904 711 758 | `bd5670ef8f617051b760ee95b3afe59aba1cea3baa6cc168bff368254339a959` |
+| `p02-ana-pfafstetter-48423494447` | 16343901949 | 202 145 926 | `5094d2df3cc74fb24d443648c7d202804a19373d7cb1a012f3084ee2f618530b` |
+| `p02-senamhi-station-inventory-48423494447` | 16343359614 | 11 171 274 | `70757567f546b9bec16d4c96c1ffe9245e96797f8d6b45c5a3d91aabf0687389` |
+
+Los logs del job registran en ARNOVIC los cuatro archivos originales: `PISCO_ARNOVIC_v1.1_header_info.txt`, `PISCO_ARNOVIC_v1.1.nc`, `riv_pisco_arnovic_v1.1.gpkg` y `cat_pisco_arnovic_v1.1.gpkg`. El escaneo de la matriz `flow` encontró 13 993 valores negativos; no se modificaron ni recortaron.
+
+**Interpretación:** PISCOp y ARNOVIC son productos grillados/modelados, no aforos de estaciones del SEIN. ANA-Pfafstetter y SENAMHI WFS son geometría e inventarios, no series medidas. La adquisición Bronze está cerrada, pero la admisión Silver/Gold requiere AOI/crosswalk verificable, revisión de calidad, disponibilidad histórica y derechos de uso. No existe autorización para entrenamiento.
