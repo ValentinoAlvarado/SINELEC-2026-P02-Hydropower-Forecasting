@@ -47,7 +47,7 @@ sources:
 
   senamhi_station:
     dataset_id: senamhi_station_observations
-    source_id: senamhi_station
+    source_id: senamhi_hydrometeorology
     temporal_kind: observation
     data_class: time_varying
     panel_eligible: false
