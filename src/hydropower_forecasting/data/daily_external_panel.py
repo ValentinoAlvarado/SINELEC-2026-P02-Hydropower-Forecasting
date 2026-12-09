@@ -516,7 +516,7 @@ def build_daily_external_candidate_panel(
     *,
     static_paths: list[str | Path] | None = None,
     registry_path: str | Path | None = None,
-    target_entity_column: str = "canonical_plant_id",
+    target_entity_column: str = "canonical_unit_id",
     target_date_column: str = "target_date",
     target_value_column: str = "generation_energy_mwh",
 ) -> dict[str, Any]:
