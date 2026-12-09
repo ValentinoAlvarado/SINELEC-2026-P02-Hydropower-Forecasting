@@ -120,6 +120,7 @@ def _write_inputs(tmp_path):
     pd.DataFrame([
         {
             "source_series_id": f"series_{unit_id}",
+            "candidate_central_element_id": 277,
             "unit_static_bridge_status": ATTACHED,
             "candidate_unit_element_id": unit_id,
             "candidate_unit_ficha_id": 32,
