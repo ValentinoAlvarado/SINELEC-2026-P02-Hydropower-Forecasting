@@ -117,6 +117,7 @@ def test_summary_detects_pisco_raw_hash_mismatch(tmp_path):
 def test_summary_validates_all_pisco_arnovic_components(tmp_path):
     raw_dir = tmp_path / "data/raw/pisco_arnovic_v1_1"
     component_specs = {
+        "PISCO_ARNOVIC_v1.1_header_info.txt": b"header",
         "PISCO_ARNOVIC_v1.1.nc": b"netcdf",
         "riv_pisco_arnovic_v1.1.gpkg": b"river",
         "cat_pisco_arnovic_v1.1.gpkg": b"catchment",
@@ -131,7 +132,26 @@ def test_summary_validates_all_pisco_arnovic_components(tmp_path):
         json.dumps({
             "dataset_id": "senamhi_pisco_arnovic_v1_1_daily_simulated_streamflow",
             "components": components,
-            "validation": {"flow_units": "m3/s"},
+            "validation": {
+                "PISCO_ARNOVIC_v1.1.nc": {
+                    "variables": {
+                        "flow": {
+                            "finite_value_count": 100,
+                            "missing_or_nonfinite_value_count": 0,
+                            "negative_value_count": 2,
+                            "negative_value_fraction_of_finite": 0.02,
+                            "minimum_simulated_flow_m3_s": -1.0,
+                            "maximum_simulated_flow_m3_s": 20.0,
+                            "quality_status": "NEGATIVE_VALUES_REVIEW_REQUIRED",
+                        }
+                    }
+                }
+            },
+            "data_quality": {
+                "status": "NEGATIVE_VALUES_REVIEW_REQUIRED",
+                "negative_value_count": 2,
+                "negative_value_fraction_of_finite": 0.02,
+            },
             "hydrology_product_class": "HYDROLOGICAL_MODEL_SIMULATION",
             "variable": "simulated_daily_discharge",
             "unit": "m3/s",
@@ -147,8 +167,11 @@ def test_summary_validates_all_pisco_arnovic_components(tmp_path):
 
     result = summary["source_results"]["pisco_arnovic_v1_1"]
     assert result["status"] == "ACQUIRED_BRONZE"
-    assert len(result["components"]) == 3
+    assert len(result["components"]) == 4
     assert result["panel_eligible"] is False
+    assert result["data_quality_status"] == "NEGATIVE_VALUES_REVIEW_REQUIRED"
+    assert result["data_quality"]["negative_value_count"] == 2
+    assert result["data_quality"]["negative_value_fraction_of_finite"] == 0.02
 
 
 def test_summary_keeps_ana_polygons_distinct_from_observations(tmp_path):
