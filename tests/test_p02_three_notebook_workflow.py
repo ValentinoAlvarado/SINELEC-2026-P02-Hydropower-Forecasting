@@ -187,7 +187,7 @@ def test_notebooks_keep_static_and_time_varying_covariates_separate() -> None:
     assert sources["ana_snirh"]["temporal_kind"] == "observation"
     assert sources["ana_snirh"]["data_class"] == "time_varying"
     assert sources["seas5"]["temporal_kind"] == "forecast"
-    assert sources["coes_daily_target"]["data_class"] == "time_varying"
+    assert sources["coes_daily_target"]["data_class"] == "target_series"
     for entry in sources.values():
         assert entry.get("panel_eligible") is False
 
