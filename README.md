@@ -80,24 +80,42 @@ canónicos de producto/versión están en `configs/daily_external_sources.yaml`.
   `scripts/build_institutional_station_panel_silver.py` exige un vínculo estación–cuenca
   `VALIDATED`, versionado, documentado y con vigencia explícita. Las observaciones no
   resueltas se conservan separadas.
-- **PISCOp v3 / ERA5-Land:** Notebook 02 tiene switches opt-in para adquisición.
-  PISCOp comprueba versión Figshare/licencia/hash; ERA5-Land reutiliza meses por
-  fingerprint de solicitud y SHA-256. Configura manualmente rango y bounding box de ERA5;
-  CDS exige términos aceptados y credenciales en variables de entorno.
+- **Adquisición pública ANA/SENAMHI:** el workflow
+  `.github/workflows/p02-public-hydromet-acquisition.yml` se ejecuta automáticamente
+  al actualizar esta rama y también admite `workflow_dispatch`. Descarga los catálogos
+  geográficos ANA (inventario nacional y Mantaro), la geometría oficial Pfafstetter y
+  los productos públicos PISCOp v3.0 y PISCO-ARNOVIC v1.1. Los originales y sus
+  manifiestos/checksums se publican como artefactos GitHub Actions separados por fuente.
+- **PISCOp v3.0:** `scripts/acquire_piscop_v3.py` verifica identidad/versión Figshare,
+  licencia declarada por el archivo, byte count, MD5, SHA-256 y el eje diario NetCDF
+  1981–2025. Es precipitación gridded, no aforo. La publicación de 2026 impide asumir
+  disponibilidad histórica en orígenes 2018–2025.
+- **PISCO-ARNOVIC v1.1:** `scripts/acquire_pisco_arnovic.py` descarga el NetCDF de caudal
+  simulado diario (11 913 COMID, 1981–2020) y los GeoPackages de red fluvial/cuencas.
+  Comprueba integridad, unidades, continuidad temporal, IDs COMID, CRS y SHA-256.
+  Es una simulación hidrológica calibrada con 43 estaciones, no las observaciones de esas
+  estaciones; no se mezcla con aforos ANA/SENAMHI.
+- **ANA:** `scripts/acquire_ana_station_catalogs.py` descarga inventarios de estaciones
+  candidatos; `scripts/acquire_ana_hydrographic_units.py` descarga los polígonos
+  Pfafstetter. Ninguno contiene series de aforo. Las observaciones históricas ANA siguen
+  sujetas a exportación/acceso ONRH/SADHO por estación y parámetro.
+- **SENAMHI observacional:** el nuevo Observatorio expone WFS de acceso libre para capas
+  espaciales, pero la API REST de series requiere cuenta aprobada, API key y autorización
+  de la IP pública de origen. Las credenciales personales no se almacenan en Git.
+  El importador de exports autorizados sigue disponible para datos de estación.
+- **ERA5-Land:** el workflow `.github/workflows/era5-land-acquisition.yml` ya permite
+  adquisición por CDS API, pero requiere el secret `CDSAPI_KEY`, aceptación manual de
+  términos y un AOI/periodo/variables aprobados.
+
 - **Silver gridded:** `scripts/build_gridded_hydromet_silver.py` exige un AOI GeoJSON
   con `crosswalk_status=VALIDATED`, `crosswalk_id`, `crosswalk_version`,
-  `crosswalk_evidence_ref` y `entity_mapping_method`. Genera agregados geodésicos de cuenca, conserva los IDs
-  de las celdas nativas y asigna IDs persistentes por observación. Sin evidencia del
-  vintage de publicación, `available_at` permanece vacío y estas series no se añaden
-  al panel causal.
-- **PISCOt, PISCO-ARNOVIC, SM2RAIN, GSMaP, IMERG y SEAS5:** permanecen catalogados por
-  producto/vintage y bloqueados para el panel hasta disponer de adquisición reproducible,
-  metadatos, AOI/crosswalk y evidencia temporal. IMERG Early, Late y Final no se mezclan.
+  `crosswalk_evidence_ref` y `entity_mapping_method`. Conserva IDs de celdas y
+  agregación geodésica. Sin vintage probado, `available_at` permanece vacío y los
+  productos no entran al panel causal.
 
-Un inventario o snapshot no equivale a una serie histórica. La capacidad instalada y
-el estado operativo pueden variar; una fotografía sin vigencias queda como snapshot,
-no como predictor constante hacia atrás. No se declara adquirida una fuente si falta
-el archivo RAW local y su manifiesto con hash.
+Un catálogo, un modelo simulado o un reanálisis no equivalen a una observación de aforo.
+Una fuente se considera adquirida solo si existen sus bytes RAW y un manifiesto con
+checksums y metadata. La descarga no autoriza Gold ni entrenamiento.
 
 Runbooks: `docs/INSTITUTIONAL_STATION_PANEL_SILVER.md`,
 `docs/MULTISOURCE_DATA_INGESTION.md` y `docs/ANA_NATIONAL_STATION_CATALOG_ACQUISITION.md`.
