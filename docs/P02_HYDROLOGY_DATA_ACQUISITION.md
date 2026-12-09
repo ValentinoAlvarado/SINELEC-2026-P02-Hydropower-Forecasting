@@ -101,10 +101,11 @@ Limitación crítica: la primera comunicación pública oficial de SENAMHI local
 Registro público HydroShare:
 https://www.hydroshare.org/resource/f723d6c762ca45b6936dd9489bc44842/
 
-La versión 1.1 publica un producto diario de descarga fluvial para 11 913 tramos identificados por `COMID`, periodo 1981–2020, variable `flow` en m³/s y geometrías de la red fluvial/cuencas en GeoPackage. El recurso declara licencia CC BY 4.0.
+La versión 1.1 actualizada publica un producto diario de descarga fluvial para 11 913 tramos identificados por `COMID`, con variable `flow` en m³/s y geometrías de la red fluvial/cuencas en GeoPackage. El encabezado NetCDF actual disponible en THREDDS declara 16 436 pasos diarios y título `The PISCO_ARNOVIC product (update 2025)`, lo que corresponde al intervalo 1981-01-01 a 2025-12-31. El README heredado del recurso todavía indica 1981–2020; esa cobertura está obsoleta para el NetCDF actualizado. El periodo de calibración documentado sigue siendo 1981–2020, con 43 estaciones. El recurso declara licencia CC BY 4.0.
 
 Archivos originales:
 - `PISCO_ARNOVIC_v1.1.nc`: matriz diaria tiempo×COMID;
+- `PISCO_ARNOVIC_v1.1_header_info.txt`: encabezado de fuente que acredita dimensiones, unidad, periodo y update 2025;
 - `riv_pisco_arnovic_v1.1.gpkg`: red fluvial;
 - `cat_pisco_arnovic_v1.1.gpkg`: cuencas.
 
@@ -118,8 +119,9 @@ python scripts/acquire_pisco_arnovic.py --timeout 900
 El adaptador valida:
 - byte count de cada archivo contra el recurso;
 - SHA-256 local registrado en el manifiesto;
-- continuidad diaria 1981-01-01 a 2020-12-31;
-- 14 610 fechas, 11 913 COMID únicos y unidad m³/s;
+- coherencia del encabezado THREDDS `header_info.txt` con 16 436 pasos, 11 913 COMID, `flow` en m³/s y release update 2025;
+- continuidad diaria 1981-01-01 a 2025-12-31, 11 913 COMID únicos y unidad m³/s;
+- lectura completa de la matriz de caudal por bloques y recuento de valores finitos/faltantes;
 - integridad SQLite de los GeoPackages, geometría lineal/poligonal y CRS EPSG:4326;
 - coherencia de la caché con un manifiesto previo; no reutiliza RAW sin checksum previo.
 
@@ -127,6 +129,27 @@ GitHub Actions ejecuta este descargador y publica los tres binarios originales y
 `p02-senamhi-pisco-arnovic-v1-1-<run_id>`.
 
 **Límite científico:** COMID no es un identificador de cuenca COES ni de central. La asociación tramo/cuenca→central requiere conectividad aguas arriba, topología y evidencia hidráulica; ni el nombre parecido ni la estación más cercana son suficientes. `available_at` de la versión histórica no está establecido. Por eso el producto se admite como covariable retrospectiva candidata, no como observación ni como feature causal hasta validar vintage y crosswalk.
+
+### 3B. ANA — Unidades Hidrográficas Pfafstetter (alternativa IDEP)
+
+El ZIP histórico alojado en `geosnirh.ana.gob.pe/Repositorio/Shape/UnidadesHidrograficas.zip` expiró por timeout de conexión desde GitHub Actions. La adquisición de P02 usa como alternativa pública los servicios ArcGIS de IDEP/GeoIDEP que publican datos de la Autoridad Nacional del Agua:
+
+- Servicio: https://www.idep.gob.pe/geoportal/rest/services/INSTITUCIONALES/ANA_WMS/FeatureServer
+- Capa 7: Unidades Hidrográficas — jerarquía Pfafstetter.
+- Capa 8: Unidades Hidrográficas — cuencas.
+- Catálogo nacional de metadatos: https://catalogo.geoidep.gob.pe/metadatos/srv/api/records/7479fd98-28a4-4a33-8ee8-01b55dfc1108
+
+El catálogo de metadatos identifica ANA como publicador, método Pfafstetter, aprobación R.M. N.° 033-2008-AG, escala 1:100 000 y restricción de uso “Sin restricciones de uso”. Las capas ArcGIS son geometría poligonal, admiten paginación de hasta 1 000 entidades por consulta, y ofrecen los atributos `CODIGO`, `NOMBRE`, `NIVEL1`–`NIVEL7`, `NOMB_UH_N1`–`NOMB_UH_N7`, `ORDEN` y `AREA_KM2`.
+
+Adquisición:
+
+```powershell
+python scripts/acquire_ana_hydrographic_units_idep.py --page-size 1000 --timeout 120
+```
+
+El adaptador conserva metadatos y cada página GeoJSON original con SHA-256, consulta conteos por capa, comprueba IDs estables, geometría Polygon/MultiPolygon, anillos cerrados y coordenadas EPSG:4326, y construye GeoJSON/CSV de AOI candidatos. Mantiene separados los IDs de capa 7 y 8: no disuelve ni suma polígonos jerárquicos/nested.
+
+Los AOI de ANA no se asignan a centrales COES por nombre ni proximidad. La vinculación cuenca→central requiere evidencia de divisoria/topología y drenaje aguas arriba, validada con red hidrográfica y documentación de ingeniería. `crosswalk_status` permanece `NOT_LINKED_TO_COES_CENTRALS_OR_UNITS`; no hay autorización Gold/entrenamiento por adquirir polígonos.
 
 ### 6. ERA5-Land — reanálisis
 
@@ -164,11 +187,11 @@ Mantener panel_eligible: false en configs/daily_external_sources.yaml hasta sati
 | Fuente | Datos originales / vía | Estado y restricción |
 |---|---|---|
 | ANA estaciones | Catálogos ArcGIS nacionales y Mantaro | Inventarios candidatos; no son observaciones. Rights/crosswalk en HOLD. |
-| ANA unidades hidrográficas | ZIP Shapefile Pfafstetter oficial, 1:100 000, WGS84 | Adquisición automatizada; AOIs candidatos sin asignación a centrales COES. |
+| ANA unidades hidrográficas | FeatureServer IDEP/GeoIDEP capas 7 y 8; polígonos Pfafstetter y jerarquía | Adquisición automatizada; AOIs candidatos sin asignación a centrales COES. El ZIP geosnirh tuvo timeout. |
 | ANA observaciones históricas | ONRH / SADHO y reportes hidrológicos | Export de aforo/embalse por estación y parámetro todavía requerido; los catálogos no son series. |
 | SENAMHI estaciones | API REST del Observatorio | Cuenta aprobada + API key + IP pública allowlist; las capas WFS públicas son solo inventario. |
 | PISCOp v3.0 | NetCDF diario 1981–2025, grilla 0.1° | Descarga automatizada y artefacto GitHub; vintage causal no establecido. |
-| PISCO-ARNOVIC v1.1 | NetCDF diario simulado 1981–2020 + red y catchments GPKG | Descarga automatizada y artefacto GitHub; simulación, no aforo observado. |
+| PISCO-ARNOVIC v1.1 | NetCDF diario simulado 1981–2025 (encabezado THREDDS update 2025; README heredado 1981–2020) + red y catchments GPKG | Descarga automatizada y artefacto GitHub; simulación, no aforo observado. Calibración 1981–2020. |
 | ERA5-Land | CDS API, NetCDF mensual por variable/AOI | Workflow existente requiere `CDSAPI_KEY`, aceptación manual de términos y AOI aprobado. |
 
 ### Workflow de adquisición pública
@@ -176,7 +199,7 @@ Mantener panel_eligible: false en configs/daily_external_sources.yaml hasta sati
 `.github/workflows/p02-public-hydromet-acquisition.yml` se ejecuta en push a la rama técnica y mediante `workflow_dispatch`. Descarga las capas/catálogos ANA, el Shapefile Pfafstetter, PISCOp v3.0 y los tres componentes PISCO-ARNOVIC. Cada original se conserva en el runner, se valida y se publica como artifact separado durante 7 días; los manifiestos de procedencia contienen bytes, SHA-256, cobertura/licencia y límites científicos.
 
 Artifacts de cada ejecución:
-- `p02-ana-public-geodata-<run_id>`
+- `p02-ana-pfafstetter-<run_id>`
 - `p02-senamhi-piscop-v3-<run_id>`
 - `p02-senamhi-pisco-arnovic-v1-1-<run_id>`
 - `p02-hydromet-acquisition-summary-<run_id>`
