@@ -32,6 +32,8 @@ BASE_URL = "https://sicoes.coes.org.pe"
 DETAIL_PATH = "/Portal/equipamiento/fichatecnica/IndexDetalle"
 JSON_PATH = "/Portal/equipamiento/fichatecnica/GenerarDetalleFichaTecnica"
 CENTRAL_FICHA_ID = 31
+UNIT_FICHA_ID = 32
+GENERATOR_ABBREVIATION_RE = re.compile(r"^GH?\d+$", re.IGNORECASE)
 REQUIRED_HIDDEN = ("hfTipoElemento", "hfTipoElementoId", "hfCodigo", "hfCodigoFicha")
 NULL_TOKENS = {"", "-", "—", "–", "na", "n/a", "n.a.", "none", "null", "s/d", "sin dato"}
 UNIT_LINK_RE = re.compile(
@@ -242,6 +244,81 @@ def _valid_cached_raw(raw_path: Path, manifest_path: Path, entity_type: str,
         return True, manifest
     except Exception:
         return False, {}
+
+
+def discover_unit_equipment_from_central_json(
+    raw_root: str | Path,
+    central_id: int,
+) -> list[dict[str, Any]]:
+    """Read child generating equipment from a validated central JSON payload.
+
+    ListaEquipo carries the parent relation (Equipadre), COES equipment code
+    (Equicodi), generator abbreviation, and equipment name. Equicodi is only
+    proposed as the unit ficha idElemento; acquire_entity validates it against
+    the live idFicha=32 page before the unit RAW is accepted.
+    """
+    root = Path(raw_root)
+    _, central_raw_path, central_manifest_path = _paths(root, "central", central_id)
+    valid, manifest = _valid_cached_raw(
+        central_raw_path,
+        central_manifest_path,
+        "central",
+        central_id,
+        CENTRAL_FICHA_ID,
+    )
+    if not valid:
+        raise ValueError(
+            f"Central JSON/manifest is missing or invalid for unit discovery: {central_id}"
+        )
+
+    payload = json.loads(central_raw_path.read_bytes())
+    equipment_rows = payload.get("ListaEquipo")
+    if not isinstance(equipment_rows, list):
+        return []
+
+    source_json = central_raw_path.name
+    source_sha256 = str(manifest["raw_sha256"])
+    discovered: dict[int, dict[str, Any]] = {}
+    for row in equipment_rows:
+        if not isinstance(row, dict):
+            continue
+        try:
+            parent_id = int(row.get("Equipadre"))
+            unit_id = int(row.get("Equicodi"))
+        except (TypeError, ValueError):
+            continue
+        if parent_id != int(central_id) or unit_id <= 0:
+            continue
+
+        abbreviation = str(row.get("Equiabrev") or "").strip()
+        if not GENERATOR_ABBREVIATION_RE.fullmatch(abbreviation):
+            continue
+
+        candidate = {
+            "unit_ficha_id": UNIT_FICHA_ID,
+            "unit_element_id": unit_id,
+            "unit_name": row.get("Equinomb") or row.get("Ecodigo") or abbreviation,
+            "unit_abbreviation": row.get("Ecodigo") or abbreviation,
+            "unit_coes_abbreviation": abbreviation,
+            "unit_equicodi": unit_id,
+            "unit_equipadre": parent_id,
+            "unit_grupocodi": row.get("Grupocodi"),
+            "unit_famcodi": row.get("Famcodi"),
+            "unit_osinergcodi": row.get("Osinergcodi"),
+            "unit_effective_power_candidate": row.get("Equipot"),
+            "unit_operational_status": row.get("Equiestado"),
+            "source_json_file": source_json,
+            "source_json_sha256": source_sha256,
+            "discovery_source": "CENTRAL_JSON_LISTA_EQUIPO",
+        }
+        previous = discovered.get(unit_id)
+        if previous is not None and previous != candidate:
+            raise ValueError(
+                f"Duplicate Equicodi with conflicting ListaEquipo rows: {central_id}/{unit_id}"
+            )
+        discovered[unit_id] = candidate
+
+    return [discovered[key] for key in sorted(discovered)]
 
 
 def acquire_entity(session: requests.Session, raw_root: Path, entity_type: str,
@@ -870,7 +947,12 @@ def acquire_all(catalog: dict[str, Any], raw_root: Path, output_dir: Path,
                 refresh_page=refresh_central_pages,
             )
             central_results.append(result)
-            unit_links = result.get("unit_links") or []
+            unit_links = discover_unit_equipment_from_central_json(raw_root, central_id)
+            discovery_source = "ListaEquipo"
+            if not unit_links:
+                unit_links = result.get("unit_links") or []
+                discovery_source = "HTML_LINK_FALLBACK"
+
             for unit in unit_links:
                 key = (int(unit["unit_ficha_id"]), int(unit["unit_element_id"]))
                 association = unit_associations.setdefault(key, {
@@ -878,14 +960,29 @@ def acquire_all(catalog: dict[str, Any], raw_root: Path, output_dir: Path,
                     "central_ids": set(),
                     "source_page_files": set(),
                     "source_page_sha256s": set(),
+                    "source_json_files": set(),
+                    "source_json_sha256s": set(),
                 })
                 association["central_ids"].add(central_id)
                 page_path, _, _ = _paths(raw_root, "central", central_id)
                 association["source_page_files"].add(str(page_path).replace("\\", "/"))
                 if page_path.exists():
                     association["source_page_sha256s"].add(sha256_file(page_path))
+                source_json = unit.get("source_json_file")
+                if source_json:
+                    association["source_json_files"].add(str(source_json))
+                source_hash = unit.get("source_json_sha256")
+                if source_hash:
+                    association["source_json_sha256s"].add(str(source_hash))
+
+            result["unit_discovery_source"] = discovery_source
+            result["unit_links"] = unit_links
             page_note = " (HTML actualizado; JSON RAW reutilizado)" if result.get("page_refreshed") and result["status"] == "REUSED" else ""
-            print(f"CENTRAL [{index:02d}/{len(elements):02d}] {result['status']}{page_note}: {central_id} | unidades={len(unit_links)}", flush=True)
+            print(
+                f"CENTRAL [{index:02d}/{len(elements):02d}] {result['status']}{page_note}: "
+                f"{central_id} | unidades={len(unit_links)} | fuente={discovery_source}",
+                flush=True,
+            )
         except Exception as exc:
             error = {"entity_type": "central", "id_elemento": central_id, "error": f"{type(exc).__name__}: {exc}"}
             errors.append(error)
@@ -920,6 +1017,17 @@ def acquire_all(catalog: dict[str, Any], raw_root: Path, output_dir: Path,
                 "unit_abbreviation": association.get("unit_abbreviation"),
                 "source_page_files": json.dumps(sorted(association["source_page_files"]), ensure_ascii=False),
                 "source_page_sha256s": json.dumps(sorted(association["source_page_sha256s"])),
+                "source_json_files": json.dumps(sorted(association["source_json_files"]), ensure_ascii=False),
+                "source_json_sha256s": json.dumps(sorted(association["source_json_sha256s"])),
+                "discovery_source": association.get("discovery_source", "HTML_LINK_FALLBACK"),
+                "unit_coes_abbreviation": association.get("unit_coes_abbreviation"),
+                "unit_equicodi": association.get("unit_equicodi", unit_id),
+                "unit_equipadre": association.get("unit_equipadre"),
+                "unit_grupocodi": association.get("unit_grupocodi"),
+                "unit_famcodi": association.get("unit_famcodi"),
+                "unit_osinergcodi": association.get("unit_osinergcodi"),
+                "unit_effective_power_candidate": association.get("unit_effective_power_candidate"),
+                "unit_operational_status": association.get("unit_operational_status"),
             })
         if index < len(units):
             time.sleep(max(0.0, pause))
@@ -935,6 +1043,13 @@ def acquire_all(catalog: dict[str, Any], raw_root: Path, output_dir: Path,
         "units_discovered": len(units),
         "units_downloaded": sum(row["status"] == "DOWNLOADED" for row in unit_results),
         "units_reused": sum(row["status"] == "REUSED" for row in unit_results),
+        "unit_discovery_source_counts": {
+            source: sum(
+                row.get("unit_discovery_source") == source for row in central_results
+            )
+            for source in ("ListaEquipo", "HTML_LINK_FALLBACK")
+        },
+        "unit_ficha_ids_observed": sorted({key[0] for key in unit_associations}),
         "unit_discovery_warning": (
             "No se detectó ninguna unidad generadora en las fichas centrales."
             if elements and not units else None
