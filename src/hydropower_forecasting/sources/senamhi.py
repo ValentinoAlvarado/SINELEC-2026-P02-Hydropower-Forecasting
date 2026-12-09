@@ -12,6 +12,7 @@ SENAMHI_DOWNLOAD = "https://www.senamhi.gob.pe/?p=descarga-datos-hidrometeorolog
 class SENAMHIExportAdapter:
     source_id = "senamhi_hydrometeorology"
     institution = "Servicio Nacional de Meteorología e Hidrología del Perú (SENAMHI)"
+    dataset_id = "senamhi_station_observations"
 
     def import_export(
         self, source_file: str | Path, repo_root: str | Path, metadata: dict[str, Any]
@@ -27,4 +28,5 @@ class SENAMHIExportAdapter:
             source_file=source_file,
             repo_root=repo_root,
             metadata=metadata,
+            dataset_id=self.dataset_id,
         )
