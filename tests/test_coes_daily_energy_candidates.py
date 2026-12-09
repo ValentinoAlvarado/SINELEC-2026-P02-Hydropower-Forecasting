@@ -129,3 +129,22 @@ def test_negative_interval_keeps_daily_energy_candidate_on_hold(tmp_path):
     complete = output.loc[output["source_series_id"].eq("s_complete")].iloc[0]
     assert pd.isna(complete["generation_energy_mwh_candidate"])
     assert complete["derivation_status"] == "HOLD_NEGATIVE_INTERVAL_REVIEW"
+
+def test_no_complete_days_emits_hold_candidates_instead_of_crashing(tmp_path):
+    silver = _build_silver_fixture(tmp_path)
+    daily_path = silver / "silver_coes_daily_quality.csv"
+    daily = pd.read_csv(daily_path)
+    daily["complete_96_unique_regular_valid_intervals"] = False
+    daily.to_csv(daily_path, index=False)
+
+    manifest_path = silver / "silver_manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    panel_path = silver / "silver_coes_15min_panel.csv.gz"
+    manifest["outputs"] = [_record(panel_path), _record(daily_path)]
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    result = build_daily_energy_candidates(silver)
+    assert result["derived_rows"] == 0
+    output = pd.read_csv(silver / "coes_daily_energy_candidates.csv")
+    assert output["generation_energy_mwh_candidate"].isna().all()
+    assert set(output["derivation_status"]) == {"HOLD_INCOMPLETE_96_INTERVAL_DAY"}
