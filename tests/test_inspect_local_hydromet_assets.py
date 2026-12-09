@@ -112,7 +112,10 @@ def test_aoi_shapefile_is_inspected_in_memory_without_feature_values(tmp_path, m
     assert result["scientific_status"] == "PILOT_AOI_REQUIRES_SOURCE_AND_BASIN_VALIDATION"
 
 
-def test_missing_aoi_and_ana_profile_remain_explicit_holds(tmp_path):
+def test_missing_aoi_and_ana_profile_remain_explicit_holds(tmp_path, monkeypatch):
+    # Isolate Path.home() as well as repo_root: real user Downloads folders may
+    # contain AOI archives and must not leak into this empty-repository fixture.
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
     result = diagnose_local_hydromet_assets(repo_root=tmp_path)
     assert result["ana_station_catalog_profile"]["profile_exists"] is False
     assert all(item["exists"] is False for item in result["aoi_archives"])
