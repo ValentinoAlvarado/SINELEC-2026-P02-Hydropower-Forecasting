@@ -34,16 +34,26 @@ python scripts/build_coes_interval_silver.py --config configs/coes_interval_silv
 
 Los ceros explícitos se conservan y se marcan para revisión; no se eliminan ni
 se convierten en faltantes. La primera lectura positiva es solo una fecha
-candidata, no una fecha oficial de inicio de operación. No se deriva MWh/día
-hasta verificar unidad, estadístico, timestamp, frontera de medición e
-identidad de cada serie.
+candidata, no una fecha oficial de inicio de operación. La selección del portal
+del proyecto está fijada en Potencia Activa (MW), y la conciliación de 118 filas
+del portal frente a `Total Energía Activa (MWh)` respalda
+`0.25 × sum(P_i)` como **derivación candidata**. El manifiesto
+`configs/coes_interval_semantics.corroborated.yaml` registra la evidencia y
+sus límites.
+
+Notebook 01 puede generar el MWh/día candidato desde Silver. Notebook 02
+asocia 21 de las 230 series a 21 fichas de unidad en seis centrales mediante
+reglas exactas de IDs COES, relaciones padre/Equicodi y hashes; una serie BESS
+se excluye y 208 continúan en HOLD. El artefacto
+`data/processed/coes_unit_target_candidates_2018_2026/` es un panel candidato
+por unidad de ficha, no Gold: los CSV wide no conservan `Ptomedicodi` por
+columna, PR-20 distingue fronteras físicas (bornes del generador, SSAA y
+punto de conexión al SEIN), y no se ha demostrado `available_at` histórico.
 
 La ruta separada
-data/raw/coes/energy_official_daily/coes_generation_energy_daily.csv
-no fue adquirida y se retiró de la configuración activa de Gold. La observación
-previa del campo "Total Energía Activa (MWh)" en el portal no equivale a tener
-el CSV original. Gold y entrenamiento permanecen en HOLD.
-
+`data/raw/coes/energy_official_daily/coes_generation_energy_daily.csv`
+no fue adquirida. Gold y entrenamiento permanecen en HOLD hasta resolver
+punto, frontera, no doble conteo y disponibilidad histórica.
 ### Fichas técnicas estáticas y series temporales
 
 Las 77 fichas centrales y sus hojas de unidades se exportaron localmente a 154 CSV bajo
