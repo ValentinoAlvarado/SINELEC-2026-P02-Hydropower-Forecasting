@@ -14,6 +14,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from hydropower_forecasting.data.institutional_crosswalk import HYDRO_METHODS
+
 
 class GriddedHydrometError(ValueError):
     """A gridded hydrometeorological input cannot pass its data contract."""
@@ -65,7 +67,7 @@ def _load_verified_inputs(
         if source_type == "piscop_v3":
             if dataset_id != "senamhi_piscop_v3_daily_precipitation":
                 raise GriddedHydrometError(
-                    f"Unexpected PISCOp dataset_id in {manifest_path}: {dataset_id!r}"
+                    f"Unexpected PISCOp manifest dataset_id in {manifest_path}: {dataset_id!r}"
                 )
             if source_id != "senamhi_piscop_v3_daily_precipitation":
                 raise GriddedHydrometError(
