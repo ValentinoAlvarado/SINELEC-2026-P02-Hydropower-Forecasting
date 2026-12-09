@@ -87,11 +87,14 @@ def build_series_screening(
     output = Path(output_dir).expanduser().resolve()
     output.mkdir(parents=True, exist_ok=True)
 
+    repository_root = Path(__file__).resolve().parents[3]
     paths = {
         "daily_quality": silver / "silver_coes_daily_quality.csv",
         "series_catalog": silver / "silver_coes_series_catalog.csv",
         "zero_runs": silver / "silver_coes_zero_runs_ge_threshold.csv",
         "silver_manifest": silver / "silver_manifest.json",
+        "builder_module": Path(__file__).resolve(),
+        "builder_cli": repository_root / "scripts/analyze_coes_series_readiness.py",
     }
     missing_files = [name for name, path in paths.items() if not path.is_file()]
     if missing_files:
