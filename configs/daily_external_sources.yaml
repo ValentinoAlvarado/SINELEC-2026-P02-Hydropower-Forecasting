@@ -63,6 +63,7 @@ sources:
   piscop_v3:
     dataset_id: senamhi_piscop_v3_daily_precipitation
     source_id: piscop_v3
+    product_version: "3.0"
     temporal_kind: observation
     data_class: time_varying
     panel_eligible: false
@@ -74,8 +75,12 @@ sources:
     variables: [precipitation]
     temporal_fields: [observed_at, available_at]
     max_event_age: null  # Set only after reviewing cadence and release latency.
-    status: LICENSE_AND_ACQUISITION_HOLD
-    notes: Daily gridded estimate, not a forecast. Record product vintage and evidence of publication/availability at each historical forecast origin.
+    status: PUBLIC_DATASET_NOT_ACQUIRED_RETROSPECTIVE_ONLY
+    publication_date: "2026-11-17"
+    coverage: "1981-01-01/2025-12-31"
+    spatial_resolution_degrees: 0.1
+    source_record_url: "https://doi.org/10.6084/m9.figshare.32411886.v2"
+    notes: Public NetCDF release is documented in the 2026-11-17 PISCOp v3.0 paper. Acquisition still requires the script to verify exact Figshare version, file checksum and file-level license. Do not backdate available_at; values cannot be treated as historically available at 2018-2025 forecast origins merely because the NetCDF covers those years. Retrospective diagnostic/ablation only until vintage availability is demonstrated.
 
   piscot_v1_2:
     dataset_id: piscot_v1_2_daily_temperature
@@ -264,6 +269,21 @@ sources:
     status: ACQUIRED_CURRENT_SNAPSHOT_HISTORICAL_VALIDITY_HOLD
     notes: Uses 2026-12 technical-sheet CSV snapshot. It is not evidence of historical validity or operational availability. Keep separate from canonical plant target until COES identity crosswalk passes.
 
+  coes_operational_hydrology:
+    dataset_id: coes_sicoes_historical_hydrology
+    source_id: coes_sicoes
+    data_class: time_varying
+    panel_eligible: false
+    temporal_kind: observation
+    product_class: operator_reported_hydrological_measurement_or_estimate
+    record_id_recipe: point_id + parameter_id + valid_time + provider_revision
+    spatial_id: measurement_point_id
+    entity_link_id: basin_id
+    variables: [natural_inflow, reservoir_level, reservoir_volume, turbinated_flow, ecological_flow, suspended_solids]
+    temporal_fields: [observed_at, available_at]
+    status: SICOES_HISTORICAL_HYDROLOGY_EXPORT_REQUIRED
+    notes: Query the official SICOES Histórico de Hidrología by company, basin, installation, parameter, measurement point and hourly/daily resolution. Preserve observed/estimated/reported information type, unit, point ID, source vintage and publication availability. PR-41 modified by Osinergmin 020-2026-OS/CD requires reservoir-to-plant travel-time ranges to depend on flow range and avenida/estiaje; do not apply one fixed lag.
+
   coes_daily_target:
     dataset_id: coes_official_daily_generation
     source_id: coes
@@ -276,7 +296,8 @@ sources:
     entity_link_id: canonical_unit_id
     variables: [generation_energy_mwh]
     temporal_fields: [target_date, available_at]
-    status: TARGET_IDENTITY_AND_QUANTITY_HOLD
+    status: TARGET_IDENTITY_QUANTITY_BOUNDARY_AND_AVAILABILITY_HOLD
+    notes: Require exact active-delivered point parameter, quantity unit, official measurement boundary, point/unit/plant identity, source checksum and historical publication availability. Never infer MWh/day by integrating 15-minute values until source semantics are reviewed.
 
 snapshot_catalogue:
   minem_installed_capacity:
