@@ -367,6 +367,10 @@ def build_static_multisource_silver(
         "generated_at_utc": pd.Timestamp.now(tz="UTC").isoformat(),
         "source_acquisition_summary": summary_path.name,
         "raw_files_verified": len(verified),
+        "input_sha256_by_source_id": {
+            source_id: item["sha256"]
+            for source_id, item in sorted(verified.items())
+        },
         "output_files": output_files,
         "training_authorized": False
     }
