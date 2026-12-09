@@ -40,7 +40,10 @@ def _write_semantics(
         "intervals_per_day": 96,
         "timestamp_timezone": "America/Lima",
         "timestamp_semantics": "END_OF_INTERVAL",
+        "timestamp_timezone_status": "VERIFIED",
+        "timestamp_semantics_status": "VERIFIED",
         "operating_day_rule": "interval_end_minus_15min_calendar_date",
+        "operating_day_rule_status": "VERIFIED",
         "parameter_evidence_ref": "COES meter export parameter selection",
         "unit_evidence_ref": "COES export metadata / signed source specification",
         "measurement_boundary": "Bornes de generación de la unidad",
@@ -68,7 +71,10 @@ def _write_corroborated_candidate_semantics(root: Path) -> Path:
         "intervals_per_day": 96,
         "timestamp_timezone": "America/Lima",
         "timestamp_semantics": "END_OF_INTERVAL",
+        "timestamp_timezone_status": "CANDIDATE_NOT_VERIFIED",
+        "timestamp_semantics_status": "CANDIDATE_NOT_VERIFIED",
         "operating_day_rule": "interval_end_minus_15min_calendar_date",
+        "operating_day_rule_status": "CANDIDATE_NOT_VERIFIED",
         "source_selection_status": "CODE_PATH_CONFIRMED_EXPORT_FILTER_MANIFEST_NOT_PRESERVED",
         "source_selection_provenance_ref": "scripts/download_coes_hydro_portal.py",
         "parameter_evidence_ref": "COES portal parameter selector",
@@ -220,6 +226,19 @@ def test_corrobated_portal_evidence_allows_candidate_mwh_but_not_gold(tmp_path):
     assert complete["temporal_availability_status"] == "NOT_ESTABLISHED"
     assert str(complete["gold_authorized"]).lower() == "false"
     assert str(complete["training_authorized"]).lower() == "false"
+
+def test_corroborated_candidate_rejects_verified_timezone_claim_without_evidence(tmp_path):
+    silver = _build_silver_fixture(tmp_path)
+    semantics = _write_corroborated_candidate_semantics(tmp_path)
+    import yaml
+    payload = yaml.safe_load(semantics.read_text(encoding="utf-8"))
+    payload["timestamp_timezone_status"] = "VERIFIED"
+    semantics.write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
+
+    import pytest
+    with pytest.raises(ValueError, match="CANDIDATE_NOT_VERIFIED"):
+        build_daily_energy_candidates(silver, semantics_manifest=semantics)
+
 
 def test_semantics_manifest_must_be_complete_and_explicit(tmp_path):
     silver = _build_silver_fixture(tmp_path)
