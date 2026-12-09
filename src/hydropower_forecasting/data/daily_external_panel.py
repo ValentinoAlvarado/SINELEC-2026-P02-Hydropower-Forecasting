@@ -212,6 +212,7 @@ def build_daily_external_candidate_panel(
     observations = _read_and_combine(observation_files, "observation", registry)
     forecasts = _read_and_combine(forecast_files, "forecast", registry)
     result = target.copy()
+    result["_target_row_id"] = range(len(result))
     attached: list[dict[str, Any]] = []
 
     if not observations.empty:
@@ -221,6 +222,8 @@ def build_daily_external_candidate_panel(
                 raise DailyExternalPanelError(
                     f"Target does not contain entity key '{entity_key}' required by {dataset_id}."
                 )
+            if result[entity_key].isna().any() or result[entity_key].astype("string").str.strip().eq("").any():
+                raise DailyExternalPanelError(f"Target contains empty {entity_key} values required by {dataset_id}.")
             spatial_counts = group.groupby("entity_id")["spatial_id"].nunique()
             if spatial_counts.gt(1).any():
                 raise DailyExternalPanelError(
@@ -246,7 +249,7 @@ def build_daily_external_candidate_panel(
                     continue
                 left = left.sort_values("forecast_origin")
                 joined = pd.merge_asof(
-                    left[[entity_key, "forecast_origin", target_date_column]],
+                    left[["_target_row_id", entity_key, "forecast_origin", target_date_column]],
                     right[[
                         "observed_at", "available_at", "value", "spatial_id",
                         "crosswalk_id", "crosswalk_version", "entity_mapping_method",
@@ -268,12 +271,12 @@ def build_daily_external_candidate_panel(
                     "crosswalk_version": f"{prefix}__crosswalk_version",
                     "entity_mapping_method": f"{prefix}__entity_mapping_method",
                 })
-                rows.append(joined[[entity_key, target_date_column, "forecast_origin", *provenance_columns]])
+                rows.append(joined[["_target_row_id", *provenance_columns]])
             if rows:
                 feature = pd.concat(rows, ignore_index=True)
                 result = result.merge(
                     feature,
-                    on=[entity_key, target_date_column, "forecast_origin"],
+                    on="_target_row_id",
                     how="left", validate="one_to_one",
                 )
             else:
@@ -292,6 +295,8 @@ def build_daily_external_candidate_panel(
                 raise DailyExternalPanelError(
                     f"Target does not contain entity key '{entity_key}' required by {dataset_id}."
                 )
+            if result[entity_key].isna().any() or result[entity_key].astype("string").str.strip().eq("").any():
+                raise DailyExternalPanelError(f"Target contains empty {entity_key} values required by {dataset_id}.")
             spatial_counts = group.groupby("entity_id")["spatial_id"].nunique()
             if spatial_counts.gt(1).any():
                 raise DailyExternalPanelError(
@@ -304,7 +309,7 @@ def build_daily_external_candidate_panel(
             forecast_rows = group.copy()
             forecast_rows["_target_date"] = forecast_rows["valid_time"].dt.date
             selected = forecast_rows.merge(
-                result[[entity_key, target_date_column, "forecast_origin"]],
+                result[["_target_row_id", entity_key, target_date_column, "forecast_origin"]],
                 left_on=["entity_id", "_target_date"],
                 right_on=[entity_key, target_date_column],
                 how="inner",
@@ -313,7 +318,7 @@ def build_daily_external_candidate_panel(
                 (selected["forecast_issue_at"] <= selected["forecast_origin"])
                 & (selected["available_at"] <= selected["forecast_origin"])
             ].copy()
-            key = [entity_key, target_date_column, "forecast_origin"]
+            key = ["_target_row_id"]
             if not selected.empty:
                 latest_issue = selected.groupby(key)["forecast_issue_at"].transform("max")
                 selected = selected.loc[selected["forecast_issue_at"].eq(latest_issue)].copy()
@@ -353,7 +358,7 @@ def build_daily_external_candidate_panel(
 
     output = Path(output_path).expanduser().resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
-    result.to_csv(output, index=False)
+    result.drop(columns=["_target_row_id"]).to_csv(output, index=False)
     input_files = [
         _input_record("target", target_file),
         *[_input_record("observation", path) for path in observation_files],
