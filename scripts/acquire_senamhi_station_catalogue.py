@@ -323,7 +323,9 @@ def acquire(
             type_name = candidate["type_name"]
             page_records = []
             layer_rows = []
+            seen_layer_feature_ids: set[str] = set()
             invalid_geometry_count = 0
+            limit_reached = False
             for start_index in range(0, max_features, page_size):
                 payload, raw, request_url = _get_feature(
                     active_session,
@@ -350,9 +352,19 @@ def acquire(
                 page_records.append(page_record)
                 raw_records.append(page_record)
                 page_rows, invalid_count = _validate_feature_collection(type_name, payload)
+                for row in page_rows:
+                    feature_id = str(row["source_feature_id"])
+                    if feature_id in seen_layer_feature_ids:
+                        raise AcquisitionError(
+                            f"WFS pagination repeated source feature ID {feature_id!r} in {type_name}."
+                        )
+                    seen_layer_feature_ids.add(feature_id)
                 layer_rows.extend(page_rows)
                 invalid_geometry_count += invalid_count
-                if len(features) < page_size or len(layer_rows) >= max_features:
+                if len(layer_rows) >= max_features:
+                    limit_reached = len(features) == page_size
+                    break
+                if len(features) < page_size:
                     break
             normalized_rows.extend(layer_rows)
             layer_records.append({
@@ -360,6 +372,7 @@ def acquire(
                 "status": "ACQUIRED_CANDIDATE_STATION_GEOMETRY" if layer_rows else "EMPTY_OR_NON_POINT_LAYER",
                 "feature_count_downloaded": len(layer_rows),
                 "invalid_or_non_point_geometry_count": invalid_geometry_count,
+                "max_feature_limit_reached": limit_reached,
                 "page_count": len(page_records),
                 "pages": page_records,
                 "crosswalk_status": "NOT_LINKED_TO_P02_BASINS_OR_CENTRALS",
