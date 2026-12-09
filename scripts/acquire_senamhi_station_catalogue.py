@@ -12,11 +12,9 @@ import hashlib
 import json
 import logging
 import re
-import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import urljoin
 from xml.etree import ElementTree as ET
 
 import requests
@@ -157,7 +155,6 @@ def _get_feature(
 def _validate_feature_collection(
     type_name: str,
     payload: dict[str, Any],
-    expected_crs: str,
 ) -> tuple[list[dict[str, Any]], int]:
     features = payload.get("features")
     if not isinstance(features, list):
@@ -252,7 +249,7 @@ def acquire(
     if manifest_path.exists():
         old = json.loads(manifest_path.read_text(encoding="utf-8"))
         old_raw = old.get("raw_files") or []
-        valid = bool(old_raw)
+        valid = bool(old_raw) and bool(old.get("layers"))
         for record in old_raw:
             raw_path = Path(str(record.get("path") or ""))
             if not raw_path.is_absolute():
@@ -264,10 +261,23 @@ def acquire(
             ):
                 valid = False
                 break
+        csv_record = old.get("normalized_csv") or {}
+        if csv_record:
+            csv_path = Path(str(csv_record.get("path") or ""))
+            if not csv_path.is_absolute():
+                csv_path = interim_dir / csv_path.name
+            if (
+                not csv_path.is_file()
+                or csv_path.stat().st_size != int(csv_record.get("bytes", -1))
+                or sha256_file(csv_path) != csv_record.get("sha256")
+            ):
+                valid = False
+        else:
+            valid = False
         if valid:
             old["execution_status"] = "REUSED_VALID_CACHE"
             return old
-        raise AcquisitionError("Existing SENAMHI WFS raw files do not match their manifest; preserve and inspect.")
+        raise AcquisitionError("Existing SENAMHI WFS raw/normalized files do not match their manifest; preserve and inspect.")
 
     active_session = session or build_session()
     run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
@@ -304,6 +314,11 @@ def acquire(
             )
 
         candidates = candidates[:max_layers]
+        if not candidates:
+            raise AcquisitionError(
+                "WFS capabilities were valid but no station/hydrometeorological feature type "
+                "matched the documented station catalogue keyword filter."
+            )
         for candidate in candidates:
             type_name = candidate["type_name"]
             page_records = []
@@ -334,9 +349,7 @@ def acquire(
                 }
                 page_records.append(page_record)
                 raw_records.append(page_record)
-                page_rows, invalid_count = _validate_feature_collection(
-                    type_name, payload, candidate.get("default_crs") or "EPSG:4326"
-                )
+                page_rows, invalid_count = _validate_feature_collection(type_name, payload)
                 layer_rows.extend(page_rows)
                 invalid_geometry_count += invalid_count
                 if len(features) < page_size or len(layer_rows) >= max_features:
@@ -352,6 +365,10 @@ def acquire(
                 "crosswalk_status": "NOT_LINKED_TO_P02_BASINS_OR_CENTRALS",
             })
 
+        if not normalized_rows:
+            raise AcquisitionError(
+                "WFS returned no valid Point features from candidate station layers."
+            )
         csv_path = None
         if normalized_rows:
             csv_path = interim_dir / f"senamhi_station_candidates_{run_id}.csv"
@@ -376,6 +393,8 @@ def acquire(
             "candidate_layer_count": len(candidates),
             "layers": layer_records,
             "feature_count_downloaded": len(normalized_rows),
+            "max_features_per_layer": max_features,
+            "page_size": page_size,
             "invalid_or_non_point_geometry_count": sum(
                 item["invalid_or_non_point_geometry_count"] for item in layer_records
             ),
