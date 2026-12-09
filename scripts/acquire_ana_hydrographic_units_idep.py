@@ -421,10 +421,13 @@ def acquire(
         raise AcquisitionError(
             "Existing ANA IDEP data do not match the prior manifest; preserve and inspect."
         )
-    if any(raw_dir.iterdir()) or geojson_path.exists() or csv_path.exists():
+    if geojson_path.exists() or csv_path.exists():
         raise AcquisitionError(
-            "Partial ANA IDEP cache exists without a valid manifest; preserve and inspect."
+            "ANA IDEP normalized outputs exist without a valid manifest; preserve and inspect."
         )
+    # Incomplete source pages from a prior failed attempt are kept in their
+    # own timestamped run directory. They are not accepted as Bronze and do
+    # not block a clean retry, which receives a new run_id and new directory.
 
     owns_session = session is None
     active_session = session or requests.Session()
