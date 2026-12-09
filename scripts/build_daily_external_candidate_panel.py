@@ -19,10 +19,24 @@ def main() -> int:
     parser.add_argument("--target", required=True)
     parser.add_argument("--observation", action="append", default=[])
     parser.add_argument("--forecast", action="append", default=[])
-    parser.add_argument("--output", default="data/interim/multisource/daily_external_candidate_panel.csv")
+    parser.add_argument("--registry", default="configs/daily_external_sources.yaml")
+    parser.add_argument("--target-entity-column", default="canonical_plant_id")
+    parser.add_argument("--target-date-column", default="target_date")
+    parser.add_argument("--target-value-column", default="generation_energy_mwh")
+    parser.add_argument(
+        "--output",
+        default="data/interim/multisource/daily_external_candidate_panel.csv",
+    )
     args = parser.parse_args()
     result = build_daily_external_candidate_panel(
-        args.target, args.observation, args.forecast, ROOT / args.output
+        args.target,
+        args.observation,
+        args.forecast,
+        ROOT / args.output,
+        registry_path=ROOT / args.registry,
+        target_entity_column=args.target_entity_column,
+        target_date_column=args.target_date_column,
+        target_value_column=args.target_value_column,
     )
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
