@@ -258,7 +258,7 @@ sources:
     product_class: official_technical_sheet_snapshot
     record_id_recipe: coes_element_id + attribute_key + snapshot_date
     spatial_id: unit_element_id
-    entity_link_id: coes_unit_element_id
+    entity_link_id: canonical_unit_id
     variables: [technical_attribute]
     temporal_fields: [valid_from, valid_to, available_at]
     status: ACQUIRED_CURRENT_SNAPSHOT_HISTORICAL_VALIDITY_HOLD
@@ -273,7 +273,7 @@ sources:
     product_class: official_generation_target
     record_id_recipe: measurement_point_id + target_date + provider_revision
     spatial_id: measurement_point_id
-    entity_link_id: canonical_plant_id
+    entity_link_id: canonical_unit_id
     variables: [generation_energy_mwh]
     temporal_fields: [target_date, available_at]
     status: TARGET_IDENTITY_AND_QUANTITY_HOLD
