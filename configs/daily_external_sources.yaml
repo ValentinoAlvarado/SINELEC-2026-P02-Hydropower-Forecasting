@@ -69,6 +69,82 @@ sources:
     local_method_documentation: "docs/SENAMHI_GARUA_STATION_OBSERVATIONS.md"
     notes: Historical station observations can be acquired through the SENAMHI REST API (approved account/API key/public-IP allowlist) or from the user's local browser with Garua 0.32.0, which downloads the official station CSV and completes Cloudflare Turnstile interactively when presented. Public WFS carries spatial inventory only. Garua acquisition preserves exact station code, source columns, unit/frequency metadata, received period and original CSV SHA-256. License/terms and available_at remain HOLD unless source evidence is recorded. Do not infer station-to-basin/plant links from nearest distance.
 
+  ana_pfafstetter_units:
+    dataset_id: ana_pfafstetter_hydrographic_units_2008
+    source_id: ana_idep_pfafstetter
+    data_class: static
+    temporal_kind: static
+    panel_eligible: false
+    product_class: hydrographic_reference_geometry
+    record_id_recipe: source_layer_id + source_feature_id + source_revision
+    spatial_id: source_hydrographic_unit_code
+    panel_spatial_id_types: [basin_aoi_id]
+    entity_link_id: basin_id
+    variables: [pfafstetter_hydrographic_unit, basin_hierarchy, area_km2]
+    status: PUBLIC_IDEP_FEATURESERVER_ACQUISITION_ENABLED_CANDIDATE_ONLY
+    source_service_url: "https://www.idep.gob.pe/geoportal/rest/services/INSTITUCIONALES/ANA_WMS/FeatureServer"
+    catalogue_metadata_url: "https://catalogo.geoidep.gob.pe/metadatos/srv/api/records/7479fd98-28a4-4a33-8ee8-01b55dfc1108"
+    layers: [7, 8]
+    crs_output: EPSG:4326
+    pagination: 1000
+    notes: ANA Pfafstetter geometry is static reference data, not observed streamflow or station observations. The previous geosnirh ZIP endpoint timed out; P02 now downloads public IDEP layers 7 and 8, preserves every source GeoJSON page and validates CODIGO/NOMBRE/NIVEL1-7, polygon rings and SHA-256. No plant-to-basin crosswalk is inferred; AOIs remain candidate-only and panel_eligible=false.
+  senamhi_station:
+    dataset_id: senamhi_station_observations
+    source_id: senamhi_hydrometeorology
+    temporal_kind: observation
+    data_class: time_varying
+    panel_eligible: false
+    product_class: gauge_and_station_observations
+    record_id_recipe: station_id + variable + observed_at + provider_revision
+    spatial_id: station_id
+    entity_link_id: basin_id
+    variables: [precipitation, temperature_max, temperature_min]
+    temporal_fields: [observed_at, available_at]
+    max_event_age: null  # Set only after reviewing cadence and release latency.
+    status: LOCAL_GARUA_OR_APPROVED_OBSERVATORY_API_REQUIRED
+    access_portal: "https://observatorio.senamhi.gob.pe/investigadores/"
+    interoperability_manual: "https://observatorio.senamhi.gob.pe/investigadores/interoperabilidad/guia/"
+    local_acquisition_tool: "Garua 0.32.0"
+    local_acquisition_script: "scripts/acquire_senamhi_garua_export.py"
+    local_request_template: "templates/senamhi_garua_request_template.json"
+    local_method_documentation: "docs/SENAMHI_GARUA_STATION_OBSERVATIONS.md"
+    notes: Historical station observations can be acquired through the SENAMHI REST API (approved account/API key/public-IP allowlist) or from the user's local browser with Garua 0.32.0, which downloads the official station CSV and completes Cloudflare Turnstile interactively when presented. Public WFS carries spatial inventory only. Garua acquisition preserves exact station code, source columns, unit/frequency metadata, received period and original CSV SHA-256. License/terms and available_at remain HOLD unless source evidence is recorded. Do not infer station-to-basin/plant links from nearest distance.
+
+  ana_pfafstetter_units:
+    dataset_id: ana_pfafstetter_hydrographic_units_2008
+    source_id: ana_idep_pfafstetter
+    data_class: static
+    temporal_kind: static
+    panel_eligible: false
+    product_class: hydrographic_reference_geometry
+    record_id_recipe: source_layer_id + source_feature_id + source_revision
+    spatial_id: source_hydrographic_unit_code
+    panel_spatial_id_types: [basin_aoi_id]
+    entity_link_id: basin_id
+    variables: [pfafstetter_hydrographic_unit, basin_hierarchy, area_km2]
+    status: PUBLIC_IDEP_FEATURESERVER_ACQUISITION_ENABLED_CANDIDATE_ONLY
+    source_service_url: "https://www.idep.gob.pe/geoportal/rest/services/INSTITUCIONALES/ANA_WMS/FeatureServer"
+    catalogue_metadata_url: "https://catalogo.geoidep.gob.pe/metadatos/srv/api/records/7479fd98-28a4-4a33-8ee8-01b55dfc1108"
+    layers: [7, 8]
+    crs_output: EPSG:4326
+    pagination: 1000
+    notes: ANA Pfafstetter geometry is static reference data, not observed streamflow or station observations. The previous geosnirh ZIP endpoint timed out; P02 now downloads public IDEP layers 7 and 8, preserves every source GeoJSON page and validates CODIGO/NOMBRE/NIVEL1-7, polygon rings and SHA-256. No plant-to-basin crosswalk is inferred; AOIs remain candidate-only and panel_eligible=false.
+
+
+  senamhi_station_catalogue:
+    dataset_id: senamhi_public_station_geospatial_inventory
+    source_id: senamhi_public_wfs
+    data_class: static
+    temporal_kind: static
+    panel_eligible: false
+    product_class: station_location_and_metadata_inventory
+    record_id_recipe: service_layer + source_feature_id + service_revision
+    spatial_id: station_code_candidate
+    variables: [station_location, station_metadata]
+    status: PUBLIC_WFS_INVENTORY_ACQUIRED_CANDIDATE_ONLY
+    service_base_url: "https://idesep.senamhi.gob.pe/geoserver/ows"
+    manual_url: "https://observatorio.senamhi.gob.pe/investigadores/interoperabilidad/guia/"
+    notes: The 2026-12-09 acquisition downloaded 5,343 Point features from station-specific/SEMAP WFS layers, preserving source GeoJSON responses, layer metadata and SHA-256. This is a location/metadata inventory, not historical weather or streamflow observations. WFS service reuse terms and station-to-basin/plant crosswalk remain under review; no panel or training admission.
   piscop_v3:
     dataset_id: senamhi_piscop_v3_daily_precipitation
     source_id: piscop_v3
@@ -95,7 +171,7 @@ sources:
     dataset_id: senamhi_pisco_arnovic_v1_1_daily_simulated_streamflow
     source_id: pisco_arnovic_v1_1
     product_version: "1.1"
-    temporal_kind: retrospective_model_simulation
+    temporal_kind: observation
     data_class: time_varying
     panel_eligible: false
     product_class: hydrological_model_simulation
@@ -105,7 +181,7 @@ sources:
     entity_link_id: basin_id
     variables: [simulated_daily_discharge]
     quantity_unit: m3/s
-    temporal_fields: [valid_date, available_at]
+    temporal_fields: [observed_at, available_at]
     max_event_age: null
     status: PUBLIC_HYDROSHARE_ACQUISITION_WORKFLOW_ENABLED_RETROSPECTIVE_ONLY
     source_record_url: "https://www.hydroshare.org/resource/f723d6c762ca45b6936dd9489bc44842/"
@@ -130,22 +206,6 @@ sources:
     max_event_age: null  # Set only after reviewing cadence and release latency.
     status: NOT_ACQUIRED
     notes: Verify exact product version, variables, units, licence and historical release time before forecasting use.
-
-  pisco_arnovic_v1_1:
-    dataset_id: pisco_arnovic_v1_1_simulated_streamflow
-    source_id: pisco_arnovic_v1_1
-    temporal_kind: observation
-    data_class: time_varying
-    panel_eligible: false
-    product_class: hydrological_model_simulation
-    record_id_recipe: product_version + river_reach_id + valid_date + product_revision
-    spatial_id: river_reach_id
-    entity_link_id: basin_id
-    variables: [simulated_mean_daily_streamflow]
-    temporal_fields: [observed_at, available_at]
-    max_event_age: null  # Set only after reviewing cadence and release latency.
-    status: NOT_ACQUIRED
-    notes: Simulated hydrology, never label as gauge observation. Verify model version and whether historic outputs were available at the simulated forecast origin.
 
   era5_land:
     dataset_id: era5_land_reanalysis
