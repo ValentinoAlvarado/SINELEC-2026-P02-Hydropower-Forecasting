@@ -62,6 +62,7 @@ def forecast_record(**overrides):
         "available_at": "2020-01-02T06:00:00Z",
         "ensemble_member": "0",
         "valid_time": "2020-01-03T00:00:00Z",
+        "valid_date": "2020-01-03",
     }
     record.update(overrides)
     if "spatial_id" in overrides and "source_spatial_ids" not in overrides:
@@ -414,3 +415,75 @@ def test_registry_blocks_uncleared_static_or_time_varying_dataset():
             entity_key="basin_id",
             variable="elevation_mean",
         )]), "static", registry=registry)
+
+
+def test_observation_older_than_configured_max_age_is_not_carried_forward(tmp_path):
+    target = tmp_path / "target.csv"
+    observations = tmp_path / "observations.csv"
+    registry = tmp_path / "registry.yaml"
+    output = tmp_path / "candidate_panel.csv"
+    pd.DataFrame([target_record(
+        forecast_origin="2020-01-10T00:00:00Z"
+    )]).to_csv(target, index=False)
+    pd.DataFrame([observation_record(
+        observed_at="2020-01-02T00:00:00Z",
+        available_at="2020-01-02T12:00:00Z",
+    )]).to_csv(observations, index=False)
+    registry.write_text(
+        "sources:\n"
+        "  ana:\n"
+        "    dataset_id: ana_snirh_station_observations\n"
+        "    source_id: ana_snirh\n"
+        "    data_class: time_varying\n"
+        "    panel_eligible: true\n"
+        "    temporal_kind: observation\n"
+        "    spatial_id: station_id\n"
+        "    entity_link_id: canonical_plant_id\n"
+        "    variables: [streamflow]\n"
+        "    max_event_age: 24h\n",
+        encoding="utf-8",
+    )
+
+    build_daily_external_candidate_panel(
+        target, [observations], [], output, registry_path=registry
+    )
+    panel = pd.read_csv(output)
+    feature = "ana_snirh_station_observations__streamflow__m3_s"
+    assert pd.isna(panel.loc[0, feature])
+    assert pd.isna(panel.loc[0, feature + "__observed_at"])
+
+
+def test_panel_eligible_observation_requires_explicit_max_event_age():
+    registry = {
+        "ana_snirh_station_observations": {
+            "dataset_id": "ana_snirh_station_observations",
+            "source_id": "ana_snirh",
+            "data_class": "time_varying",
+            "panel_eligible": True,
+            "temporal_kind": "observation",
+            "spatial_id": "station_id",
+            "entity_link_id": "canonical_plant_id",
+            "variables": ["streamflow"],
+        }
+    }
+    with pytest.raises(DailyExternalPanelError, match="max_event_age"):
+        validate_external_records(
+            pd.DataFrame([observation_record()]), "observation", registry=registry
+        )
+
+
+def test_target_allows_same_plant_and_target_date_at_different_origins(tmp_path):
+    target = tmp_path / "target.csv"
+    observations = tmp_path / "observations.csv"
+    output = tmp_path / "candidate_panel.csv"
+    pd.DataFrame([
+        target_record(forecast_origin="2020-01-02T00:00:00Z"),
+        target_record(forecast_origin="2020-01-02T12:00:00Z"),
+    ]).to_csv(target, index=False)
+    pd.DataFrame([observation_record()]).to_csv(observations, index=False)
+
+    build_daily_external_candidate_panel(target, [observations], [], output)
+    panel = pd.read_csv(output)
+    assert len(panel) == 2
+    assert panel["target_date"].nunique() == 1
+    assert panel["forecast_origin"].nunique() == 2
