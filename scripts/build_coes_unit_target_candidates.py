@@ -253,7 +253,7 @@ def build_unit_target_candidates(
         "measurement_point_id", "measurement_point_identity_status",
         "physical_measurement_boundary_status", "unit_ficha_identity_status",
         "target_semantics_status", "target_available_at", "target_available_at_status",
-        "coES_source_unit", "target_unit_candidate", "admission_status",
+        "source_interval_unit", "target_unit_candidate", "admission_status",
         "gold_authorized", "training_authorized",
     ]
     available_columns = [column for column in preferred if column in selected.columns]
