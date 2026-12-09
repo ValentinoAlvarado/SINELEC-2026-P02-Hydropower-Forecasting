@@ -131,3 +131,44 @@ def test_normalizer_builds_observations_without_inventing_availability(tmp_path)
     assert report["quality_status"] == "HOLD_AVAILABILITY_NOT_ESTABLISHED"
     assert output["available_at"].isna().all()
     assert report["training_authorized"] is False
+
+
+def test_normalizer_reuses_matching_silver_cache_and_emits_product_ids(tmp_path):
+    manifest = _manifest(
+        tmp_path,
+        "date,released_at,rain\\n2020-01-01,2020-01-02T06:00:00-05:00,1.5\\n"
+        "2020-01-02,2020-01-03T06:00:00-05:00,2.0\\n",
+    )
+    kwargs = {
+        "observed_at_column": "date",
+        "available_at_column": "released_at",
+        "value_column": "rain",
+        "output_root": tmp_path / "silver",
+        "repo_root": tmp_path,
+    }
+    first = normalize_export(manifest, **kwargs)
+    second = normalize_export(manifest, **kwargs)
+    output = pd.read_csv(Path(first["output"]))
+
+    assert first["execution_status"] == "BUILT"
+    assert second["execution_status"] == "REUSED_VALID_CACHE"
+    assert first["output"] == second["output"]
+    assert output["dataset_id"].eq("senamhi_station_observations").all()
+    assert output["source_record_id"].notna().all()
+    assert output["source_record_id"].is_unique
+
+
+def test_normalizer_rejects_availability_before_observation(tmp_path):
+    manifest = _manifest(
+        tmp_path,
+        "date,released_at,rain\\n2020-01-02,2020-01-01T06:00:00-05:00,1.5\\n",
+    )
+    with pytest.raises(ValueError, match="available_at precedes observed_at"):
+        normalize_export(
+            manifest,
+            observed_at_column="date",
+            available_at_column="released_at",
+            value_column="rain",
+            output_root=tmp_path / "silver",
+            repo_root=tmp_path,
+        )
