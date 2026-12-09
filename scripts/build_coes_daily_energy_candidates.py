@@ -202,6 +202,7 @@ def _load_verified_semantics(path: str | Path | None) -> dict[str, Any] | None:
         raise ValueError("reviewed_at must be an ISO-8601 timestamp with a UTC offset.") from exc
     if reviewed_at.tzinfo is None:
         raise ValueError("reviewed_at must include an explicit UTC offset.")
+    payload["_temporal_status_fields"] = temporal_status_fields
     payload["_semantics_path"] = str(semantics_path)
     payload["_semantics_sha256"] = sha256_file(semantics_path)
     return payload
@@ -352,7 +353,7 @@ def build_daily_energy_candidates(
             "source_series_label_candidate": row["source_series_label_candidate"],
             "date": key[1],
             "operating_date_status": (
-                temporal_status_fields["operating_day_rule_status"] if semantics
+                semantics["_temporal_status_fields"]["operating_day_rule_status"] if semantics
                 else "UNVERIFIED"
             ),
             "generation_energy_mwh_candidate": energy,
@@ -420,13 +421,13 @@ def build_daily_energy_candidates(
             if semantics else "NOT_ESTABLISHED"
         ),
         "timestamp_timezone_status": (
-            temporal_status_fields["timestamp_timezone_status"] if semantics else "UNVERIFIED"
+            semantics["_temporal_status_fields"]["timestamp_timezone_status"] if semantics else "UNVERIFIED"
         ),
         "timestamp_semantics_status": (
-            temporal_status_fields["timestamp_semantics_status"] if semantics else "UNVERIFIED"
+            semantics["_temporal_status_fields"]["timestamp_semantics_status"] if semantics else "UNVERIFIED"
         ),
         "operating_day_rule_status": (
-            temporal_status_fields["operating_day_rule_status"] if semantics else "UNVERIFIED"
+            semantics["_temporal_status_fields"]["operating_day_rule_status"] if semantics else "UNVERIFIED"
         ),
         "derivation": (
             {
@@ -435,11 +436,11 @@ def build_daily_energy_candidates(
                 "parameter_class": semantics["parameter_class"],
                 "quantity_unit": semantics["quantity_unit"],
                 "timezone": semantics["timestamp_timezone"],
-                "timestamp_timezone_status": temporal_status_fields["timestamp_timezone_status"],
+                "timestamp_timezone_status": semantics["_temporal_status_fields"]["timestamp_timezone_status"],
                 "timestamp_semantics": semantics["timestamp_semantics"],
-                "timestamp_semantics_status": temporal_status_fields["timestamp_semantics_status"],
+                "timestamp_semantics_status": semantics["_temporal_status_fields"]["timestamp_semantics_status"],
                 "operating_day_rule": semantics["operating_day_rule"],
-                "operating_day_rule_status": temporal_status_fields["operating_day_rule_status"],
+                "operating_day_rule_status": semantics["_temporal_status_fields"]["operating_day_rule_status"],
                 "measurement_boundary": semantics["measurement_boundary"],
                 "evidence_refs": {
                     "parameter": semantics["parameter_evidence_ref"],
