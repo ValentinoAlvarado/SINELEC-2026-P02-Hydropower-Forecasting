@@ -72,6 +72,7 @@ def forecast_record(**overrides):
 
 def target_record(**overrides):
     record = {
+        "canonical_unit_id": "unit:001",
         "canonical_plant_id": "plant:001",
         "target_date": "2020-01-03",
         "generation_energy_mwh": 100.0,
@@ -104,7 +105,7 @@ def test_candidate_target_without_canonical_plant_id_is_blocked(tmp_path):
         "date": "2020-01-01",
         "generation_energy_mwh_candidate": 123.0,
     }]).to_csv(target, index=False)
-    with pytest.raises(DailyExternalPanelError, match="canonical_plant_id"):
+    with pytest.raises(DailyExternalPanelError, match="canonical_unit_id"):
         build_daily_external_candidate_panel(target, [], [], tmp_path / "out.csv")
 
 
@@ -212,7 +213,7 @@ def test_multiple_plants_can_share_basin_without_duplicate_or_lost_rows(tmp_path
     output = tmp_path / "candidate_panel.csv"
     targets = [
         target_record(canonical_plant_id="plant:001", basin_id="basin:mantaro"),
-        target_record(canonical_plant_id="plant:002", basin_id="basin:mantaro"),
+        target_record(canonical_unit_id="unit:002", canonical_plant_id="plant:002", basin_id="basin:mantaro"),
     ]
     pd.DataFrame(targets).to_csv(target, index=False)
     row = observation_record(
@@ -229,6 +230,7 @@ def test_multiple_plants_can_share_basin_without_duplicate_or_lost_rows(tmp_path
     panel = pd.read_csv(output).sort_values("canonical_plant_id")
     assert len(panel) == 2
     assert panel["canonical_plant_id"].tolist() == ["plant:001", "plant:002"]
+    assert panel["canonical_unit_id"].tolist() == ["unit:001", "unit:002"]
     assert panel["ana_snirh_station_observations__streamflow__m3_s"].tolist() == [12.0, 12.0]
 
 
