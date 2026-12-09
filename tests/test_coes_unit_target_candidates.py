@@ -170,7 +170,7 @@ def test_builds_unit_grain_candidate_and_preserves_point_boundary_holds(tmp_path
     frame = pd.read_csv(result["output_path"], keep_default_na=False)
     complete = frame.loc[frame["date"].eq("2025-01-01")].iloc[0]
     assert complete["candidate_unit_element_id"] == 20
-    assert complete["generation_energy_mwh_candidate"] == 120.5
+    assert float(complete["generation_energy_mwh_candidate"]) == 120.5
     assert complete["unit_ficha_identity_status"] == (
         "EXACT_SUFFIX_ALIAS_PARENT_FICHA32_HASH_VALIDATED_CANDIDATE"
     )
