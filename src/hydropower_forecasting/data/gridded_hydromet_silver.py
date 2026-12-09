@@ -621,6 +621,8 @@ def build_gridded_hydromet_silver(
         "spatial_method": "WGS84_geodesic_fractional_cell_area_weighted_mean",
         "unit_conversion": "NONE",
         "imputation": "NONE",
+        "builder_module_sha256": sha256_file(Path(__file__)),
+        "builder_contract_version": "1.1.0",
     }
     signature = hashlib.sha256(
         json.dumps(recipe, sort_keys=True, separators=(",", ":")).encode("utf-8")
