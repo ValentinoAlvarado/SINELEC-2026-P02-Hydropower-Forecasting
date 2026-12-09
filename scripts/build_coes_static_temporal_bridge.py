@@ -18,6 +18,7 @@ def main() -> int:
     parser.add_argument("--central-mapping", default="configs/coes_series_static_bridge.yaml")
     parser.add_argument("--unit-mapping", default="configs/coes_series_unit_static_bridge.yaml")
     parser.add_argument("--daily-target", default="data/processed/coes_interval_silver_2018_2026/coes_daily_energy_candidates.csv")
+    parser.add_argument("--unit-identity-bridge", default="data/processed/coes_series_static_bridge_2018_2026/P02_COES_series_unit_static_bridge.csv")
     parser.add_argument("--output-dir", default="data/processed/coes_static_temporal_bridge_2018_2026")
     parser.add_argument("--force", action="store_true")
     args = parser.parse_args()
@@ -30,6 +31,7 @@ def main() -> int:
         ROOT / args.unit_mapping,
         ROOT / args.output_dir,
         daily_target_path=target if target.is_file() else None,
+        unit_identity_bridge_path=ROOT / args.unit_identity_bridge,
         force=args.force,
     )
     print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
