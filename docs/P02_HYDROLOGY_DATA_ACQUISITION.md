@@ -111,6 +111,8 @@ Archivos originales:
 
 El caudal es una **simulación hidrológica** obtenida mediante ARNO/VIC y ruteada con RAPID; el modelo fue calibrado con 43 estaciones de aforo, pero el paquete no contiene las observaciones brutas de esas estaciones. No se etiqueta como caudal observado.
 
+**Alerta de calidad observada en la adquisición #19 (09-dic-2026):** el barrido completo de 195 802 068 valores finitos encontró un mínimo de **−905.796875 m³/s** y cero valores faltantes/no finitos. El conteo exacto de negativos no quedó registrado en ese primer manifiesto; el adaptador ahora lo calcula por bloques y asigna `NEGATIVE_VALUES_REVIEW_REQUIRED` si encuentra alguno. Se preservan los valores originales: no se recortan, no se convierten a cero ni se interpreta su signo sin revisar la metodología de ARNO/VIC y el postprocesamiento RAPID. El producto permanece `panel_eligible=false` hasta resolver la anomalía.
+
 Adquisición reproducible:
 ```powershell
 python scripts/acquire_pisco_arnovic.py --timeout 900
@@ -121,11 +123,11 @@ El adaptador valida:
 - SHA-256 local registrado en el manifiesto;
 - coherencia del encabezado THREDDS `header_info.txt` con 16 436 pasos, 11 913 COMID, `flow` en m³/s y release update 2025;
 - continuidad diaria 1981-01-01 a 2025-12-31, 11 913 COMID únicos y unidad m³/s;
-- lectura completa de la matriz de caudal por bloques y recuento de valores finitos/faltantes;
+- lectura completa de la matriz de caudal por bloques y recuento de valores finitos/faltantes y negativos;
 - integridad SQLite de los GeoPackages, geometría lineal/poligonal y CRS EPSG:4326;
 - coherencia de la caché con un manifiesto previo; no reutiliza RAW sin checksum previo.
 
-GitHub Actions ejecuta este descargador y publica los tres binarios originales y sus manifiestos como artifact:
+GitHub Actions ejecuta este descargador y publica los cuatro componentes originales (encabezado, NetCDF y dos GeoPackages) y sus manifiestos como artifact:
 `p02-senamhi-pisco-arnovic-v1-1-<run_id>`.
 
 **Límite científico:** COMID no es un identificador de cuenca COES ni de central. La asociación tramo/cuenca→central requiere conectividad aguas arriba, topología y evidencia hidráulica; ni el nombre parecido ni la estación más cercana son suficientes. `available_at` de la versión histórica no está establecido. Por eso el producto se admite como covariable retrospectiva candidata, no como observación ni como feature causal hasta validar vintage y crosswalk.
