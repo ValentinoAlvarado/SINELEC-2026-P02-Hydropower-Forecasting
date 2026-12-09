@@ -376,3 +376,10 @@ python scripts/build_coes_wide_silver.py --config configs/coes_wide_silver_2018_
 ```
 
 The audit should report 309,696 timestamp rows if the reported endpoints have complete 15-minute cadence and no gaps or overlaps. Verify that count and the five partition boundaries in the generated Bronze manifest. The audit establishes structure, not unit/statistic/plant identity. If all 96 readings are verified as interval-average active power in MW, the conditional daily energy equation is `MWh/day = 0.25 × sum(96 quarter-hour MW values)`. Keep Gold and training blocked until measurement semantics, interval convention, point-to-unit-to-plant mapping and parent/child duplicate prevention are proven. The detailed scope note is `docs/evidence/COES_WIDE_EXPORTS_FULL_PERIOD_2018_2026.md`.
+
+
+## PISCOp y ERA5-Land: procesamiento espacial por cuenca
+
+Los adquisidores existentes conservan los originales NetCDF y sus manifiestos. El nuevo procesador genera Silver por cuenca con pesos de área geodésica, verificaciones SHA-256, control de cobertura espacial, agregación temporal explícita y caché reproducible. Consulte [docs/GRIDDED_HYDROMET_SILVER.md](docs/GRIDDED_HYDROMET_SILVER.md).
+
+No se incluyen polígonos ficticios: el AOI debe construirse con geometrías oficiales en WGS84. Tampoco se infiere un vínculo cuenca–central ni la disponibilidad histórica de un producto. Todos los resultados quedan sin autorización para entrenamiento hasta cerrar esas compuertas.

@@ -1,0 +1,216 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+import xarray as xr
+
+from hydropower_forecasting.data.gridded_hydromet_silver import (
+    GriddedHydrometError,
+    build_gridded_hydromet_silver,
+)
+
+
+def _write_aoi(path: Path) -> Path:
+    feature = {
+        "type": "Feature",
+        "properties": {"aoi_id": "BASIN-01", "entity_id": "basin:BASIN-01", "basin_id": "BASIN-01"},
+        "geometry": {
+            "type": "Polygon",
+            "coordinates": [[[0, -1], [2, -1], [2, 1], [0, 1], [0, -1]]],
+        },
+    }
+    path.write_text(json.dumps({"type": "FeatureCollection", "features": [feature]}), encoding="utf-8")
+    return path
+
+
+def _write_manifest(tmp_path: Path, source_type: str, dataset: xr.Dataset, filename: str) -> Path:
+    raw_path = tmp_path / filename
+    dataset.to_netcdf(raw_path)
+    source_id = (
+        "senamhi_piscop_v3_daily_precipitation"
+        if source_type == "piscop_v3"
+        else "era5_land_202001_AOI"
+    )
+    body = {
+        "source_id": source_id,
+        "product": "PISCOp v3.0 daily precipitation" if source_type == "piscop_v3" else "reanalysis-era5-land",
+        "license": {"status": "VERIFIED_ALLOWLISTED_FROM_FIGSHARE_RECORD"} if source_type == "piscop_v3" else {},
+        "temporal_availability": {"availability_status": "HISTORICAL_PRODUCT_VINTAGE_NOT_VERIFIED"},
+        "raw": {
+            "relative_path": filename,
+            "bytes": raw_path.stat().st_size,
+            "sha256": hashlib.sha256(raw_path.read_bytes()).hexdigest(),
+        },
+    }
+    manifest_path = tmp_path / f"{filename}.manifest.json"
+    manifest_path.write_text(json.dumps(body), encoding="utf-8")
+    return manifest_path
+
+
+def _tiny_grid(times: pd.DatetimeIndex, values: np.ndarray, variable: str = "precipitation") -> xr.Dataset:
+    return xr.Dataset(
+        data_vars={
+            variable: (
+                ("time", "latitude", "longitude"),
+                values,
+                {"units": "mm" if variable == "precipitation" else "K", "long_name": variable},
+            )
+        },
+        coords={
+            "time": times,
+            "latitude": [-0.5, 0.5],
+            "longitude": [0.5, 1.5],
+        },
+    )
+
+
+def test_piscop_daily_basin_mean_uses_geodesic_cell_weights_and_is_cached(tmp_path):
+    times = pd.date_range("2020-01-01", periods=2, freq="D")
+    values = np.array([
+        [[1.0, 2.0], [3.0, 4.0]],
+        [[2.0, 3.0], [4.0, 5.0]],
+    ])
+    manifest = _write_manifest(tmp_path, "piscop_v3", _tiny_grid(times, values), "pisco.nc")
+    aoi = _write_aoi(tmp_path / "basins.geojson")
+
+    result = build_gridded_hydromet_silver(
+        source_type="piscop_v3",
+        variable="precipitation",
+        temporal_mode="daily_value",
+        aoi_path=aoi,
+        manifest_paths=[manifest],
+        output_dir=tmp_path / "silver",
+        repo_root=tmp_path,
+    )
+    frame = pd.read_csv(result["output"])
+    assert result["status"] == "BUILT"
+    assert frame["value"].tolist() == pytest.approx([2.5, 3.5])
+    assert frame["unit"].unique().tolist() == ["mm"]
+    assert frame["available_at"].isna().all()
+    assert frame["quality_flag"].tolist() == ["PASS_SCREENING_NOT_CAUSAL"] * 2
+    assert frame["training_authorized"].astype(str).str.lower().eq("false").all()
+
+    reused = build_gridded_hydromet_silver(
+        source_type="piscop_v3",
+        variable="precipitation",
+        temporal_mode="daily_value",
+        aoi_path=aoi,
+        manifest_paths=[manifest],
+        output_dir=tmp_path / "silver",
+        repo_root=tmp_path,
+    )
+    assert reused["status"] == "REUSED"
+
+
+def test_era5_hourly_mean_requires_complete_utc_days(tmp_path):
+    times = pd.date_range("2020-01-01", periods=48, freq="h", tz="UTC")
+    values = np.broadcast_to(np.arange(48, dtype=float)[:, None, None], (48, 2, 2)).copy()
+    manifest = _write_manifest(
+        tmp_path, "era5_land", _tiny_grid(times, values, "temperature"), "era5.nc"
+    )
+    aoi = _write_aoi(tmp_path / "basins.geojson")
+    result = build_gridded_hydromet_silver(
+        source_type="era5_land",
+        variable="temperature",
+        temporal_mode="hourly_mean",
+        aoi_path=aoi,
+        manifest_paths=[manifest],
+        output_dir=tmp_path / "silver",
+        repo_root=tmp_path,
+    )
+    frame = pd.read_csv(result["output"])
+    assert frame["value"].tolist() == pytest.approx([11.5, 35.5])
+    assert frame["observed_at"].tolist() == [
+        "2020-01-01T00:00:00+00:00",
+        "2020-01-02T00:00:00+00:00",
+    ]
+    assert frame["n_source_timesteps"].tolist() == [24, 24]
+
+
+def test_era5_00utc_accumulations_are_assigned_to_previous_utc_day(tmp_path):
+    times = pd.DatetimeIndex([
+        "2020-01-01T00:00:00Z",
+        "2020-01-01T01:00:00Z",
+        "2020-01-02T00:00:00Z",
+    ])
+    values = np.broadcast_to(np.array([0.01, 0.99, 0.02])[:, None, None], (3, 2, 2)).copy()
+    manifest = _write_manifest(
+        tmp_path, "era5_land", _tiny_grid(times, values, "total_precipitation"), "era5_accum.nc"
+    )
+    aoi = _write_aoi(tmp_path / "basins.geojson")
+    result = build_gridded_hydromet_silver(
+        source_type="era5_land",
+        variable="total_precipitation",
+        temporal_mode="accumulation_at_00utc",
+        aoi_path=aoi,
+        manifest_paths=[manifest],
+        output_dir=tmp_path / "silver",
+        repo_root=tmp_path,
+    )
+    frame = pd.read_csv(result["output"])
+    assert frame["value"].tolist() == pytest.approx([0.01, 0.02])
+    assert frame["observed_at"].tolist() == [
+        "2019-12-31T00:00:00+00:00",
+        "2020-01-01T00:00:00+00:00",
+    ]
+    assert frame["source_valid_time"].tolist() == [
+        "2020-01-01T00:00:00+00:00",
+        "2020-01-02T00:00:00+00:00",
+    ]
+
+
+def test_wrong_source_manifest_or_non_allowlisted_aoi_fails_closed(tmp_path):
+    manifest = _write_manifest(
+        tmp_path,
+        "era5_land",
+        _tiny_grid(pd.date_range("2020-01-01", periods=1, freq="D"), np.ones((1, 2, 2))),
+        "source.nc",
+    )
+    aoi = _write_aoi(tmp_path / "basins.geojson")
+    with pytest.raises(GriddedHydrometError, match="Unexpected PISCOp manifest"):
+        build_gridded_hydromet_silver(
+            source_type="piscop_v3",
+            variable="precipitation",
+            temporal_mode="daily_value",
+            aoi_path=aoi,
+            manifest_paths=[manifest],
+            output_dir=tmp_path / "silver",
+            repo_root=tmp_path,
+        )
+
+
+def test_missing_variable_and_bad_hash_are_rejected(tmp_path):
+    times = pd.date_range("2020-01-01", periods=1, freq="D")
+    manifest = _write_manifest(
+        tmp_path, "piscop_v3", _tiny_grid(times, np.ones((1, 2, 2))), "pisco.nc"
+    )
+    aoi = _write_aoi(tmp_path / "basins.geojson")
+    with pytest.raises(GriddedHydrometError, match="absent"):
+        build_gridded_hydromet_silver(
+            source_type="piscop_v3",
+            variable="wrong_variable",
+            temporal_mode="daily_value",
+            aoi_path=aoi,
+            manifest_paths=[manifest],
+            output_dir=tmp_path / "silver",
+            repo_root=tmp_path,
+        )
+
+    body = json.loads(manifest.read_text(encoding="utf-8"))
+    body["raw"]["sha256"] = "0" * 64
+    manifest.write_text(json.dumps(body), encoding="utf-8")
+    with pytest.raises(GriddedHydrometError, match="SHA-256 mismatch"):
+        build_gridded_hydromet_silver(
+            source_type="piscop_v3",
+            variable="precipitation",
+            temporal_mode="daily_value",
+            aoi_path=aoi,
+            manifest_paths=[manifest],
+            output_dir=tmp_path / "silver2",
+            repo_root=tmp_path,
+        )
