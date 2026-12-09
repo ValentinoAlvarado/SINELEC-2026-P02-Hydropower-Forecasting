@@ -1,0 +1,133 @@
+version: 1
+project: SINELEC-2026-P02
+timezone: America/Lima
+purpose: daily_hydropower_forecasting_covariates
+policy:
+  preserve_source_native_ids: true
+  require_source_record_id: true
+  require_event_time_and_available_at_for_observations: true
+  require_issue_time_and_available_at_for_forecasts: true
+  require_entity_crosswalk_evidence: true
+  nearest_distance_only_is_not_valid: true
+  no_fuzzy_entity_matching: true
+  no_future_observation_features: true
+  forecast_vintages_must_be_preserved: true
+  catalogued_sources_are_not_acquired_data: true
+  training_authorized: false
+sources:
+  ana_snirh:
+    dataset_id: ana_snirh_station_observations
+    source_id: ana_snirh
+    temporal_kind: observation
+    record_id: ana_record_id
+    spatial_id: station_id
+    entity_link_id: basin_id
+    variables: [streamflow, river_level, reservoir_level]
+    temporal_fields: [observed_at, available_at]
+    status: NOT_ACQUIRED
+    notes: Station-to-plant links require hydrographic/documentary evidence.
+  senamhi_station:
+    dataset_id: senamhi_station_observations
+    source_id: senamhi_station
+    temporal_kind: observation
+    record_id: senamhi_record_id
+    spatial_id: station_id
+    entity_link_id: basin_id
+    variables: [precipitation, temperature_max, temperature_min]
+    temporal_fields: [observed_at, available_at]
+    status: AUTHORIZED_EXPORT_REQUIRED
+  piscop_v3:
+    dataset_id: senamhi_piscop_v3_daily_precipitation
+    source_id: piscop_v3
+    temporal_kind: observation
+    record_id: grid_cell_date
+    spatial_id: grid_cell_id
+    entity_link_id: basin_id
+    variables: [precipitation]
+    temporal_fields: [observed_at, available_at]
+    status: LICENSE_AND_ACQUISITION_HOLD
+    notes: Product vintage and actual availability time must be evidenced; daily grid product is not a forecast.
+  piscot_v1_2:
+    dataset_id: piscot_v1_2_daily_temperature
+    source_id: piscot_v1_2
+    temporal_kind: observation
+    record_id: grid_cell_date
+    spatial_id: grid_cell_id
+    entity_link_id: basin_id
+    variables: [temperature_max, temperature_min]
+    temporal_fields: [observed_at, available_at]
+    status: NOT_ACQUIRED
+  piscop_arnovic_v1_1:
+    dataset_id: pisco_arnovic_v1_1_simulated_streamflow
+    source_id: pisco_arnovic_v1_1
+    temporal_kind: observation
+    record_id: river_reach_date
+    spatial_id: river_reach_id
+    entity_link_id: basin_id
+    variables: [simulated_mean_daily_streamflow]
+    temporal_fields: [observed_at, available_at]
+    status: NOT_ACQUIRED
+    notes: Simulated hydrology; never label as gauge observation.
+  era5_land:
+    dataset_id: era5_land_reanalysis
+    source_id: era5_land
+    temporal_kind: observation
+    record_id: grid_cell_valid_time
+    spatial_id: grid_cell_id
+    entity_link_id: basin_id
+    variables: [temperature_2m, total_precipitation, total_evaporation, potential_evaporation, runoff, wind_u10, wind_v10]
+    temporal_fields: [observed_at, available_at]
+    status: CDS_CREDENTIALS_AND_AOI_HOLD
+    notes: Reanalysis, not forecast. Retrospective values only usable after documented availability.
+  sm2rain_ascat:
+    dataset_id: sm2rain_ascat_v2_1_2
+    source_id: sm2rain_ascat
+    temporal_kind: observation
+    record_id: grid_cell_date
+    spatial_id: grid_cell_id
+    entity_link_id: basin_id
+    variables: [satellite_precipitation]
+    temporal_fields: [observed_at, available_at]
+    status: DEFERRED
+  gsmap:
+    dataset_id: gsmap_v8
+    source_id: gsmap
+    temporal_kind: observation
+    record_id: grid_cell_valid_time
+    spatial_id: grid_cell_id
+    entity_link_id: basin_id
+    variables: [precipitation]
+    temporal_fields: [observed_at, available_at]
+    status: JAXA_ACCESS_HOLD
+  imerg:
+    dataset_id: imerg_v07
+    source_id: imerg
+    temporal_kind: observation
+    record_id: grid_cell_valid_time
+    spatial_id: grid_cell_id
+    entity_link_id: basin_id
+    variables: [precipitation_rate, precipitationCal]
+    temporal_fields: [observed_at, available_at]
+    status: EARTHDATA_ACCESS_AND_VINTAGE_HOLD
+    notes: Early, Late and Final are distinct product vintages and require distinct dataset IDs/manifests.
+  seas5:
+    dataset_id: ecmwf_seas5_forecast
+    source_id: seas5
+    temporal_kind: forecast
+    record_id: model_run_member_grid_valid_time
+    spatial_id: grid_cell_id
+    entity_link_id: basin_id
+    variables: [total_precipitation, temperature_2m, runoff_if_available]
+    temporal_fields: [forecast_issue_at, available_at, ensemble_member, valid_time]
+    status: ARCHIVE_VINTAGE_RELEVANCE_HOLD
+    notes: Keep issue date, lead, member and vintage; never merge by valid date alone.
+  coes_daily_target:
+    dataset_id: coes_official_daily_generation
+    source_id: coes
+    temporal_kind: target
+    record_id: coes_measurement_point_date
+    spatial_id: measurement_point_id
+    entity_link_id: canonical_plant_id
+    variables: [generation_energy_mwh]
+    temporal_fields: [target_date, available_at]
+    status: TARGET_IDENTITY_AND_QUANTITY_HOLD
