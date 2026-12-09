@@ -25,7 +25,7 @@ PISCOp and ERA5-Land have the separate gridded-to-basin route in scripts/build_g
 
 ## Gridded PISCOp / ERA5-Land basin Silver
 
-The GeoJSON AOI passed to scripts/build_gridded_hydromet_silver.py must provide, for every feature, entity_id, basin_id, aoi_id (or basin_id), crosswalk_id, crosswalk_version, crosswalk_evidence_ref, and entity_mapping_method. The builder preserves:
+The GeoJSON AOI passed to scripts/build_gridded_hydromet_silver.py must provide, for every feature, entity_id, basin_id, aoi_id (or basin_id), crosswalk_id, crosswalk_version, crosswalk_evidence_ref, and entity_mapping_method. Here, entity_id is the canonical join value that must match the target panel's basin_id column; basin_id preserves the source-native hydrographic identifier; aoi_id identifies the polygon used for spatial aggregation. These three identifiers are retained separately. The builder preserves:
 
 - the registry dataset_id and source_id;
 - one deterministic source_record_id per basin, variable, source valid time and RAW checksum;
