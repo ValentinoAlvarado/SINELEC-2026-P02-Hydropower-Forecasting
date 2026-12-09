@@ -99,10 +99,16 @@ canónicos de producto/versión están en `configs/daily_external_sources.yaml`.
   candidatos; `scripts/acquire_ana_hydrographic_units.py` descarga los polígonos
   Pfafstetter. Ninguno contiene series de aforo. Las observaciones históricas ANA siguen
   sujetas a exportación/acceso ONRH/SADHO por estación y parámetro.
-- **SENAMHI observacional:** el nuevo Observatorio expone WFS de acceso libre para capas
-  espaciales, pero la API REST de series requiere cuenta aprobada, API key y autorización
-  de la IP pública de origen. Las credenciales personales no se almacenan en Git.
-  El importador de exports autorizados sigue disponible para datos de estación.
+- **SENAMHI observacional:** se dispone de dos vías. La API REST del Observatorio
+  requiere cuenta aprobada, API key e IP pública autorizada. Para adquisición local,
+  Garúa 0.32.0 abre el navegador de Windows y descarga el CSV oficial de la estación:
+  instalar con `python -m pip install "garua==0.32.0"`, buscar el código con
+  `garua --search <nombre>` y ejecutar
+  `python scripts/acquire_senamhi_garua_export.py --station <CODIGO> --metadata <JSON>`.
+  La guía y plantilla están en `docs/SENAMHI_GARUA_STATION_OBSERVATIONS.md` y
+  `templates/senamhi_garua_request_template.json`. El wrapper conserva el CSV RAW y su
+  SHA-256. Cualquier desafío Turnstile se resuelve manualmente en el navegador local;
+  no hay bypass automatizado.
 - **ERA5-Land:** el workflow `.github/workflows/era5-land-acquisition.yml` ya permite
   adquisición por CDS API, pero requiere el secret `CDSAPI_KEY`, aceptación manual de
   términos y un AOI/periodo/variables aprobados.
