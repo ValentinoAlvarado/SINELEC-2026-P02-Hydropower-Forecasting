@@ -42,8 +42,10 @@ sources:
     variables: [streamflow, river_level, reservoir_level]
     temporal_fields: [observed_at, available_at]
     max_event_age: null  # Set only after reviewing cadence and release latency.
-    status: NOT_ACQUIRED
-    notes: Station-to-basin/plant links require hydrographic and documentary evidence. Keep gauge observations distinct from modelled streamflow.
+    status: ONRH_SADHO_HISTORICAL_EXPORT_OR_APPROVED_ACCESS_REQUIRED
+    access_portal: "https://snirh.ana.gob.pe/onrh/Reportes.aspx?R=PRIOS"
+    operational_system: "https://snirh.ana.gob.pe/sadho/"
+    notes: ONRH exposes public hydrological reports and reservoir reports, while station-level operational SADHO records require a source-native export/access path. No observed ANA series is acquired by the station catalogue or basin polygon jobs. Preserve station/parameter, units, event time, publication time and source revision; do not substitute simulated PISCO-ARNOVIC flow. Station-to-basin/plant links require hydrographic and documentary evidence.
 
   senamhi_station:
     dataset_id: senamhi_station_observations
@@ -58,7 +60,10 @@ sources:
     variables: [precipitation, temperature_max, temperature_min]
     temporal_fields: [observed_at, available_at]
     max_event_age: null  # Set only after reviewing cadence and release latency.
-    status: AUTHORIZED_EXPORT_REQUIRED
+    status: APPROVED_OBSERVATORY_ACCOUNT_API_KEY_AND_PUBLIC_IP_ALLOWLIST_REQUIRED
+    access_portal: "https://observatorio.senamhi.gob.pe/investigadores/"
+    interoperability_manual: "https://observatorio.senamhi.gob.pe/investigadores/interoperabilidad/guia/"
+    notes: Historical station observations are exposed through the SENAMHI Observatory REST API. The API requires an approved account, API key in the apikey header and registered public caller IP. Public WFS layers are downloadable without a key but are station/geospatial catalogues, not historical observations. Do not mark station observations acquired until actual station-variable-date records and their publication metadata are stored.
 
   piscop_v3:
     dataset_id: senamhi_piscop_v3_daily_precipitation
@@ -75,12 +80,35 @@ sources:
     variables: [precipitation]
     temporal_fields: [observed_at, available_at]
     max_event_age: null  # Set only after reviewing cadence and release latency.
-    status: PUBLIC_DATASET_NOT_ACQUIRED_RETROSPECTIVE_ONLY
+    status: PUBLIC_NETCDF_ACQUISITION_WORKFLOW_ENABLED_RETROSPECTIVE_ONLY
     publication_date: "2026-05-28"
     coverage: "1981-01-01/2025-12-31"
     spatial_resolution_degrees: 0.1
     source_record_url: "https://doi.org/10.6084/m9.figshare.32411886.v2"
-    notes: Public NetCDF release is documented in the 2026-11-17 PISCOp v3.0 paper. Acquisition still requires the script to verify exact Figshare version, file checksum and file-level license. Do not backdate available_at; values cannot be treated as historically available at 2018-2025 forecast origins merely because the NetCDF covers those years. Retrospective diagnostic/ablation only until vintage availability is demonstrated.
+    notes: Public NetCDF acquisition is automated by .github/workflows/p02-public-hydromet-acquisition.yml and scripts/acquire_piscop_v3.py. The source adapter verifies Figshare DOI/version, file-level license, byte count, MD5, NetCDF daily axis and 1981-2025 coverage; GitHub Actions uploads the original and manifest as a downloadable artifact. Do not backdate available_at; coverage alone does not prove historical availability at 2018-2025 forecast origins. Retrospective diagnostic/ablation only until vintage availability is demonstrated.
+
+  pisco_arnovic_v1_1:
+    dataset_id: senamhi_pisco_arnovic_v1_1_daily_simulated_streamflow
+    source_id: pisco_arnovic_v1_1
+    product_version: "1.1"
+    temporal_kind: observation
+    data_class: time_varying
+    panel_eligible: false
+    product_class: hydrological_model_simulation
+    record_id_recipe: model_version + comid + valid_date + product_revision
+    spatial_id: comid
+    panel_spatial_id_types: [river_reach_id, basin_aoi_id]
+    entity_link_id: basin_id
+    variables: [simulated_daily_discharge]
+    quantity_unit: m3/s
+    temporal_fields: [observed_at, available_at]
+    max_event_age: null
+    status: PUBLIC_HYDROSHARE_ACQUISITION_WORKFLOW_ENABLED_RETROSPECTIVE_ONLY
+    source_record_url: "https://www.hydroshare.org/resource/f723d6c762ca45b6936dd9489bc44842/"
+    license: "CC BY 4.0"
+    coverage: "1981-01-01/2020-12-31"
+    spatial_support: "11913 river reaches identified by COMID"
+    notes: Daily discharge simulated by ARNO/VIC and routed by RAPID; calibration uses 43 gauges but the raw gauge observations are not included. Acquisition script validates NetCDF dimensions/time/units and river/catchment GeoPackages, then stores original binaries and SHA-256 manifests in GitHub Actions artifact. COMID-to-COES plant/basin crosswalk and operational availability vintage remain HOLD. Never label as observed station discharge.
 
   piscot_v1_2:
     dataset_id: piscot_v1_2_daily_temperature
@@ -129,7 +157,7 @@ sources:
     variables: [temperature_2m, total_precipitation, total_evaporation, potential_evaporation, runoff, wind_u10, wind_v10]
     temporal_fields: [observed_at, available_at]
     max_event_age: null  # Set only after reviewing cadence and release latency.
-    status: CDS_CREDENTIALS_AND_AOI_HOLD
+    status: CDSAPI_TOKEN_MANUAL_TERMS_ACCEPTANCE_AND_APPROVED_AOI_REQUIRED
     notes: Reanalysis, not forecast. Historical values are not automatically available in real time; use only with documented release/vintage availability or classify as retrospective analysis.
 
   sm2rain_ascat:
