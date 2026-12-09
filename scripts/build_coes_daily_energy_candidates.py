@@ -1,10 +1,9 @@
-"""Build daily energy candidates from an existing COES 15-minute Silver panel.
+"""Build daily energy candidates only after explicit COES semantics are verified.
 
-The script never reacquires or rebuilds RAW/BRONZE/SILVER. It reads the existing
-Silver panel and derives a candidate daily MWh value only for complete 96-slot
-days, using the project formula E_D = 0.25 * sum(P_i). The assumption that each
-P_i is interval-average MW is recorded explicitly; entity identity and boundary
-remain unapproved.
+Without a reviewed semantics manifest, complete 96-slot days remain HOLD and no
+MWh value is calculated. Energy registers are summed after unit conversion;
+interval-average active power is integrated over 0.25 hours. This script never
+authorizes Gold or training and never assigns an official entity identity.
 """
 from __future__ import annotations
 
@@ -18,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 SILVER_DEFAULT = Path("data/processed/coes_interval_silver_2018_2026")
@@ -71,6 +71,75 @@ def _read_verified_silver(silver_dir: Path) -> tuple[Path, Path, dict[str, Any]]
     return panel_path, daily_path, manifest
 
 
+def _load_verified_semantics(path: str | Path | None) -> dict[str, Any] | None:
+    """Load a human-reviewed source semantics contract; never infer defaults."""
+    if path is None:
+        return None
+    semantics_path = Path(path).expanduser().resolve()
+    if not semantics_path.is_file():
+        raise FileNotFoundError(f"COES semantics manifest does not exist: {semantics_path}")
+    payload = yaml.safe_load(semantics_path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError("COES semantics manifest must be a YAML/JSON object.")
+
+    required = (
+        "review_status", "parameter_id", "parameter_label", "information_type",
+        "parameter_class", "quantity_unit", "interval_minutes", "intervals_per_day",
+        "timestamp_timezone", "timestamp_semantics", "operating_day_rule",
+        "parameter_evidence_ref", "unit_evidence_ref", "measurement_boundary",
+        "measurement_boundary_status", "measurement_boundary_evidence_ref",
+        "reviewer", "reviewed_at",
+    )
+    missing = [name for name in required if payload.get(name) in (None, "")]
+    if missing:
+        raise ValueError("COES semantics manifest is incomplete; missing: " + ", ".join(missing))
+    if str(payload["review_status"]).upper() != "VERIFIED":
+        raise ValueError("COES semantics manifest must have review_status=VERIFIED.")
+    if str(payload["information_type"]).strip().casefold() != "active":
+        raise ValueError("Only an explicitly selected active-information parameter can define generation.")
+    parameter_class = str(payload["parameter_class"]).strip().upper()
+    unit = str(payload["quantity_unit"]).strip()
+    allowed = {
+        "ACTIVE_ENERGY_DELIVERED": {"Wh", "kWh", "MWh"},
+        "AVERAGE_ACTIVE_POWER_DELIVERED": {"kW", "MW"},
+    }
+    if parameter_class not in allowed or unit not in allowed[parameter_class]:
+        raise ValueError(
+            f"Incompatible parameter_class/quantity_unit: {parameter_class!r}/{unit!r}."
+        )
+    if int(payload["interval_minutes"]) != 15 or int(payload["intervals_per_day"]) != 96:
+        raise ValueError("The approved COES target contract requires 96 unique 15-minute intervals.")
+    if str(payload["timestamp_timezone"]) != "America/Lima":
+        raise ValueError("COES timestamp_timezone must be explicitly verified as America/Lima.")
+    if str(payload["timestamp_semantics"]).upper() != "END_OF_INTERVAL":
+        raise ValueError("COES timestamp_semantics must be END_OF_INTERVAL.")
+    if str(payload["operating_day_rule"]) != "interval_end_minus_15min_calendar_date":
+        raise ValueError("operating_day_rule must be interval_end_minus_15min_calendar_date.")
+    if str(payload["measurement_boundary_status"]).upper() != "VERIFIED":
+        raise ValueError("Measurement boundary must be VERIFIED before deriving a daily target candidate.")
+    for name in (
+        "parameter_evidence_ref", "unit_evidence_ref",
+        "measurement_boundary_evidence_ref",
+    ):
+        if not str(payload[name]).strip():
+            raise ValueError(f"{name} must point to primary source evidence.")
+    try:
+        reviewed_at = pd.Timestamp(payload["reviewed_at"])
+    except (TypeError, ValueError) as exc:
+        raise ValueError("reviewed_at must be an ISO-8601 timestamp with a UTC offset.") from exc
+    if reviewed_at.tzinfo is None:
+        raise ValueError("reviewed_at must include an explicit UTC offset.")
+    payload["_semantics_path"] = str(semantics_path)
+    payload["_semantics_sha256"] = sha256_file(semantics_path)
+    return payload
+
+
+def _energy_to_mwh_factor(semantics: dict[str, Any]) -> float:
+    if semantics["parameter_class"] == "ACTIVE_ENERGY_DELIVERED":
+        return {"MWh": 1.0, "kWh": 1e-3, "Wh": 1e-6}[semantics["quantity_unit"]]
+    return {"MW": 0.25, "kW": 0.00025}[semantics["quantity_unit"]]
+
+
 def _candidate_cache_valid(
     output_path: Path, manifest_path: Path, input_hashes: dict[str, str]
 ) -> bool:
@@ -80,7 +149,7 @@ def _candidate_cache_valid(
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         return (
             manifest.get("input_sha256") == input_hashes
-            and manifest.get("formula") == "generation_energy_mwh_candidate = 0.25 * sum(96 interval-average MW values)"
+            and manifest.get("derivation_contract") == "P02_COES_DAILY_ENERGY_CANDIDATE_V2"
             and _artifact_is_valid(output_path.parent, manifest.get("output", {}))
         )
     except (OSError, ValueError, TypeError, json.JSONDecodeError):
@@ -91,16 +160,21 @@ def build_daily_energy_candidates(
     silver_dir: str | Path = ROOT / SILVER_DEFAULT,
     output_dir: str | Path | None = None,
     force: bool = False,
+    semantics_manifest: str | Path | None = None,
 ) -> dict[str, Any]:
     silver_dir = Path(silver_dir).expanduser().resolve()
     output_dir = Path(output_dir).expanduser().resolve() if output_dir else silver_dir
     output_dir.mkdir(parents=True, exist_ok=True)
     panel_path, daily_path, silver_manifest = _read_verified_silver(silver_dir)
 
+    semantics = _load_verified_semantics(semantics_manifest)
     input_hashes = {
         panel_path.name: sha256_file(panel_path),
         daily_path.name: sha256_file(daily_path),
         "silver_manifest.json": sha256_file(silver_dir / "silver_manifest.json"),
+        "semantics_manifest": (
+            semantics["_semantics_sha256"] if semantics is not None else "NOT_PROVIDED"
+        ),
     }
     output_path = output_dir / "coes_daily_energy_candidates.csv"
     manifest_path = output_dir / "coes_daily_energy_candidates_manifest.json"
@@ -139,7 +213,7 @@ def build_daily_energy_candidates(
     ))
     eligible = {
         key for key, is_complete, n_negative in zip(keys, complete, negative)
-        if is_complete and n_negative == 0
+        if is_complete and n_negative == 0 and semantics is not None
     }
     sums: dict[tuple[str, str], float] = {key: 0.0 for key in eligible}
     counts: dict[tuple[str, str], int] = {key: 0 for key in eligible}
@@ -188,11 +262,13 @@ def build_daily_energy_candidates(
             status = "HOLD_INCOMPLETE_96_INTERVAL_DAY"
         elif n_negative > 0:
             status = "HOLD_NEGATIVE_INTERVAL_REVIEW"
+        elif semantics is None:
+            status = "HOLD_SOURCE_SEMANTICS_NOT_VERIFIED"
         elif interval_count != 96:
             status = "HOLD_PANEL_COUNT_MISMATCH"
         else:
-            energy = sums[key] * 0.25
-            status = "FORMULA_APPLIED_96_INTERVAL_AVERAGE_MW_ASSUMPTION"
+            energy = sums[key] * _energy_to_mwh_factor(semantics)
+            status = "DERIVED_CANDIDATE_FROM_VERIFIED_INTERVAL_SEMANTICS"
         records.append({
             "candidate_entity_id": key[0],
             "source_series_id": key[0],
@@ -203,10 +279,24 @@ def build_daily_energy_candidates(
             "negative_intervals": n_negative,
             "complete_96_unique_regular_valid_intervals": bool(is_complete),
             "derivation_status": status,
-            "formula": "0.25 * sum(P_i)",
-            "interval_statistic_assumption": "P_i is interval-average active power in MW over 15 minutes",
+            "parameter_id": semantics.get("parameter_id") if semantics else "",
+            "parameter_label": semantics.get("parameter_label") if semantics else "",
+            "parameter_class": semantics.get("parameter_class") if semantics else "UNVERIFIED",
+            "source_quantity_unit": semantics.get("quantity_unit") if semantics else "UNVERIFIED",
+            "measurement_boundary": semantics.get("measurement_boundary") if semantics else "UNVERIFIED",
+            "formula": (
+                "sum(interval_active_energy) with unit conversion"
+                if semantics and semantics["parameter_class"] == "ACTIVE_ENERGY_DELIVERED"
+                else (
+                    "0.25 * sum(interval_average_power_MW)"
+                    if semantics else "NOT_DERIVED"
+                )
+            ),
             "entity_identity_status": "UNMAPPED_CANDIDATE_SERIES",
-            "measurement_boundary_status": "UNVERIFIED",
+            "measurement_boundary_status": (
+                semantics.get("measurement_boundary_status", "UNVERIFIED")
+                if semantics else "UNVERIFIED"
+            ),
             "gold_authorized": False,
             "training_authorized": False,
         })
@@ -220,16 +310,39 @@ def build_daily_energy_candidates(
         "sha256": sha256_file(output_path),
     }
     result = {
-        "dataset_id": "P02_COES_DAILY_ENERGY_FORMULA_CANDIDATES",
+        "dataset_id": "P02_COES_DAILY_ENERGY_CANDIDATES",
+        "derivation_contract": "P02_COES_DAILY_ENERGY_CANDIDATE_V2",
         "created_from_existing_silver": True,
         "rows": len(frame),
         "derived_rows": derived_rows,
         "held_rows": len(frame) - derived_rows,
-        "formula": "generation_energy_mwh_candidate = 0.25 * sum(96 interval-average MW values)",
-        "assumption": "Each source value is interval-average active power in MW over an exact 15-minute interval.",
+        "semantics_status": "VERIFIED" if semantics else "HOLD_SOURCE_SEMANTICS_NOT_VERIFIED",
+        "derivation": (
+            {
+                "parameter_id": semantics["parameter_id"],
+                "parameter_label": semantics["parameter_label"],
+                "parameter_class": semantics["parameter_class"],
+                "quantity_unit": semantics["quantity_unit"],
+                "timezone": semantics["timestamp_timezone"],
+                "timestamp_semantics": semantics["timestamp_semantics"],
+                "operating_day_rule": semantics["operating_day_rule"],
+                "measurement_boundary": semantics["measurement_boundary"],
+                "evidence_refs": {
+                    "parameter": semantics["parameter_evidence_ref"],
+                    "unit": semantics["unit_evidence_ref"],
+                    "measurement_boundary": semantics["measurement_boundary_evidence_ref"],
+                },
+                "semantics_manifest_sha256": semantics["_semantics_sha256"],
+                "formula": (
+                    "sum(interval_active_energy) with unit conversion"
+                    if semantics["parameter_class"] == "ACTIVE_ENERGY_DELIVERED"
+                    else "0.25 * sum(interval_average_power_MW)"
+                ),
+            } if semantics else None
+        ),
         "interval_completeness": "96 unique regular numeric intervals required; no partial sums or imputation.",
         "identity_status": "UNMAPPED_CANDIDATE_SERIES",
-        "measurement_boundary_status": "UNVERIFIED",
+        "available_at_status": "NOT_ESTABLISHED",
         "gold_authorized": False,
         "training_authorized": False,
         "input_sha256": input_hashes,
@@ -245,8 +358,17 @@ def main() -> int:
     parser.add_argument("--silver-dir", default=str(SILVER_DEFAULT))
     parser.add_argument("--output-dir", default=None)
     parser.add_argument("--force", action="store_true", help="Rebuild even when the candidate cache is valid.")
+    parser.add_argument(
+        "--semantics-manifest",
+        type=Path,
+        default=None,
+        help="Human-reviewed YAML/JSON contract. Without it, values are not converted to MWh.",
+    )
     args = parser.parse_args()
-    result = build_daily_energy_candidates(args.silver_dir, args.output_dir, force=args.force)
+    result = build_daily_energy_candidates(
+        args.silver_dir, args.output_dir, force=args.force,
+        semantics_manifest=args.semantics_manifest,
+    )
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
 
