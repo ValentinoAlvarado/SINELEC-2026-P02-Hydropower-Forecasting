@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Acquire COES plant and generating-unit technical sheets, preserving raw evidence.
 
-Central sheets are seeded by configs/coes_hydro_technical_sheets.json (idFicha=31).
-The central detail HTML exposes unit links such as verDetalle('32', '24348'); the
-script discovers those IDs and acquires the corresponding unit sheets dynamically.
+Central sheets use idFicha=31. Their structured ListaEquipo collection exposes
+child equipment through Equipadre/Equicodi and generator abbreviations (G1/GH1).
+Equicodi is proposed as the unit idElemento for ficha idFicha=32, then verified
+against COES' live detail page before its unit JSON is accepted. HTML verDetalle
+parsing remains only as a compatibility fallback.
 
 RAW HTML/JSON and SHA-256 manifests are preserved. CSV outputs are candidates for
 engineering review, not automatically approved AutoGluon static features.
@@ -898,8 +900,8 @@ def extract_all(catalog: dict[str, Any], raw_root: Path, output_dir: Path) -> di
             else "INCOMPLETE_REQUIRES_REVIEW"
         ),
         "unit_discovery_warning": (
-            "No se detectó ninguna unidad generadora para el inventario de centrales. "
-            "La extracción no puede considerarse completa; revisar/actualizar los HTML de origen."
+            "No se detectó ninguna unidad generadora en ListaEquipo ni en los enlaces HTML. "
+            "La extracción no puede considerarse completa; revisar los RAW centrales."
             if unit_discovery_gap else None
         ),
         "warning": "Los valores son candidatos extraídos. Revisar semántica, unidades, granularidad, vigencia y comparabilidad. No promover automáticamente a static_features.",
@@ -1049,7 +1051,6 @@ def acquire_all(catalog: dict[str, Any], raw_root: Path, output_dir: Path,
             )
             for source in ("ListaEquipo", "HTML_LINK_FALLBACK")
         },
-        "unit_ficha_ids_observed": sorted({key[0] for key in unit_associations}),
         "unit_discovery_warning": (
             "No se detectó ninguna unidad generadora en las fichas centrales."
             if elements and not units else None
