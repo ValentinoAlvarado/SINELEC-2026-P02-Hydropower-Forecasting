@@ -54,6 +54,16 @@ WMS: https://idesep.senamhi.gob.pe/geoserver/{workspace}/wms
 WFS: https://idesep.senamhi.gob.pe/geoserver/{workspace}/ows
 ```
 
+La adquisición del inventario geoespacial público del SENAMHI se ejecuta con:
+
+```powershell
+python scripts/acquire_senamhi_station_catalogue.py --max-layers 20 --page-size 1000 --max-features 10000
+```
+
+El adaptador consulta `GetCapabilities` en los servicios WFS oficiales, selecciona capas anunciadas cuyo nombre/título identifique estaciones o información hidrometeorológica, descarga GeoJSON paginado, exige IDs de feature únicos y puntos dentro de EPSG:4326 y conserva los payloads originales. Genera `data/interim/senamhi/senamhi_station_candidates_<run_id>.csv` y `data/manifests/senamhi/senamhi_station_catalogue_wfs.json`.
+
+El catálogo es únicamente geometría y metadata de estaciones. El adaptador no lo convierte en lluvia, caudal, nivel ni temperatura. La capa puede ser usada para priorizar estaciones y construir un crosswalk hidrográfico documentado, pero no para entrenar. Derechos de reutilización del servicio y relación estación→cuenca/central siguen pendientes.
+
 El importador de exports oficiales de series ya está disponible:
 
 ```powershell
