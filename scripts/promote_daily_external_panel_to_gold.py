@@ -289,15 +289,30 @@ def main() -> int:
     parser.add_argument("--output", default="data/processed/coes_gold_daily/gold_daily_forecasting_panel.csv")
     parser.add_argument("--status", default="outputs/coes_gold_daily/forecasting_panel_status.json")
     args = parser.parse_args()
-    report = promote_daily_external_panel(
-        base_gold_path=args.base_gold,
-        base_gold_status_path=args.base_gold_status,
-        origin_targets_path=args.origin_targets,
-        candidate_panel_path=args.candidate_panel,
-        registry_path=args.registry,
-        output_path=args.output,
-        status_path=args.status,
-    )
+    try:
+        report = promote_daily_external_panel(
+            base_gold_path=args.base_gold,
+            base_gold_status_path=args.base_gold_status,
+            origin_targets_path=args.origin_targets,
+            candidate_panel_path=args.candidate_panel,
+            registry_path=args.registry,
+            output_path=args.output,
+            status_path=args.status,
+        )
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        report = {
+            "dataset_id": "P02_COES_GOLD_DAILY_FORECASTING_PANEL",
+            "status": "HOLD",
+            "reason": str(exc),
+            "training_authorized": False,
+        }
+        status_path = Path(args.status)
+        status_path.parent.mkdir(parents=True, exist_ok=True)
+        status_path.write_text(
+            json.dumps(report, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8"
+        )
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 2
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0
 
