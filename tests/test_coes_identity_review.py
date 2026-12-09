@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pandas as pd
 import yaml
 
@@ -128,3 +130,23 @@ def test_configured_rule_must_reference_documented_crosswalk_group(tmp_path):
         assert "absent from the official crosswalk sample" in str(exc)
     else:
         raise AssertionError("Expected missing evidence group to be rejected")
+
+def test_repository_identity_rules_reference_documented_crosswalk_groups():
+    """Keep production regex rules synchronized with the documentary CSV keys."""
+    root = Path(__file__).resolve().parents[1]
+    crosswalk_path = root / "data" / "reference" / "coes_official_crosswalk_sample_2026-12-08.csv"
+    rules_path = root / "configs" / "coes_series_identity_candidate_rules.yaml"
+
+    crosswalk = pd.read_csv(crosswalk_path, keep_default_na=False)
+    config = yaml.safe_load(rules_path.read_text(encoding="utf-8"))
+
+    documented_groups = set(crosswalk["candidate_group"].astype(str))
+    configured_groups = {
+        str(rule["candidate_group"]) for rule in config["rules"]
+    }
+
+    assert configured_groups <= documented_groups, (
+        "Identity rules reference candidate_group values absent from the "
+        f"official crosswalk sample: {sorted(configured_groups - documented_groups)}"
+    )
+
