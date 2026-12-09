@@ -351,6 +351,10 @@ def build_daily_energy_candidates(
             "source_series_id": key[0],
             "source_series_label_candidate": row["source_series_label_candidate"],
             "date": key[1],
+            "operating_date_status": (
+                temporal_status_fields["operating_day_rule_status"] if semantics
+                else "UNVERIFIED"
+            ),
             "generation_energy_mwh_candidate": energy,
             "valid_interval_count_in_panel": interval_count,
             "negative_intervals": n_negative,
