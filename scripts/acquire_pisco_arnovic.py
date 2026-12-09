@@ -38,6 +38,8 @@ EXPECTED_FILES = {
         "kind": "catchments",
     },
 }
+EXPECTED_START = "1981-01-01"
+EXPECTED_END = "2020-12-31"
 EXPECTED_TIME_COUNT = 14_610
 EXPECTED_COMID_COUNT = 11_913
 
@@ -94,9 +96,10 @@ def validate_netcdf(path: Path) -> dict[str, Any]:
             raise AcquisitionError("PISCO-ARNOVIC time coordinate is not continuous daily.")
         start = dates[0].isoformat()
         end = dates[-1].isoformat()
-        if start != "1981-01-01" or end != "2020-12-31":
+        if start != EXPECTED_START or end != EXPECTED_END:
             raise AcquisitionError(
-                f"Unexpected time coverage: {start} to {end}; expected 1981-01-01 to 2020-12-31."
+                f"Unexpected time coverage: {start} to {end}; "
+                f"expected {EXPECTED_START} to {EXPECTED_END}."
             )
         if "time" not in flow_var.dimensions or "comid" not in flow_var.dimensions:
             raise AcquisitionError(
