@@ -96,6 +96,28 @@ def promote_daily_external_panel(
         candidate_panel_path.suffix + ".manifest.json"
     )
 
+    inputs = {
+        "base_gold": _fingerprint(base_gold_path),
+        "base_gold_status": _fingerprint(base_gold_status_path),
+        "origin_targets": _fingerprint(origin_targets_path),
+        "candidate_panel": _fingerprint(candidate_panel_path),
+        "candidate_manifest": _fingerprint(candidate_manifest_path),
+        "registry": _fingerprint(registry_path),
+    }
+    if status_path.is_file() and output_path.is_file():
+        try:
+            previous = _read_json(status_path)
+            if (
+                previous.get("status") == "GOLD_FEATURE_PANEL_BUILT_REVIEW_REQUIRED"
+                and previous.get("promotion_contract_version") == 1
+                and previous.get("input_files") == inputs
+                and output_path.stat().st_size == int(previous.get("output_bytes", -1))
+                and sha256_file(output_path) == previous.get("output_sha256")
+            ):
+                return {**previous, "execution_status": "REUSED_VALID_CACHE"}
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            pass
+
     base_status = _read_json(base_gold_status_path)
     if base_status.get("status") != "BUILT" or base_status.get("training_authorized") is not True:
         raise GoldForecastPanelPromotionError(
@@ -240,19 +262,12 @@ def promote_daily_external_panel(
         }
         for feature in sorted(set(feature_columns))
     }
-    inputs = {
-        "base_gold": _fingerprint(base_gold_path),
-        "base_gold_status": _fingerprint(base_gold_status_path),
-        "origin_targets": _fingerprint(origin_targets_path),
-        "candidate_panel": _fingerprint(candidate_panel_path),
-        "candidate_manifest": _fingerprint(candidate_manifest_path),
-        "registry": _fingerprint(registry_path),
-    }
     output_path.parent.mkdir(parents=True, exist_ok=True)
     panel["gold_feature_panel_status"] = "PROMOTED_GOLD_FEATURE_PANEL"
     panel.to_csv(output_path, index=False)
     report = {
         "dataset_id": "P02_COES_GOLD_DAILY_FORECASTING_PANEL",
+        "promotion_contract_version": 1,
         "status": "GOLD_FEATURE_PANEL_BUILT_REVIEW_REQUIRED",
         "rows": int(len(panel)),
         "unit_count": int(panel["canonical_unit_id"].nunique()),
