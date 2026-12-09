@@ -114,11 +114,46 @@ def _load_verified_semantics(path: str | Path | None) -> dict[str, Any] | None:
     if int(payload["interval_minutes"]) != 15 or int(payload["intervals_per_day"]) != 96:
         raise ValueError("The approved COES target contract requires 96 unique 15-minute intervals.")
     if str(payload["timestamp_timezone"]) != "America/Lima":
-        raise ValueError("COES timestamp_timezone must be explicitly verified as America/Lima.")
+        raise ValueError("COES timestamp_timezone candidate must be America/Lima.")
     if str(payload["timestamp_semantics"]).upper() != "END_OF_INTERVAL":
-        raise ValueError("COES timestamp_semantics must be END_OF_INTERVAL.")
+        raise ValueError("COES timestamp_semantics candidate must be END_OF_INTERVAL.")
     if str(payload["operating_day_rule"]) != "interval_end_minus_15min_calendar_date":
         raise ValueError("operating_day_rule must be interval_end_minus_15min_calendar_date.")
+
+    temporal_status_fields = {
+        "timestamp_timezone_status": payload.get(
+            "timestamp_timezone_status",
+            "VERIFIED" if review_status == "VERIFIED" else "UNVERIFIED",
+        ),
+        "timestamp_semantics_status": payload.get(
+            "timestamp_semantics_status",
+            "VERIFIED" if review_status == "VERIFIED" else "UNVERIFIED",
+        ),
+        "operating_day_rule_status": payload.get(
+            "operating_day_rule_status",
+            "VERIFIED" if review_status == "VERIFIED" else "UNVERIFIED",
+        ),
+    }
+    if review_status == "VERIFIED":
+        invalid_temporal = [
+            name for name, value in temporal_status_fields.items()
+            if str(value).strip().upper() != "VERIFIED"
+        ]
+        if invalid_temporal:
+            raise ValueError(
+                "A VERIFIED semantics manifest requires VERIFIED temporal fields: "
+                + ", ".join(invalid_temporal)
+            )
+    else:
+        invalid_temporal = [
+            name for name, value in temporal_status_fields.items()
+            if str(value).strip().upper() != "CANDIDATE_NOT_VERIFIED"
+        ]
+        if invalid_temporal:
+            raise ValueError(
+                "A CORROBORATED_CANDIDATE manifest must label temporal assignment "
+                "as CANDIDATE_NOT_VERIFIED: " + ", ".join(invalid_temporal)
+            )
     boundary_status = str(payload["measurement_boundary_status"]).strip().upper()
     evidence_fields = ["parameter_evidence_ref", "unit_evidence_ref"]
     if review_status == "VERIFIED":
@@ -341,6 +376,9 @@ def build_daily_energy_candidates(
             ),
             "semantics_review_status": semantics.get("review_status", "HOLD") if semantics else "HOLD",
             "source_selection_status": semantics.get("source_selection_status", "NOT_ESTABLISHED") if semantics else "NOT_ESTABLISHED",
+            "timestamp_timezone_status": semantics.get("timestamp_timezone_status", "UNVERIFIED") if semantics else "UNVERIFIED",
+            "timestamp_semantics_status": semantics.get("timestamp_semantics_status", "UNVERIFIED") if semantics else "UNVERIFIED",
+            "operating_day_rule_status": semantics.get("operating_day_rule_status", "UNVERIFIED") if semantics else "UNVERIFIED",
             "temporal_availability_status": semantics.get("temporal_availability_status", "NOT_ESTABLISHED") if semantics else "NOT_ESTABLISHED",
             "gold_authorized": False,
             "training_authorized": False,
@@ -377,6 +415,15 @@ def build_daily_energy_candidates(
             semantics.get("temporal_availability_status", "NOT_ESTABLISHED")
             if semantics else "NOT_ESTABLISHED"
         ),
+        "timestamp_timezone_status": (
+            temporal_status_fields["timestamp_timezone_status"] if semantics else "UNVERIFIED"
+        ),
+        "timestamp_semantics_status": (
+            temporal_status_fields["timestamp_semantics_status"] if semantics else "UNVERIFIED"
+        ),
+        "operating_day_rule_status": (
+            temporal_status_fields["operating_day_rule_status"] if semantics else "UNVERIFIED"
+        ),
         "derivation": (
             {
                 "parameter_id": semantics["parameter_id"],
@@ -384,8 +431,11 @@ def build_daily_energy_candidates(
                 "parameter_class": semantics["parameter_class"],
                 "quantity_unit": semantics["quantity_unit"],
                 "timezone": semantics["timestamp_timezone"],
+                "timestamp_timezone_status": temporal_status_fields["timestamp_timezone_status"],
                 "timestamp_semantics": semantics["timestamp_semantics"],
+                "timestamp_semantics_status": temporal_status_fields["timestamp_semantics_status"],
                 "operating_day_rule": semantics["operating_day_rule"],
+                "operating_day_rule_status": temporal_status_fields["operating_day_rule_status"],
                 "measurement_boundary": semantics["measurement_boundary"],
                 "evidence_refs": {
                     "parameter": semantics["parameter_evidence_ref"],
