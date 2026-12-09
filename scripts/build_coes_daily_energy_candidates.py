@@ -149,10 +149,11 @@ def build_daily_energy_candidates(
             "timestamp_sequence_flag",
         ]:
             raise ValueError("Silver panel schema does not match the expected 5 metadata columns.")
+        eligible_series_ids = {key[0] for key in eligible}
         series_positions = [
             (header[position], position)
             for position in range(5, len(header))
-            if any(key[0] == header[position] for key in eligible)
+            if header[position] in eligible_series_ids
         ]
         if not series_positions:
             raise ValueError("No complete candidate series/date can be matched to the Silver panel.")
