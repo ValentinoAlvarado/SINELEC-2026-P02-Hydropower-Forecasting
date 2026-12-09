@@ -53,6 +53,8 @@ def _write_manifest(tmp_path: Path, source_type: str, dataset: xr.Dataset, filen
 
 
 def _tiny_grid(times: pd.DatetimeIndex, values: np.ndarray, variable: str = "precipitation") -> xr.Dataset:
+    # NetCDF/CF timestamps are stored as UTC-naive coordinates; timezone semantics are UTC.
+    netcdf_times = times.tz_convert("UTC").tz_localize(None) if times.tz is not None else times
     return xr.Dataset(
         data_vars={
             variable: (
@@ -62,7 +64,7 @@ def _tiny_grid(times: pd.DatetimeIndex, values: np.ndarray, variable: str = "pre
             )
         },
         coords={
-            "time": times,
+            "time": netcdf_times,
             "latitude": [-0.5, 0.5],
             "longitude": [0.5, 1.5],
         },
