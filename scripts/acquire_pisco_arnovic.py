@@ -1,0 +1,395 @@
+"""Acquire the public PISCO-ARNOVIC v1.1 simulated daily streamflow package.
+
+The download is retained as immutable Bronze. It is modelled discharge, not
+station observation. No catchment-to-COES mapping, causal availability, Gold,
+or training permission is inferred by this script.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import sqlite3
+import sys
+import tempfile
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import requests
+
+RESOURCE_ID = "f723d6c762ca45b6936dd9489bc44842"
+RESOURCE_URL = f"https://www.hydroshare.org/resource/{RESOURCE_ID}/"
+LICENSE_URL = "https://creativecommons.org/licenses/by/4.0/"
+EXPECTED_FILES = {
+    "PISCO_ARNOVIC_v1.1.nc": {
+        "url": f"{RESOURCE_URL}data/contents/PISCO_ARNOVIC_v1.1.nc",
+        "bytes": 783_450_000,
+        "kind": "netcdf_daily_flow",
+    },
+    "riv_pisco_arnovic_v1.1.gpkg": {
+        "url": f"{RESOURCE_URL}data/contents/riv_pisco_arnovic_v1.1.gpkg",
+        "bytes": 15_917_056,
+        "kind": "river_network",
+    },
+    "cat_pisco_arnovic_v1.1.gpkg": {
+        "url": f"{RESOURCE_URL}data/contents/cat_pisco_arnovic_v1.1.gpkg",
+        "bytes": 105_340_928,
+        "kind": "catchments",
+    },
+}
+EXPECTED_TIME_COUNT = 14_610
+EXPECTED_COMID_COUNT = 11_913
+
+
+class AcquisitionError(RuntimeError):
+    """HydroShare download or data validation failed."""
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def validate_netcdf(path: Path) -> dict[str, Any]:
+    try:
+        from netCDF4 import Dataset, num2date
+    except ImportError as exc:
+        raise AcquisitionError("Install netCDF4>=1.7.2 to validate PISCO-ARNOVIC.") from exc
+
+    with Dataset(path, "r") as dataset:
+        for name in ("time", "comid", "flow"):
+            if name not in dataset.variables:
+                raise AcquisitionError(f"PISCO-ARNOVIC NetCDF is missing variable {name!r}.")
+        time_var = dataset.variables["time"]
+        comid_var = dataset.variables["comid"]
+        flow_var = dataset.variables["flow"]
+        if len(time_var) != EXPECTED_TIME_COUNT:
+            raise AcquisitionError(
+                f"Unexpected PISCO-ARNOVIC daily time count: {len(time_var)}."
+            )
+        if len(comid_var) != EXPECTED_COMID_COUNT:
+            raise AcquisitionError(
+                f"Unexpected PISCO-ARNOVIC COMID count: {len(comid_var)}."
+            )
+        units = str(getattr(flow_var, "units", "")).strip().casefold().replace(" ", "")
+        if units not in {"m3/s", "m^3/s", "m³/s"}:
+            raise AcquisitionError(f"Unexpected simulated flow units: {getattr(flow_var, 'units', None)!r}.")
+        time_units = str(getattr(time_var, "units", ""))
+        calendar = str(getattr(time_var, "calendar", "standard"))
+        dates = num2date(
+            [time_var[0], time_var[-1]],
+            units=time_units,
+            calendar=calendar,
+            only_use_cftime_datetimes=True,
+        )
+        start = f"{dates[0].year:04d}-{dates[0].month:02d}-{dates[0].day:02d}"
+        end = f"{dates[1].year:04d}-{dates[1].month:02d}-{dates[1].day:02d}"
+        if start != "1981-01-01" or end != "2020-12-31":
+            raise AcquisitionError(
+                f"Unexpected time coverage: {start} to {end}; expected 1981-01-01 to 2020-12-31."
+            )
+        if "time" not in flow_var.dimensions or "comid" not in flow_var.dimensions:
+            raise AcquisitionError(
+                f"Flow dimensions do not contain time and comid: {flow_var.dimensions!r}."
+            )
+        return {
+            "format": "NetCDF",
+            "variables": {
+                "time": {
+                    "count": len(time_var),
+                    "units": time_units,
+                    "calendar": calendar,
+                    "start": start,
+                    "end": end,
+                },
+                "comid": {
+                    "count": len(comid_var),
+                    "unique_count": len(set(int(value) for value in comid_var[:])),
+                },
+                "flow": {
+                    "dimensions": list(flow_var.dimensions),
+                    "shape": list(flow_var.shape),
+                    "units": str(getattr(flow_var, "units", "")),
+                    "long_name": str(getattr(flow_var, "long_name", "")),
+                },
+            },
+            "modelled_not_observed": True,
+        }
+
+
+def validate_gpkg(path: Path, expected_kind: str) -> dict[str, Any]:
+    if not path.is_file() or path.stat().st_size < 1024:
+        raise AcquisitionError(f"GeoPackage is missing or unexpectedly small: {path}")
+    try:
+        connection = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
+        try:
+            integrity = connection.execute("PRAGMA quick_check").fetchone()
+            if not integrity or integrity[0] != "ok":
+                raise AcquisitionError(f"GeoPackage SQLite integrity check failed: {integrity!r}")
+            contents = connection.execute(
+                "SELECT table_name, data_type, srs_id FROM gpkg_contents"
+            ).fetchall()
+            geometry = connection.execute(
+                "SELECT table_name, column_name, geometry_type_name, srs_id "
+                "FROM gpkg_geometry_columns"
+            ).fetchall()
+            if not contents or not geometry:
+                raise AcquisitionError(f"GeoPackage has no registered geospatial layers: {path.name}")
+            table_names = {str(row[0]) for row in contents}
+            geom_by_table = {str(row[0]): row for row in geometry}
+            layer_reports = []
+            for table_name, data_type, srs_id in contents:
+                if data_type not in {"features", "attributes"}:
+                    continue
+                columns = {
+                    str(row[1]).casefold()
+                    for row in connection.execute(
+                        f'PRAGMA table_info("{table_name.replace(chr(34), chr(34)*2)}")'
+                    ).fetchall()
+                }
+                if "comid" not in columns:
+                    raise AcquisitionError(
+                        f"GeoPackage layer {table_name!r} has no COMID key."
+                    )
+                count = int(connection.execute(
+                    f'SELECT COUNT(*) FROM "{table_name.replace(chr(34), chr(34)*2)}"'
+                ).fetchone()[0])
+                if count <= 0:
+                    raise AcquisitionError(f"GeoPackage layer {table_name!r} is empty.")
+                geom_row = geom_by_table.get(str(table_name))
+                layer_reports.append({
+                    "table": table_name,
+                    "data_type": data_type,
+                    "feature_count": count,
+                    "srs_id": geom_row[3] if geom_row else srs_id,
+                    "geometry_type": geom_row[2] if geom_row else None,
+                    "comid_column_present": True,
+                })
+            if not layer_reports:
+                raise AcquisitionError(f"No feature layers found in {path.name}.")
+            if expected_kind == "river_network" and not any(
+                "line" in str(item["geometry_type"]).casefold() for item in layer_reports
+            ):
+                raise AcquisitionError("PISCO-ARNOVIC river package has no line geometry layer.")
+            if expected_kind == "catchments" and not any(
+                any(token in str(item["geometry_type"]).casefold() for token in ("polygon", "multipolygon"))
+                for item in layer_reports
+            ):
+                raise AcquisitionError("PISCO-ARNOVIC catchments package has no polygon layer.")
+            return {
+                "format": "GeoPackage",
+                "integrity_check": "ok",
+                "layers": layer_reports,
+            }
+        finally:
+            connection.close()
+    except sqlite3.DatabaseError as exc:
+        raise AcquisitionError(f"Invalid GeoPackage {path.name}: {exc}") from exc
+
+
+def download_file(
+    session: requests.Session,
+    file_name: str,
+    destination: Path,
+    *,
+    expected_size: int,
+) -> dict[str, Any]:
+    if destination.exists():
+        actual_size = destination.stat().st_size
+        if actual_size != expected_size:
+            raise AcquisitionError(
+                f"Existing Bronze file {destination.name} has {actual_size} bytes; "
+                f"source metadata reports {expected_size}. Preserving existing file."
+            )
+        return {
+            "status": "REUSED_SIZE_VALIDATED_CACHE",
+            "path": str(destination),
+            "bytes": actual_size,
+            "sha256": sha256_file(destination),
+        }
+
+    url = EXPECTED_FILES[file_name]["url"]
+    with tempfile.NamedTemporaryFile(
+        dir=destination.parent, suffix=".part", delete=False
+    ) as temporary:
+        partial = Path(temporary.name)
+    try:
+        with session.get(url, stream=True, timeout=(30, 300)) as response:
+            response.raise_for_status()
+            content_type = str(response.headers.get("Content-Type", "")).casefold()
+            if "text/html" in content_type:
+                raise AcquisitionError(
+                    f"HydroShare returned HTML instead of {file_name}; "
+                    "check resource access/license acceptance."
+                )
+            with partial.open("wb") as output:
+                for chunk in response.iter_content(chunk_size=4 * 1024 * 1024):
+                    if chunk:
+                        output.write(chunk)
+        actual_size = partial.stat().st_size
+        if actual_size != expected_size:
+            raise AcquisitionError(
+                f"{file_name} size mismatch: expected {expected_size}, got {actual_size}."
+            )
+        os.replace(partial, destination)
+    finally:
+        if partial.exists():
+            partial.unlink()
+
+    return {
+        "status": "DOWNLOADED",
+        "path": str(destination),
+        "bytes": destination.stat().st_size,
+        "sha256": sha256_file(destination),
+    }
+
+
+def acquire(
+    raw_dir: Path,
+    manifest_dir: Path,
+    *,
+    components: list[str],
+    timeout: int = 300,
+) -> dict[str, Any]:
+    unknown = sorted(set(components) - set(EXPECTED_FILES))
+    if unknown:
+        raise ValueError(f"Unknown PISCO-ARNOVIC component(s): {unknown}")
+    if not components:
+        raise ValueError("At least one PISCO-ARNOVIC component must be selected.")
+
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    manifest_dir.mkdir(parents=True, exist_ok=True)
+    session = requests.Session()
+    session.headers.update({
+        "User-Agent": "SINELEC-P02-PISCO-ARNOVIC/1.0",
+        "Accept": "application/octet-stream, */*",
+    })
+    session.timeout = timeout if hasattr(session, "timeout") else None
+
+    output_records: dict[str, Any] = {}
+    validations: dict[str, Any] = {}
+    try:
+        for file_name in components:
+            record = EXPECTED_FILES[file_name]
+            destination = raw_dir / file_name
+            output_records[file_name] = download_file(
+                session, file_name, destination,
+                expected_size=int(record["bytes"]),
+            )
+            if record["kind"] == "netcdf_daily_flow":
+                validations[file_name] = validate_netcdf(destination)
+            else:
+                validations[file_name] = validate_gpkg(destination, record["kind"])
+    finally:
+        session.close()
+
+    manifest = {
+        "dataset_id": "senamhi_pisco_arnovic_v1_1_daily_simulated_streamflow",
+        "source_id": "pisco_arnovic_v1_1",
+        "provider": "SENAMHI / HydroShare",
+        "source_resource_id": RESOURCE_ID,
+        "source_record_url": RESOURCE_URL,
+        "resource_last_updated": "2026-04-10",
+        "license": {
+            "name": "Creative Commons Attribution 4.0 International",
+            "url": LICENSE_URL,
+            "status": "VERIFIED_PUBLIC_RESOURCE_LICENSE",
+            "attribution": (
+                "Llauca, H. (2026). The PISCO-ARNOVIC Daily Streamflow Product for Peru (v1.1). "
+                "CUAHSI HydroShare, f723d6c762ca45b6936dd9489bc44842. CC BY 4.0."
+            ),
+        },
+        "retrieved_at_utc": datetime.now(UTC).isoformat(),
+        "requested_components": components,
+        "components": output_records,
+        "validation": validations,
+        "hydrology_product_class": "HYDROLOGICAL_MODEL_SIMULATION",
+        "variable": "simulated_daily_discharge",
+        "unit": "m3/s",
+        "temporal_resolution": "daily",
+        "temporal_coverage_declared": "1981-01-01/2020-12-31",
+        "spatial_support": {
+            "river_reaches": EXPECTED_COMID_COUNT,
+            "spatial_reference": "EPSG:4326",
+            "key": "COMID",
+        },
+        "calibration_evidence": {
+            "gauging_stations": 43,
+            "calibration_period": "1981-2020",
+        },
+        "observed_gauge_data_included": False,
+        "available_at": None,
+        "available_at_status": "V1_1_RELEASE_VINTAGE_NOT_ESTABLISHED",
+        "basin_crosswalk_status": "COMID_TO_COES_PLANT_OR_CENTRAL_NOT_VALIDATED",
+        "panel_eligible": False,
+        "gold_authorized": False,
+        "training_authorized": False,
+        "limitations": [
+            "Flow is simulated by ARNO/VIC and RAPID; it is not direct gauge observation.",
+            "Model calibration used observed streamflow from 43 gauges, but their raw observations are not included in this resource.",
+            "COMID is a reach identifier. COES central/plant-to-COMID mapping must use catchment/routing/engineering evidence; name or nearest-distance matching alone is insufficient.",
+            "The current v1.1 release was updated in 2026; historical operational availability is not established.",
+        ],
+    }
+    manifest_path = manifest_dir / "pisco_arnovic_daily.json"
+    status_path = manifest_dir / "acquisition_status.json"
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    status_path.write_text(json.dumps({
+        "status": "ACQUIRED_BRONZE",
+        "dataset_id": manifest["dataset_id"],
+        "components": output_records,
+        "panel_eligible": False,
+    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return manifest
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--raw-dir", type=Path, default=Path("data/raw/pisco_arnovic_v1_1"))
+    parser.add_argument("--manifest-dir", type=Path, default=Path("data/manifests/pisco_arnovic"))
+    parser.add_argument(
+        "--components", nargs="+", choices=tuple(EXPECTED_FILES),
+        default=list(EXPECTED_FILES),
+    )
+    args = parser.parse_args(argv)
+    try:
+        manifest = acquire(args.raw_dir, args.manifest_dir, components=args.components)
+    except (AcquisitionError, OSError, requests.RequestException, ValueError) as exc:
+        args.manifest_dir.mkdir(parents=True, exist_ok=True)
+        (args.manifest_dir / "acquisition_status.json").write_text(
+            json.dumps({
+                "status": "HOLD_OR_FAILED",
+                "error_type": type(exc).__name__,
+                "error": str(exc),
+                "raw_modified": False,
+                "panel_eligible": False,
+            }, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        print(json.dumps({"status": "HOLD_OR_FAILED", "error": str(exc)}, ensure_ascii=False, indent=2))
+        return 2
+    print(json.dumps({
+        "status": "ACQUIRED_BRONZE",
+        "dataset_id": manifest["dataset_id"],
+        "components": {
+            key: {
+                "bytes": value["bytes"],
+                "sha256": value["sha256"],
+                "status": value["status"],
+            } for key, value in manifest["components"].items()
+        },
+        "validation": manifest["validation"],
+        "panel_eligible": False,
+        "gold_authorized": False,
+        "training_authorized": False,
+    }, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
