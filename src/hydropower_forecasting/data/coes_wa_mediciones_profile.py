@@ -9,9 +9,7 @@ import argparse
 import hashlib
 import json
 import math
-import re
 from collections import Counter, defaultdict
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -147,9 +145,15 @@ def _read_json(path: Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         raise ValueError(f"{path.name}: invalid JSON: {exc}") from exc
     if not isinstance(payload, list):
         raise ValueError(f"{path.name}: expected a JSON array")
-    rows = [row for row in payload if isinstance(row, dict) and "$ref" not in row]
-    if len(rows) != len([row for row in payload if isinstance(row, dict) and "$ref" not in row]):
-        raise ValueError(f"{path.name}: invalid row type")
+    invalid_rows = [
+        index for index, row in enumerate(payload)
+        if not isinstance(row, dict)
+    ]
+    if invalid_rows:
+        raise ValueError(
+            f"{path.name}: non-object records at indexes {invalid_rows[:10]}"
+        )
+    rows = [row for row in payload if "$ref" not in row]
     digest = hashlib.sha256(raw).hexdigest().upper()
     return rows, {
         "path": str(path.resolve()),
@@ -338,8 +342,6 @@ def profile_wa_mediciones_files(
     field_rows: list[dict[str, Any]] = []
     point_rows: list[dict[str, Any]] = []
     source_files: list[dict[str, Any]] = []
-    aggregate_counts: Counter[str] = Counter()
-    aggregate_types: dict[str, Counter[str]] = defaultdict(Counter)
 
     for path in paths:
         rows, source_audit = _read_json(path)
@@ -372,19 +374,15 @@ def profile_wa_mediciones_files(
         matched_unit_bad_parent_records = 0
         distinct_measurement_labels = Counter()
         for row in rows:
-            for field in ("Tipoinfocodidesc", "Fenergnomb", "Tgenernomb", "Mediestado"):
-                value = str(_get(row, field) or "").strip()
-                if value:
-                    aggregate_types[f"{path.name}:{field}"][value] += 1
             label = str(_get(row, "Tipoinfocodidesc") or "").strip().upper()
             if label:
                 distinct_measurement_labels[label] += 1
             point_id = _as_positive_int(_get(row, "Ptomedicodi"), "record.Ptomedicodi")
             equipment_id = _as_positive_int(_get(row, "Equicodi"), "record.Equicodi")
             parent_id = _as_positive_int(_get(row, "Equipadre"), "record.Equipadre")
-            if equipment_id in central_ids if equipment_id is not None else False:
+            if equipment_id is not None and equipment_id in central_ids:
                 matched_central_records += 1
-            if equipment_id in unit_parent_by_id if equipment_id is not None else False:
+            if equipment_id is not None and equipment_id in unit_parent_by_id:
                 matched_unit_records += 1
                 expected_parent = unit_parent_by_id[equipment_id]
                 if parent_id == expected_parent:
@@ -451,9 +449,6 @@ def profile_wa_mediciones_files(
             "all_96_h_numeric_rows": sum(item["h_numeric"] == 96 for item in interval_by_row),
         }
         summaries.append(summary)
-        for key, value in summary.items():
-            if isinstance(value, (int, float)):
-                aggregate_counts[key] += value
 
     output = Path(output_dir).expanduser().resolve()
     output.mkdir(parents=True, exist_ok=True)
