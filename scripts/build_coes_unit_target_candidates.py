@@ -400,7 +400,7 @@ def build_unit_target_candidates(
     )
 
     preferred = [
-        "date", "source_series_id", "source_series_label_candidate_daily",
+        "date", "operating_date_status", "source_series_id", "source_series_label_candidate_daily",
         "candidate_company", "candidate_central_element_id", "candidate_central_name",
         "candidate_unit_element_id", "candidate_unit_name", "candidate_unit_code",
         "matched_rule_ids", "generation_energy_mwh_candidate",
