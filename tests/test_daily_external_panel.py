@@ -492,3 +492,46 @@ def test_target_allows_same_plant_and_target_date_at_different_origins(tmp_path)
     assert len(panel) == 2
     assert panel["target_date"].nunique() == 1
     assert panel["forecast_origin"].nunique() == 2
+
+
+def test_observation_staleness_uses_registry_threshold(tmp_path):
+    target = tmp_path / "target.csv"
+    observations = tmp_path / "observations.csv"
+    registry = tmp_path / "registry.yaml"
+    output = tmp_path / "candidate_panel.csv"
+    pd.DataFrame([
+        target_record(
+            target_date="2020-01-05",
+            forecast_origin="2020-01-02T18:00:00Z",
+        ),
+        target_record(
+            target_date="2020-01-05",
+            forecast_origin="2020-01-04T12:00:00Z",
+        ),
+    ]).to_csv(target, index=False)
+    pd.DataFrame([observation_record(
+        observed_at="2020-01-02T00:00:00Z",
+        available_at="2020-01-02T12:00:00Z",
+    )]).to_csv(observations, index=False)
+    registry.write_text(
+        "sources:\\n"
+        "  ana:\\n"
+        "    dataset_id: ana_snirh_station_observations\\n"
+        "    source_id: ana_snirh\\n"
+        "    data_class: time_varying\\n"
+        "    panel_eligible: true\\n"
+        "    temporal_kind: observation\\n"
+        "    max_event_age: 24h\\n"
+        "    spatial_id: station_id\\n"
+        "    entity_link_id: canonical_plant_id\\n"
+        "    variables: [streamflow]\\n",
+        encoding="utf-8",
+    )
+
+    build_daily_external_candidate_panel(
+        target, [observations], [], output, registry_path=registry
+    )
+    panel = pd.read_csv(output).sort_values("forecast_origin")
+    feature = "ana_snirh_station_observations__streamflow__m3_s"
+    assert panel.iloc[0][feature] == 12.0
+    assert pd.isna(panel.iloc[1][feature])
