@@ -25,8 +25,7 @@ BASE_URLS = (
     "https://idesep.senamhi.gob.pe/geoserver/wfs",
 )
 KEYWORDS = (
-    "estacion", "station", "hidrometeor", "meteorolog", "hidrolog",
-    "aforo", "pluviometr", "pluviograf", "estación",
+    "estacion", "estación", "station", "semap_esta",
 )
 MAX_LAYERS_DEFAULT = 20
 PAGE_SIZE_DEFAULT = 1000
