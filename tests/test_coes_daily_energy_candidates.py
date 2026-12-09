@@ -52,6 +52,48 @@ def _write_semantics(
     path.write_text(json.dumps(payload), encoding="utf-8")
     return path
 
+
+def _write_corroborated_candidate_semantics(root: Path) -> Path:
+    path = root / "coes_interval_semantics.corroborated.yaml"
+    payload = {
+        "review_status": "CORROBORATED_CANDIDATE",
+        "reviewer": "P02 engineering audit",
+        "reviewed_at": "2026-12-09T16:00:00-05:00",
+        "parameter_id": "1",
+        "parameter_label": "Potencia Activa (MW)",
+        "information_type": "Activa",
+        "parameter_class": "AVERAGE_ACTIVE_POWER_CANDIDATE",
+        "quantity_unit": "MW",
+        "interval_minutes": 15,
+        "intervals_per_day": 96,
+        "timestamp_timezone": "America/Lima",
+        "timestamp_semantics": "END_OF_INTERVAL",
+        "operating_day_rule": "interval_end_minus_15min_calendar_date",
+        "source_selection_status": "CODE_PATH_CONFIRMED_EXPORT_FILTER_MANIFEST_NOT_PRESERVED",
+        "source_selection_provenance_ref": "scripts/download_coes_hydro_portal.py",
+        "parameter_evidence_ref": "COES portal parameter selector",
+        "unit_evidence_ref": "COES portal label Potencia Activa (MW)",
+        "interval_statistic_evidence_ref": "118-row portal energy reconciliation",
+        "daily_energy_reconciliation_evidence_ref": "median 0.00025 MWh; max 0.0035 MWh",
+        "timestamp_evidence_ref": "COES H1-H96 quarter-hour slot labels",
+        "regulatory_metering_evidence_ref": "Osinergmin PR-20 section 6.10.1",
+        "empirical_reconciliation": {
+            "rows_examined": 118,
+            "rows_with_96_numeric_slots": 118,
+            "median_abs_difference_mwh": 0.00025,
+            "max_abs_difference_mwh": 0.0035,
+        },
+        "measurement_boundary": "UNRESOLVED_PER_SERIES",
+        "measurement_boundary_status": "UNRESOLVED",
+        "measurement_boundary_evidence_ref": "PR-20 defines locations but this series point is unresolved",
+        "temporal_availability_status": "NOT_ESTABLISHED",
+        "gold_authorized": False,
+        "training_authorized": False,
+    }
+    import yaml
+    path.write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
+    return path
+
 def _build_silver_fixture(root: Path) -> Path:
     silver = root / "silver"
     silver.mkdir(parents=True)
@@ -157,6 +199,27 @@ def test_integrates_interval_average_power_only_when_power_statistic_is_explicit
     assert complete["generation_energy_mwh_candidate"] == 24.0
     assert complete["formula"] == "0.25 * sum(interval_average_power_MW)"
 
+
+
+def test_corrobated_portal_evidence_allows_candidate_mwh_but_not_gold(tmp_path):
+    silver = _build_silver_fixture(tmp_path)
+    semantics = _write_corroborated_candidate_semantics(tmp_path)
+
+    result = build_daily_energy_candidates(silver, semantics_manifest=semantics)
+    assert result["status"] == "BUILT"
+    assert result["derived_rows"] == 1
+
+    output = pd.read_csv(silver / "coes_daily_energy_candidates.csv")
+    complete = output.loc[output["source_series_id"].eq("s_complete")].iloc[0]
+    assert complete["generation_energy_mwh_candidate"] == 24.0
+    assert complete["derivation_status"] == (
+        "DERIVED_CANDIDATE_FROM_CORROBORATED_PORTAL_SEMANTICS"
+    )
+    assert complete["semantics_review_status"] == "CORROBORATED_CANDIDATE"
+    assert complete["measurement_boundary_status"] == "UNRESOLVED"
+    assert complete["temporal_availability_status"] == "NOT_ESTABLISHED"
+    assert str(complete["gold_authorized"]).lower() == "false"
+    assert str(complete["training_authorized"]).lower() == "false"
 
 def test_semantics_manifest_must_be_complete_and_explicit(tmp_path):
     silver = _build_silver_fixture(tmp_path)
