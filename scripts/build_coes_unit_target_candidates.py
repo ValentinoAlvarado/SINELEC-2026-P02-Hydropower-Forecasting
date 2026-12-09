@@ -112,6 +112,7 @@ def build_unit_target_candidates(
     static_manifest_path: str | Path,
     output_dir: str | Path,
     semantics_manifest_path: str | Path | None = None,
+    force: bool = False,
 ) -> dict[str, Any]:
     daily_path = Path(daily_candidates_path).expanduser().resolve()
     daily_manifest_file = Path(daily_manifest_path).expanduser().resolve()
@@ -229,7 +230,7 @@ def build_unit_target_candidates(
     selected["target_semantics_status"] = daily_manifest.get("semantics_status", "CORROBORATED_CANDIDATE")
     selected["target_available_at"] = ""
     selected["target_available_at_status"] = "NOT_ESTABLISHED"
-    selected["coES_source_unit"] = "MW"
+    selected["source_interval_unit"] = "MW"
     selected["target_unit_candidate"] = "MWh/day"
     selected["gold_authorized"] = False
     selected["training_authorized"] = False
@@ -257,8 +258,40 @@ def build_unit_target_candidates(
     ]
     available_columns = [column for column in preferred if column in selected.columns]
     result_frame = selected[available_columns].copy()
+    if "source_series_label_candidate_daily" in result_frame.columns:
+        result_frame = result_frame.rename(
+            columns={"source_series_label_candidate_daily": "source_series_label_candidate"}
+        )
+    result_frame = result_frame.sort_values(
+        ["candidate_unit_element_id", "date"], kind="stable"
+    ).reset_index(drop=True)
     output_path = destination / "coes_unit_daily_energy_candidates.csv"
     manifest_path = destination / "coes_unit_daily_energy_candidates_manifest.json"
+    input_records = {
+        "daily_candidates": _fingerprint(daily_path),
+        "daily_candidate_manifest": _fingerprint(daily_manifest_file),
+        "unit_crosswalk": _fingerprint(crosswalk_path),
+        "static_temporal_manifest": _fingerprint(static_manifest_file),
+        **({"semantics_manifest": _fingerprint(semantics_path)} if semantics_path else {}),
+    }
+    if output_path.exists() or manifest_path.exists():
+        if output_path.is_file() and manifest_path.is_file() and not force:
+            cached = json.loads(manifest_path.read_text(encoding="utf-8"))
+            output_record = cached.get("output") or {}
+            if (
+                cached.get("input_files") == input_records
+                and output_path.stat().st_size == int(output_record.get("bytes", -1))
+                and sha256_file(output_path) == output_record.get("sha256")
+            ):
+                cached["status"] = "REUSED_VALID_CACHE"
+                cached["output_path"] = str(output_path)
+                cached["manifest_path"] = str(manifest_path)
+                return cached
+        if not force:
+            raise FileExistsError(
+                "Unit candidate output exists but its inputs/output checksums changed; "
+                "preserve it and rerun with --force after reviewing."
+            )
     result_frame.to_csv(output_path, index=False, na_rep="", encoding="utf-8-sig")
     output_record = {
         "path": output_path.name,
@@ -283,16 +316,7 @@ def build_unit_target_candidates(
         "target_available_at_established": False,
         "gold_authorized": False,
         "training_authorized": False,
-        "input_files": {
-            "daily_candidates": _fingerprint(daily_path),
-            "daily_candidate_manifest": _fingerprint(daily_manifest_file),
-            "unit_crosswalk": _fingerprint(crosswalk_path),
-            "static_temporal_manifest": _fingerprint(static_manifest_file),
-            **(
-                {"semantics_manifest": _fingerprint(semantics_path)}
-                if semantics_path else {}
-            ),
-        },
+        "input_files": input_records,
         "upstream_semantics": {
             "review_status": daily_manifest.get("semantics_status"),
             "derivation": daily_manifest.get("derivation"),
@@ -347,6 +371,7 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=Path("configs/coes_interval_semantics.corroborated.yaml"),
     )
+    parser.add_argument("--force", action="store_true", help="Rebuild even when output hashes match.")
     parser.add_argument(
         "--output-dir",
         type=Path,
@@ -360,6 +385,7 @@ def main(argv: list[str] | None = None) -> int:
         args.static_manifest,
         args.output_dir,
         args.semantics_manifest,
+        force=args.force,
     )
     print(json.dumps({
         "status": report["status"],
