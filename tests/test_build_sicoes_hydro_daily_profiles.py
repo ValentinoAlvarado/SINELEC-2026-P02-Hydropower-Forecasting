@@ -60,3 +60,22 @@ def test_undated_source_row_is_rejected():
     # Sentinel is a syntactically valid date but is not an operational date.
     with pytest.raises(ValueError, match="sentinel"):
         build_daily_profiles(frame)
+
+@pytest.mark.parametrize(
+    ("source_value", "expected"),
+    [
+        ("1234,56", 1234.56),
+        ("1.234,56", 1234.56),
+        ("1,234.56", 1234.56),
+        ("1234.56", 1234.56),
+        ("-2.500,125", -2500.125),
+    ],
+)
+def test_daily_total_parser_preserves_localized_decimal_and_grouping(
+    source_value, expected
+):
+    frame = staging()
+    frame["total_energy_active_mwh"] = source_value
+    profile, _ = build_daily_profiles(frame)
+    assert profile.loc[0, "reported_total_energy_active_mwh"] == pytest.approx(expected)
+
