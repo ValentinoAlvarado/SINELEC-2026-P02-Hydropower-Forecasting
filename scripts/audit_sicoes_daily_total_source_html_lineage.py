@@ -1,7 +1,8 @@
 """Trace portal-reported daily totals back to byte-preserved SICOES HTML pages.
 
 This audit reads the existing daily profiles and original HTML pages referenced by
-their source_files field. It does not download, edit, impute, or authorize training.
+their source_files field. It uses per-profile SHA-256 values to disambiguate
+duplicate basenames. It does not download, edit, impute, or authorize training.
 """
 from __future__ import annotations
 
@@ -78,22 +79,51 @@ def _profile_key(row: pd.Series) -> tuple[str, ...]:
     )
 
 
-def _build_page_index(raw_root: Path, required_names: set[str]) -> tuple[dict[str, Path], dict[str, list[str]]]:
+def _sha256(path: Path, cache: dict[Path, str]) -> str:
+    if path not in cache:
+        cache[path] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return cache[path]
+
+
+def _resolve_page_candidate(
+    paths: list[Path],
+    expected_hashes: set[str],
+    digest_cache: dict[Path, str],
+) -> tuple[Path | None, str, list[str]]:
+    """Resolve a basename by its profile-declared content hash, not by path order."""
+    if not paths:
+        return None, "NOT_FOUND", []
+    candidates = sorted(paths, key=lambda item: str(item).casefold())
+    candidate_hashes = {path: _sha256(path, digest_cache) for path in candidates}
+
+    if expected_hashes:
+        matches = [
+            (path, digest)
+            for path, digest in candidate_hashes.items()
+            if digest in expected_hashes
+        ]
+        if not matches:
+            return None, "HASH_MISMATCH", sorted(set(candidate_hashes.values()))
+    else:
+        matches = list(candidate_hashes.items())
+
+    distinct_hashes = {digest for _, digest in matches}
+    if len(distinct_hashes) > 1:
+        return None, "AMBIGUOUS", sorted(distinct_hashes)
+
+    # Multiple paths with exactly the same verified bytes are equivalent copies.
+    selected = matches[0][0]
+    return selected, "RESOLVED", sorted(distinct_hashes)
+
+
+def _build_page_index(raw_root: Path, required_names: set[str]) -> dict[str, list[Path]]:
     found: dict[str, list[Path]] = {}
     if raw_root.exists():
         for path in raw_root.rglob("*.html"):
             if path.name in required_names:
                 found.setdefault(path.name, []).append(path)
-    resolved: dict[str, Path] = {}
-    errors: dict[str, list[str]] = {}
-    for name, paths in found.items():
-        if len(paths) == 1:
-            resolved[name] = paths[0]
-        else:
-            errors[name] = [str(path) for path in paths]
-    for name in sorted(required_names - set(found)):
-        errors[name] = []
-    return resolved, errors
+    return {name: sorted(paths, key=lambda item: str(item).casefold())
+            for name, paths in found.items()}
 
 
 def audit_source_lineage(profiles: pd.DataFrame, raw_root: Path) -> tuple[pd.DataFrame, dict]:
@@ -113,30 +143,13 @@ def audit_source_lineage(profiles: pd.DataFrame, raw_root: Path) -> tuple[pd.Dat
     required_names: set[str] = set()
     for value in frame["source_files"]:
         required_names.update(_split_pipe(value))
-    resolved, unresolved_files = _build_page_index(raw_root, required_names)
+    page_index = _build_page_index(raw_root, required_names)
+    digest_cache: dict[Path, str] = {}
 
-    # Parse each referenced page once. Keep raw total strings from the original HTML.
-    page_records: dict[str, dict[tuple[str, ...], list[str]]] = {}
-    page_errors: dict[str, str] = {}
-    page_hashes: dict[str, str] = {}
-    for name, path in resolved.items():
-        try:
-            raw_bytes = path.read_bytes()
-            page_hashes[name] = hashlib.sha256(raw_bytes).hexdigest()
-            parsed = parse_sicoes_meter_html(path)
-            missing_fields = [column for column in KEYS + [SOURCE_TOTAL] if column not in parsed.columns]
-            if missing_fields:
-                raise ValueError(f"HTML parser did not expose columns: {missing_fields}")
-            groups: dict[tuple[str, ...], list[str]] = {}
-            for _, record in parsed.iterrows():
-                key = (
-                    _date_key(record["measurement_date"]),
-                    *(_clean(record[column]) for column in KEYS[1:]),
-                )
-                groups.setdefault(key, []).append(_clean(record[SOURCE_TOTAL]))
-            page_records[name] = groups
-        except Exception as exc:  # preserve a page-specific failure in the audit output
-            page_errors[name] = f"{type(exc).__name__}: {exc}"
+    # Parse each distinct, hash-resolved page once.
+    page_records: dict[tuple[str, str], dict[tuple[str, ...], list[str]]] = {}
+    page_errors: dict[tuple[str, str], str] = {}
+    resolution_stats: dict[str, dict] = {}
 
     audit_rows: list[dict] = []
     for _, profile in frame.iterrows():
@@ -144,48 +157,110 @@ def audit_source_lineage(profiles: pd.DataFrame, raw_root: Path) -> tuple[pd.Dat
         filenames = _split_pipe(profile["source_files"])
         expected_hashes = set(_split_pipe(profile.get("source_sha256s", "")))
         found_names: list[str] = []
+        found_paths: list[str] = []
         raw_values: list[str] = []
         row_page_errors: list[str] = []
         hash_mismatches: list[str] = []
         ambiguous_names: list[str] = []
         missing_names: list[str] = []
+        resolution_details: list[str] = []
+        row_hash_verified = bool(expected_hashes)
 
         for name in filenames:
-            if name in unresolved_files:
-                candidates = unresolved_files[name]
-                if candidates:
-                    ambiguous_names.append(name)
-                else:
-                    missing_names.append(name)
+            candidates = page_index.get(name, [])
+            path, resolution_status, candidate_digests = _resolve_page_candidate(
+                candidates, expected_hashes, digest_cache
+            )
+            stats = resolution_stats.setdefault(name, {
+                "candidate_paths": len(candidates),
+                "resolved": 0,
+                "identical_duplicate_copies": 0,
+                "ambiguous": 0,
+                "hash_mismatch": 0,
+                "not_found": 0,
+            })
+            if resolution_status == "AMBIGUOUS":
+                ambiguous_names.append(name)
+                stats["ambiguous"] = 1
+                resolution_details.append(
+                    f"{name}:AMBIGUOUS:{','.join(candidate_digests)}"
+                )
+                row_hash_verified = False
                 continue
-            if name in page_errors:
-                row_page_errors.append(f"{name}: {page_errors[name]}")
-                continue
-            if name not in page_records:
+            if resolution_status == "NOT_FOUND":
                 missing_names.append(name)
+                stats["not_found"] = 1
+                resolution_details.append(f"{name}:NOT_FOUND")
+                row_hash_verified = False
                 continue
-            found_names.append(name)
-            actual_hash = page_hashes[name]
-            if expected_hashes and actual_hash not in expected_hashes:
+            if resolution_status == "HASH_MISMATCH":
                 hash_mismatches.append(name)
-            values = page_records[name].get(key)
+                stats["hash_mismatch"] = 1
+                resolution_details.append(
+                    f"{name}:HASH_MISMATCH:{','.join(candidate_digests)}"
+                )
+                row_hash_verified = False
+                continue
+
+            assert path is not None
+            stats["resolved"] = 1
+            if len(candidates) > 1:
+                stats["identical_duplicate_copies"] = 1
+            found_names.append(name)
+            found_paths.append(str(path))
+            digest = _sha256(path, digest_cache)
+            page_key = (name, digest)
+
+            if page_key not in page_records and page_key not in page_errors:
+                try:
+                    parsed = parse_sicoes_meter_html(path)
+                    missing_fields = [
+                        column for column in KEYS + [SOURCE_TOTAL]
+                        if column not in parsed.columns
+                    ]
+                    if missing_fields:
+                        raise ValueError(
+                            f"HTML parser did not expose columns: {missing_fields}"
+                        )
+                    groups: dict[tuple[str, ...], list[str]] = {}
+                    for _, record in parsed.iterrows():
+                        source_key = (
+                            _date_key(record["measurement_date"]),
+                            *(_clean(record[column]) for column in KEYS[1:]),
+                        )
+                        groups.setdefault(source_key, []).append(
+                            _clean(record[SOURCE_TOTAL])
+                        )
+                    page_records[page_key] = groups
+                except Exception as exc:
+                    page_errors[page_key] = f"{type(exc).__name__}: {exc}"
+
+            if page_key in page_errors:
+                row_page_errors.append(f"{name}: {page_errors[page_key]}")
+                continue
+
+            values = page_records[page_key].get(key)
             if values is not None:
                 raw_values.extend(values)
 
         unique_values = sorted(set(raw_values))
         nonempty_values = sorted({value for value in raw_values if value})
         profile_raw = _clean(profile[PROFILE_TOTAL])
-        robust_values = {value: parse_localized_decimal(value) for value in nonempty_values}
-        simple_values = {value: parse_current_builder_style(value) for value in nonempty_values}
+        robust_values = {
+            value: parse_localized_decimal(value) for value in nonempty_values
+        }
+        simple_values = {
+            value: parse_current_builder_style(value) for value in nonempty_values
+        }
 
         if ambiguous_names:
             status = "SOURCE_FILE_BASENAME_AMBIGUOUS"
-        elif missing_names and not found_names:
+        elif missing_names:
             status = "SOURCE_HTML_FILE_NOT_FOUND"
-        elif row_page_errors:
-            status = "SOURCE_HTML_PARSE_ERROR"
         elif hash_mismatches:
             status = "SOURCE_HTML_SHA256_MISMATCH"
+        elif row_page_errors:
+            status = "SOURCE_HTML_PARSE_ERROR"
         elif not found_names:
             status = "SOURCE_HTML_NOT_RESOLVED"
         elif not raw_values:
@@ -198,8 +273,10 @@ def audit_source_lineage(profiles: pd.DataFrame, raw_root: Path) -> tuple[pd.Dat
             status = "SOURCE_HTML_TOTAL_NONEMPTY_UNPARSEABLE"
         elif (
             not profile_raw
-            and any(robust_values[value] is not None and simple_values[value] is None
-                    for value in nonempty_values)
+            and any(
+                robust_values[value] is not None and simple_values[value] is None
+                for value in nonempty_values
+            )
         ):
             status = "LIKELY_LOCALE_PARSER_LOSS"
         elif not profile_raw:
@@ -213,17 +290,20 @@ def audit_source_lineage(profiles: pd.DataFrame, raw_root: Path) -> tuple[pd.Dat
             "profile_total_status": "MISSING" if not profile_raw else "NONEMPTY",
             "source_files_declared": "|".join(filenames),
             "source_files_resolved": "|".join(found_names),
+            "source_html_paths_resolved": "|".join(found_paths),
             "source_html_raw_total_values": " | ".join(unique_values),
             "source_html_nonempty_total_values": " | ".join(nonempty_values),
             "source_html_interval_rows_for_profile": len(raw_values),
             "source_html_value_count": len(unique_values),
             "source_html_total_status": status,
             "source_html_sha256_verified": bool(
-                found_names and expected_hashes
-                and not hash_mismatches
+                row_hash_verified and found_names and not hash_mismatches
             ),
             "source_html_page_errors": " | ".join(row_page_errors),
-            "source_html_unresolved_files": "|".join(missing_names + ambiguous_names),
+            "source_html_unresolved_files": "|".join(
+                missing_names + ambiguous_names + hash_mismatches
+            ),
+            "source_html_resolution_details": " | ".join(resolution_details),
         })
 
     audit = pd.DataFrame(audit_rows)
@@ -240,18 +320,35 @@ def audit_source_lineage(profiles: pd.DataFrame, raw_root: Path) -> tuple[pd.Dat
         "status": "COMPLETED_SOURCE_HTML_TRACE_ONLY",
         "profile_rows": int(len(audit)),
         "referenced_html_files": int(len(required_names)),
-        "resolved_html_files": int(len(resolved)),
+        "resolved_html_files": int(sum(item["resolved"] > 0 for item in resolution_stats.values())),
+        "html_files_with_identical_duplicate_copies": int(
+            sum(item["identical_duplicate_copies"] > 0
+                for item in resolution_stats.values())
+        ),
+        "html_files_still_ambiguous_after_hash_resolution": int(
+            sum(item["ambiguous"] > 0 for item in resolution_stats.values())
+        ),
+        "html_files_with_hash_mismatch": int(
+            sum(item["hash_mismatch"] > 0 for item in resolution_stats.values())
+        ),
+        "html_files_not_found": int(
+            sum(item["not_found"] > 0 for item in resolution_stats.values())
+        ),
         "html_parse_errors": int(len(page_errors)),
-        "unresolved_or_ambiguous_html_files": int(len(unresolved_files)),
-        "source_status_counts_all_profiles": {str(k): int(v) for k, v in counts.items()},
+        "source_status_counts_all_profiles": {
+            str(k): int(v) for k, v in counts.items()
+        },
         "profile_total_missing_rows": int(len(missing_profile)),
-        "missing_profile_rows_with_likely_locale_parser_loss": int(len(recovered_candidates)),
+        "missing_profile_rows_with_likely_locale_parser_loss": int(
+            len(recovered_candidates)
+        ),
         "missing_profile_rows_with_blank_total_in_html": int(len(raw_blank)),
         "missing_profile_rows_with_nonempty_html_total_but_other_status": int(
             len(missing_profile) - len(recovered_candidates) - len(raw_blank)
         ),
-        "sha256_mismatch_rows": int(audit["source_html_total_status"].eq("SOURCE_HTML_SHA256_MISMATCH").sum()),
-        "source_file_not_found_rows": int(audit["source_html_total_status"].eq("SOURCE_HTML_FILE_NOT_FOUND").sum()),
+        "sha256_verified_profile_rows": int(
+            audit["source_html_sha256_verified"].sum()
+        ),
         "engineering_decision": {
             "raw_html_is_provenance_authority_for_this_audit": True,
             "rewrite_existing_profiles": False,
@@ -263,7 +360,7 @@ def audit_source_lineage(profiles: pd.DataFrame, raw_root: Path) -> tuple[pd.Dat
             "A parseable HTML field only proves that text is present in the preserved export; its physical unit and metering boundary remain unverified.",
             "This audit does not rewrite profiles or staging data.",
             "Multiple distinct raw total strings within a profile are flagged as conflicts.",
-            "Source page SHA-256 is checked against the hashes declared by the profile when available.",
+            "Source-page SHA-256 is used to disambiguate duplicate basenames and verify provenance when available.",
             "Exact source keys are used; no fuzzy or inferred identity matching is performed.",
         ],
     }
