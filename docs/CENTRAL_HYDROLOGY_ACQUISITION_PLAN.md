@@ -71,9 +71,16 @@ Created under `data/interim/plant_hydrology_acquisition/`:
 ## COES SICOES generation-profile inventory
 
 The SICOES acquisition artifact for 2026-11-01 through 2026-11-30 contains
-5,100 daily source-profile rows for 170 measurement points, with 96 of 96
-reported slots present in the profile build. The reported daily total is blank
-in 659 rows. Its manifest explicitly labels the interval-slot quantity as
+5,100 daily source-profile rows for 170 measurement points and 80 source-native
+central labels. All 5,100 rows report 96 of 96 slots populated; the portal's
+daily total is blank in 659 rows. An exact normalized central-label comparison
+against the 77-entry COES technical-sheet seed catalogue maps 76 seed centrals
+to source labels and leaves one seed central (C.H. PIAS 1) without a profile in
+this November snapshot. Four source labels remain unmatched:
+`BESS-8DEAGOSTO`, `BESS-YARUCAYA`, `C.H. CHARCANI IV` and
+`C.H. CHARCANI VI`, covering six measurement-point IDs. No company mismatch
+was found among the 76 exact label matches. These counts describe candidate
+label alignment only; they do not approve any point-to-unit-to-plant edge. Its manifest explicitly labels the interval-slot quantity as
 `UNVERIFIED_SOURCE_NATIVE_VALUES`, the portal total as an MWh-labelled but
 not independently verified value, and the plant identity as unverified.
 
@@ -86,7 +93,9 @@ ranges and source-file hashes. It never parses, sums, converts or emits the
 96 slot values or the portal's reported total.
 
 A SICOES point becomes a central-specific candidate only on exact normalized
-central-label match to a unique COES seed-catalogue name. The normalizer keeps
+central-label match to a unique COES seed-catalogue name. A profile central
+label with no unique seed match remains an unmatched source candidate rather
+than being discarded or assigned to a nearby plant. The normalizer keeps
 `C.H.`, `M.C.H.` and `P.C.H.` identity classes distinct. A company conflict
 is explicitly held. Unmatched or ambiguous labels remain in
 `source_candidates.csv` with no central ID; they are not silently discarded

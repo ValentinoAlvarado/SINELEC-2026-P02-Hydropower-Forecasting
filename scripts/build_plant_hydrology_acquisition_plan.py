@@ -44,9 +44,9 @@ HYDRAULIC_TERMS = RESERVOIR_TERMS + RUN_OF_RIVER_TERMS + RIVER_TERMS + BASIN_TER
 SOURCE_SPECS = {
     "target_daily_generation_mwh": {
         "label": "Energía diaria generada",
-        "primary": "COES generación activa / series de generación conciliadas",
-        "alternatives": "COES SICOES/portal; registros operativos oficiales del titular",
-        "reason": "Variable objetivo del pronóstico; exige identidad de unidad/central, MW o MWh, intervalo, límite diario y available_at.",
+        "primary": "COES SICOES generation-meter export and reconciled COES active-generation series",
+        "alternatives": "Operator generation logs and independently reconciled official generation records",
+        "reason": "The November SICOES artifact contains 96 source slots and an MWh-labelled daily total, but their quantity/statistic and metering boundary are not independently verified. Require point-to-unit-to-plant identity, timestamp semantics and available_at before target use.",
     },
     "streamflow_daily": {
         "label": "Caudal observado o afluente",
@@ -397,6 +397,11 @@ def load_sicoes_generation_profiles(
         "date_min": clean(manifest.get("date_min")),
         "date_max": clean(manifest.get("date_max")),
         "reported_daily_total_missing_rows": to_int(manifest.get("reported_daily_total_missing_rows")) or 0,
+        "profile_complete_rows": sum(clean(row.get("profile_complete")).casefold() in {"true", "1", "yes"} for row in rows),
+        "rows_with_96_of_96_populated_slots": sum(
+            to_int(row.get("interval_count")) == 96 and to_int(row.get("valid_interval_count")) == 96
+            for row in rows
+        ),
         "sha256": actual_hash,
         "manifest_path": str(manifest_path),
         "status": "SOURCE_NATIVE_PROFILE_INVENTORY_VERIFIED_NOT_SEMANTICALLY_VALIDATED",
@@ -1047,6 +1052,18 @@ def build_plan(
         "sicoes_generation_measurement_points": sicoes_summary["measurement_points"],
         "sicoes_generation_profile_groups": sicoes_summary.get("profile_groups", 0),
         "sicoes_generation_central_labels": sicoes_summary["central_labels"],
+        "sicoes_generation_profile_complete_rows": sicoes_summary.get("profile_complete_rows", 0),
+        "sicoes_generation_rows_with_96_of_96_populated_slots": sicoes_summary.get("rows_with_96_of_96_populated_slots", 0),
+        "sicoes_seed_centrals_with_profile_candidates": sum(
+            row["sicoes_generation_point_candidates"] > 0 for row in matrix
+        ),
+        "sicoes_seed_centrals_without_profile_candidates": sum(
+            row["sicoes_generation_point_candidates"] == 0 for row in matrix
+        ),
+        "sicoes_generation_company_conflict_candidates": sum(
+            row.get("company_match_status") == "COMPANY_MISMATCH"
+            for row in source_candidates if row.get("source_system") == "COES_SICOES_GENERATION"
+        ),
         "sicoes_generation_groups_matched_to_unique_seed_central": len(sicoes_profiles) - len(unmatched_sicoes_groups),
         "sicoes_generation_groups_unmatched_or_ambiguous": len(unmatched_sicoes_groups),
         "sicoes_generation_unmatched_central_labels": sorted({

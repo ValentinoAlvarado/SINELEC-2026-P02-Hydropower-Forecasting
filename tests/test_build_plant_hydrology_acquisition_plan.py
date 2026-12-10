@@ -386,6 +386,10 @@ def test_sicoes_profiles_add_point_candidates_but_keep_target_on_hold(tmp_path: 
     assert all(row["target_semantics_status"] == "UNVERIFIED_SOURCE_NATIVE_VALUES" for row in point_rows)
     assert report["training_authorized"] is False
     assert report["sicoes_generation_profile_rows"] == 6
+    assert report["sicoes_generation_profile_complete_rows"] == 6
+    assert report["sicoes_generation_rows_with_96_of_96_populated_slots"] == 6
+    assert report["sicoes_seed_centrals_with_profile_candidates"] == 1
+    assert report["sicoes_seed_centrals_without_profile_candidates"] == 1
 
 
 def test_sicoes_profiles_with_missing_or_invalid_manifest_are_rejected(tmp_path: Path):
@@ -407,3 +411,66 @@ def test_sicoes_profiles_with_missing_or_invalid_manifest_are_rejected(tmp_path:
     rows = list(csv.DictReader((tmp_path / "rejected/central_series_requirements.csv").open(encoding="utf-8-sig")))
     target = next(row for row in rows if row["central_id"] == "277" and row["variable_id"] == "target_daily_generation_mwh")
     assert target["candidate_count"] == "0"
+
+
+def test_sicoes_company_conflict_is_held_even_with_exact_central_label(tmp_path: Path):
+    catalog, technical, hydro, ana, senamhi, crosswalk = fixture(tmp_path)
+    profile_path = tmp_path / "profiles.csv"
+    manifest_path = tmp_path / "profiles.manifest.json"
+    write_sicoes_profiles(profile_path, manifest_path)
+    profile_rows = list(csv.DictReader(profile_path.open(encoding="utf-8-sig")))
+    for row in profile_rows:
+        row["company"] = "OTHER OPERATOR"
+    write_csv(profile_path, profile_rows)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["output_sha256"] = hashlib.sha256(profile_path.read_bytes()).hexdigest()
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    report = build_plan(
+        catalog_path=catalog, technical_path=technical, hydro_dir=hydro,
+        ana_dir=ana, senamhi_dir=senamhi, crosswalk_path=crosswalk,
+        sicoes_profiles_path=profile_path, sicoes_profiles_manifest_path=manifest_path,
+        output_dir=tmp_path / "company-conflict",
+    )
+    candidates = list(csv.DictReader((tmp_path / "company-conflict/source_candidates.csv").open(encoding="utf-8-sig")))
+    points = [row for row in candidates if row["source_system"] == "COES_SICOES_GENERATION"]
+    assert len(points) == 2
+    assert all(row["company_match_status"] == "COMPANY_MISMATCH" for row in points)
+    assert all(row["candidate_status"] == "HOLD_COMPANY_IDENTITY_CONFLICT" for row in points)
+    assert report["sicoes_generation_company_conflict_candidates"] == 2
+    assert report["centrals_with_validated_links"] == 0
+
+
+def test_unmatched_sicoes_source_central_label_is_retained_without_seed_assignment(tmp_path: Path):
+    catalog, technical, hydro, ana, senamhi, crosswalk = fixture(tmp_path)
+    profile_path = tmp_path / "profiles.csv"
+    manifest_path = tmp_path / "profiles.manifest.json"
+    write_sicoes_profiles(profile_path, manifest_path)
+    profile_rows = list(csv.DictReader(profile_path.open(encoding="utf-8-sig")))
+    for day in ("2026-11-01", "2026-11-02", "2026-11-03"):
+        profile_rows.append({
+            "measurement_date": day, "measurement_point": "9900", "company": "BESS OPERATOR",
+            "central": "BESS-8DEAGOSTO", "unit": "BATTERY SYSTEM", "reported_total_energy_active_mwh": "",
+            "interval_count": "96", "valid_interval_count": "96", "profile_complete": "True",
+            "missing_interval_count": "0", "missing_value_count": "0", "source_files": "sicoes_page_01.html",
+            "source_sha256s": "b" * 64,
+            **{f"source_slot_{index:02d}": "1.0" for index in range(1, 97)},
+        })
+    write_csv(profile_path, profile_rows)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["rows"] = len(profile_rows)
+    manifest["measurement_points"] = 3
+    manifest["reported_daily_total_missing_rows"] = 4
+    manifest["output_sha256"] = hashlib.sha256(profile_path.read_bytes()).hexdigest()
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    report = build_plan(
+        catalog_path=catalog, technical_path=technical, hydro_dir=hydro,
+        ana_dir=ana, senamhi_dir=senamhi, crosswalk_path=crosswalk,
+        sicoes_profiles_path=profile_path, sicoes_profiles_manifest_path=manifest_path,
+        output_dir=tmp_path / "unmatched",
+    )
+    candidates = list(csv.DictReader((tmp_path / "unmatched/source_candidates.csv").open(encoding="utf-8-sig")))
+    bess = next(row for row in candidates if row["source_entity_id"] == "9900" and row["source_system"] == "COES_SICOES_GENERATION")
+    assert bess["central_id"] == ""
+    assert bess["candidate_status"] == "UNMATCHED_OR_AMBIGUOUS_CENTRAL_LABEL"
+    assert report["sicoes_generation_groups_unmatched_or_ambiguous"] == 1
+    assert report["sicoes_generation_unmatched_central_labels"] == ["BESS-8DEAGOSTO"]
