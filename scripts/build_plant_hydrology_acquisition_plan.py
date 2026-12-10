@@ -1414,19 +1414,19 @@ def main(argv: list[str] | None = None) -> int:
     reporter.emit("run_start", "startup", "Starting central-by-central acquisition plan build")
     try:
         result = build_plan(
-        catalog_path=args.catalog,
-        technical_path=args.technical_items,
-        hydro_dir=args.coes_hydrology_dir,
-        ana_dir=args.ana_dir,
-        senamhi_dir=args.senamhi_dir,
-        crosswalk_path=args.crosswalk,
-        sicoes_profiles_path=args.sicoes_profiles,
-        sicoes_profiles_manifest_path=args.sicoes_profiles_manifest,
-        ana_basin_catalog_path=args.ana_basin_catalog,
-        output_dir=args.output_dir,
-        progress=reporter.emit,
-    )
-    reporter.emit("run_complete", "complete", f"Build finished with status={result['status']}")
+            catalog_path=args.catalog,
+            technical_path=args.technical_items,
+            hydro_dir=args.coes_hydrology_dir,
+            ana_dir=args.ana_dir,
+            senamhi_dir=args.senamhi_dir,
+            crosswalk_path=args.crosswalk,
+            sicoes_profiles_path=args.sicoes_profiles,
+            sicoes_profiles_manifest_path=args.sicoes_profiles_manifest,
+            ana_basin_catalog_path=args.ana_basin_catalog,
+            output_dir=args.output_dir,
+            progress=reporter.emit,
+        )
+        reporter.emit("run_complete", "complete", f"Build finished with status={result['status']}")
     finally:
         reporter.close()
     print(json.dumps({
