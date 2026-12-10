@@ -52,3 +52,6 @@ outputs/coes_static_ficha_audit/
 
 # Local inventories of untracked hydrometeorological source assets
 outputs/local_hydromet_inventory*
+
+# Local COES SICOES hydrology conversion manifest (contains machine-local paths)
+data/manifests/coes/hydrology_excel_to_csv_manifest.json
