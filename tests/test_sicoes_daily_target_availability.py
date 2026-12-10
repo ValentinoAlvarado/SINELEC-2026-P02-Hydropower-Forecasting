@@ -72,8 +72,29 @@ def test_availability_audit_rejects_missing_slot_columns():
         audit_profiles(frame)
 
 
-def test_availability_audit_rejects_invalid_measurement_dates():
+def test_availability_audit_quarantines_invalid_measurement_dates_without_dropping_rows():
     frame = _fixture()
     frame.loc[0, "measurement_date"] = "not-a-date"
-    with pytest.raises(ValueError, match="Invalid measurement_date"):
-        audit_profiles(frame)
+
+    rows, series, exceptions, report = audit_profiles(frame)
+
+    assert len(rows) == 5
+    assert report["input_rows"] == 5
+    assert report["valid_measurement_date_rows"] == 4
+    assert report["invalid_or_unparseable_measurement_date_rows"] == 1
+    assert report["invalid_measurement_date_examples"] == ["not-a-date"]
+    invalid = rows.loc[rows["measurement_date_status"] != "VALID"].iloc[0]
+    assert invalid["measurement_date_source_raw"] == "not-a-date"
+    assert pd.isna(invalid["measurement_date"])
+    assert len(exceptions) == 5
+
+
+def test_availability_audit_parses_mixed_iso_and_day_first_dates():
+    frame = _fixture()
+    frame.loc[1, "measurement_date"] = "02/11/2026"
+
+    rows, series, exceptions, report = audit_profiles(frame)
+
+    assert report["invalid_or_unparseable_measurement_date_rows"] == 0
+    assert rows.loc[1, "measurement_date"].isoformat() == "2026-11-02"
+    assert rows.loc[1, "measurement_date_status"] == "VALID"
