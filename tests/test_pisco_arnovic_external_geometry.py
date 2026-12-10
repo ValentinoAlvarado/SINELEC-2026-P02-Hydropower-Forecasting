@@ -11,7 +11,8 @@ from scripts.audit_pisco_arnovic_external_geometry import gpkg_wkb_offset, haver
 )
 def test_gpkg_wkb_offset_accounts_for_envelope(envelope_code: int, expected: int) -> None:
     flags = envelope_code << 1
-    blob = b"GP" + bytes([0, flags]) + b"\x00" * (expected - 8) + b"\x01"
+    # GeoPackage header: magic (2), version (1), flags (1), SRS ID (4).
+    blob = b"GP" + bytes([0, flags]) + b"\x00" * 4 + b"\x00" * (expected - 8) + b"\x01"
     assert gpkg_wkb_offset(blob) == expected
 
 
