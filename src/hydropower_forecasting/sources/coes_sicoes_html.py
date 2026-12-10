@@ -24,20 +24,31 @@ def _norm(value: object) -> str:
     text = text.replace("á", "a").replace("é", "e").replace("í", "i").replace("ó", "o").replace("ú", "u")
     return re.sub(r"\s+", " ", text)
 
-def _parse_localized_number(raw: str):
-    """Parse COES decimal-comma values and conventional decimal-point fixtures."""
-    value = raw.strip().replace(" ", "")
+def parse_localized_number(raw: object):
+    """Parse COES localized numbers without destroying grouping/decimal marks.
+
+    When both separators occur, the rightmost separator is treated as the
+    decimal mark and the other as a grouping mark. A comma-only value uses
+    decimal-comma convention. A dot-only value retains decimal-point convention.
+    """
+    if raw is None or pd.isna(raw):
+        return pd.NA
+    value = str(raw).strip().replace("\u00a0", "").replace(" ", "")
     if not value:
         return pd.NA
     if "," in value and "." in value:
-        # The rightmost separator is the decimal mark; the other is grouping.
         if value.rfind(",") > value.rfind("."):
             value = value.replace(".", "").replace(",", ".")
         else:
             value = value.replace(",", "")
     elif "," in value:
-        value = value.replace(".", "").replace(",", ".")
+        value = value.replace(",", ".")
     return pd.to_numeric(value, errors="coerce")
+
+
+def _parse_localized_number(raw: object):
+    """Backward-compatible alias for the shared localized-number parser."""
+    return parse_localized_number(raw)
 
 class _TableParser(HTMLParser):
     def __init__(self):
