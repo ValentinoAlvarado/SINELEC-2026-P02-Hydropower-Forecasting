@@ -127,10 +127,15 @@ def rebuild_profiles_from_lineage(
         _key(row): row for _, row in original.iterrows()
     }
     parsed_page_cache: dict[Path, pd.DataFrame] = {}
+    parsed_page_keys: dict[Path, set[tuple[str, ...]]] = {}
+    file_hash_cache: dict[Path, str] = {}
     page_hashes: dict[str, str] = {}
-    staging_frames: list[pd.DataFrame] = []
 
-    for _, lineage_row in lineage.iterrows():
+    print(
+        f"[rebuild] Validando {len(lineage):,} perfiles y resolviendo HTML preservado...",
+        flush=True,
+    )
+    for row_number, (_, lineage_row) in enumerate(lineage.iterrows(), start=1):
         key = _key(lineage_row)
         source_profile = original_by_key[key]
         filenames = _pipe_values(lineage_row["source_files_resolved"])
@@ -152,7 +157,10 @@ def rebuild_profiles_from_lineage(
                 raise ValueError(
                     f"Resolved HTML basename mismatch: {path.name!r} != {filename!r}"
                 )
-            digest = sha256_file(path)
+            digest = file_hash_cache.get(path)
+            if digest is None:
+                digest = sha256_file(path)
+                file_hash_cache[path] = digest
             if digest not in expected_hashes:
                 raise ValueError(
                     f"HTML source hash is not declared by the profile for {key}: {path}"
@@ -182,23 +190,31 @@ def rebuild_profiles_from_lineage(
                 parsed["source_file"] = path.name
                 parsed["source_sha256"] = page_hashes[str(path)]
                 parsed_page_cache[path] = parsed
+                page_key_columns = ["measurement_date", *IDENTITY[1:]]
+                parsed_page_keys[path] = {
+                    (
+                        _date_text(record["measurement_date"]),
+                        *(str(record[column]).strip() for column in IDENTITY[1:]),
+                    )
+                    for _, record in parsed[page_key_columns].iterrows()
+                }
 
-            page_frame = parsed_page_cache[path]
-            page_keys = {
-                (
-                    _date_text(record["measurement_date"]),
-                    *(str(record[column]).strip() for column in IDENTITY[1:]),
-                )
-                for _, record in page_frame.iterrows()
-            }
-            if key not in page_keys:
+            if key not in parsed_page_keys[path]:
                 raise ValueError(
                     f"Exact profile key from lineage is absent from HTML page {path}: {key}"
                 )
 
+        if row_number % 250 == 0 or row_number == len(lineage):
+            print(
+                f"[rebuild] Perfiles verificados: {row_number:,}/{len(lineage):,}; "
+                f"páginas HTML parseadas: {len(parsed_page_cache):,}",
+                flush=True,
+            )
+
     if not parsed_page_cache:
         raise ValueError("No preserved HTML pages were resolved for rebuilding.")
 
+    print("[rebuild] Construyendo perfiles diarios desde las páginas validadas...", flush=True)
     staging = pd.concat(list(parsed_page_cache.values()), ignore_index=True)
     rebuilt, builder_report = build_daily_profiles(staging)
 
@@ -246,6 +262,7 @@ def rebuild_profiles_from_lineage(
             f"Recovered count {recovered} does not equal original missing count {original_missing}."
         )
 
+    print("[rebuild] Validaciones completas; escribiendo artefactos de recuperación...", flush=True)
     output_dir.mkdir(parents=True, exist_ok=True)
     staging_path = output_dir / "sicoes_meter_intervals_rebuilt_from_html.csv"
     profile_output_path = output_dir / "coes_sicoes_daily_source_profiles_recovered.csv"
