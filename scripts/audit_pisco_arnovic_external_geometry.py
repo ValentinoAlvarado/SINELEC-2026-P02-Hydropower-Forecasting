@@ -41,7 +41,7 @@ def haversine_m(a: tuple[float, float], b: tuple[float, float]) -> float:
     return 6_371_008.8 * 2 * math.asin(math.sqrt(h))
 
 
-def geometry_endpoints(blob: bytes) -> list[tuple[float, float]]:
+def geometry_endpoints(blob: bytes) -> list[tuple[float, float, int, str]]:
     try:
         from shapely import wkb
     except ImportError as exc:
@@ -51,13 +51,15 @@ def geometry_endpoints(blob: bytes) -> list[tuple[float, float]]:
         ) from exc
     geometry = wkb.loads(blob[gpkg_wkb_offset(blob):])
     lines = list(geometry.geoms) if hasattr(geometry, "geoms") else [geometry]
-    endpoints: list[tuple[float, float]] = []
-    for line in lines:
+    endpoints: list[tuple[float, float, int, str]] = []
+    for part_index, line in enumerate(lines):
         if not hasattr(line, "coords") or len(line.coords) < 2:
             continue
         coords = line.coords
-        endpoints.extend([(float(coords[0][0]), float(coords[0][1])),
-                          (float(coords[-1][0]), float(coords[-1][1]))])
+        endpoints.extend([
+            (float(coords[0][0]), float(coords[0][1]), part_index, "START"),
+            (float(coords[-1][0]), float(coords[-1][1]), part_index, "END"),
+        ])
     if not endpoints:
         raise ValueError("Geometry contains no usable line endpoints.")
     return endpoints
@@ -100,12 +102,13 @@ def run(rivers: Path, audit_json: Path, output_dir: Path) -> dict[str, Any]:
         for i, (source_a, endpoints_a) in enumerate(endpoint_sets):
             for source_b, endpoints_b in endpoint_sets[i + 1:]:
                 endpoint_comparisons = [
-                    (haversine_m(a, b), a, b)
+                    (haversine_m((a[0], a[1]), (b[0], b[1])), a, b)
                     for a in endpoints_a
                     for b in endpoints_b
                 ]
                 distance, closest_a, closest_b = min(endpoint_comparisons, key=lambda item: item[0])
-                exact_matches = sum(a == b for a in endpoints_a for b in endpoints_b)
+                exact_matches = sum((a[0], a[1]) == (b[0], b[1])
+                                    for a in endpoints_a for b in endpoints_b)
                 exact_endpoint_match_count += exact_matches
                 pair_distances.append(
                     (source_a, source_b, distance, closest_a, closest_b, exact_matches)
@@ -121,8 +124,12 @@ def run(rivers: Path, audit_json: Path, output_dir: Path) -> dict[str, Any]:
             "closest_source_pair": f"{min_pair[0]}|{min_pair[1]}" if min_pair else None,
             "closest_endpoint_a_lon": min_pair[3][0] if min_pair else None,
             "closest_endpoint_a_lat": min_pair[3][1] if min_pair else None,
+            "closest_endpoint_a_part": min_pair[3][2] if min_pair else None,
+            "closest_endpoint_a_side": min_pair[3][3] if min_pair else None,
             "closest_endpoint_b_lon": min_pair[4][0] if min_pair else None,
             "closest_endpoint_b_lat": min_pair[4][1] if min_pair else None,
+            "closest_endpoint_b_part": min_pair[4][2] if min_pair else None,
+            "closest_endpoint_b_side": min_pair[4][3] if min_pair else None,
             "exact_endpoint_match_count": exact_endpoint_match_count,
             "has_exact_endpoint_match": exact_endpoint_match_count > 0,
             "geometry_status": "PAIRWISE_DISTANCE_COMPUTED" if min_pair else "INSUFFICIENT_SOURCE_SEGMENTS",
@@ -135,7 +142,9 @@ def run(rivers: Path, audit_json: Path, output_dir: Path) -> dict[str, Any]:
             "external_target_comid", "source_segment_count", "shared_to_node_count",
             "shared_to_node", "source_pair_count", "minimum_endpoint_pair_distance_m",
             "closest_source_pair", "closest_endpoint_a_lon", "closest_endpoint_a_lat",
-            "closest_endpoint_b_lon", "closest_endpoint_b_lat", "exact_endpoint_match_count",
+            "closest_endpoint_a_part", "closest_endpoint_a_side",
+            "closest_endpoint_b_lon", "closest_endpoint_b_lat",
+            "closest_endpoint_b_part", "closest_endpoint_b_side", "exact_endpoint_match_count",
             "has_exact_endpoint_match", "geometry_status"])
         writer.writeheader()
         writer.writerows(output_rows)
