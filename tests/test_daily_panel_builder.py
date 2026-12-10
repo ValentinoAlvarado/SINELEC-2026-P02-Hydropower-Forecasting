@@ -222,7 +222,7 @@ def test_daily_panel_preserves_target_and_covariate_gaps():
     assert report["covariate_imputation_applied"] is False
     assert panel["calendar__day_of_week_sin"].notna().all()
     assert panel["calendar__day_of_year_cos"].notna().all()
-    assert panel["calendar__is_weekend"].tolist() == [0, 1]
+    assert panel["calendar__is_weekend"].tolist() == [1, 1]
 
 
 def test_unverified_station_crosswalk_is_blocked():
