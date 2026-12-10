@@ -83,19 +83,94 @@ def run(rivers: Path, audit_json: Path, output_dir: Path) -> dict[str, Any]:
     try:
         rows = connection.execute(
             'SELECT CAST(COMID AS TEXT), CAST(NextDownID AS TEXT), '
-            'CAST(to_node AS TEXT), geom FROM "riv_pisco_arnovic_v1.1"'
+            'CAST(from_node AS TEXT), CAST(to_node AS TEXT), geom '
+            'FROM "riv_pisco_arnovic_v1.1"'
         ).fetchall()
     finally:
         connection.close()
 
-    by_comid = {str(comid): (str(next_id) if next_id is not None else None,
-                             str(to_node) if to_node is not None else None, geom)
-                for comid, next_id, to_node, geom in rows}
+    by_comid = {
+        str(comid): (
+            str(next_id) if next_id is not None else None,
+            str(from_node) if from_node is not None else None,
+            str(to_node) if to_node is not None else None,
+            geom,
+        )
+        for comid, next_id, from_node, to_node, geom in rows
+    }
+
+    # Calibrate geometric endpoint sides against internal links whose node IDs
+    # are known to satisfy source.to_node == downstream.from_node.
+    endpoint_cache: dict[str, list[tuple[float, float, int, str]]] = {}
+    def endpoints_for(comid: str) -> list[tuple[float, float, int, str]]:
+        if comid not in endpoint_cache:
+            endpoint_cache[comid] = geometry_endpoints(by_comid[comid][3])
+        return endpoint_cache[comid]
+
+    internal_rows = []
+    for source, record in sorted(by_comid.items()):
+        target = record[0]
+        if target is None or target not in by_comid:
+            continue
+        source_node, target_node = record[2], by_comid[target][1]
+        exact_pairs = []
+        for a in endpoints_for(source):
+            for b in endpoints_for(target):
+                if (a[0], a[1]) == (b[0], b[1]):
+                    exact_pairs.append((a, b))
+        unique_pair = exact_pairs[0] if len(exact_pairs) == 1 else None
+        internal_rows.append({
+            "source_comid": source,
+            "target_comid": target,
+            "source_to_node": source_node,
+            "target_from_node": target_node,
+            "node_ids_match": source_node == target_node,
+            "exact_endpoint_match_count": len(exact_pairs),
+            "source_endpoint_sides": ";".join(sorted({a[3] for a, _ in exact_pairs})),
+            "target_endpoint_sides": ";".join(sorted({b[3] for _, b in exact_pairs})),
+            "source_endpoint_parts": ";".join(str(x) for x in sorted({a[2] for a, _ in exact_pairs})),
+            "target_endpoint_parts": ";".join(str(x) for x in sorted({b[2] for _, b in exact_pairs})),
+            "unique_source_side": unique_pair[0][3] if unique_pair else None,
+            "unique_target_side": unique_pair[1][3] if unique_pair else None,
+            "geometry_match_status": (
+                "UNIQUE_EXACT_ENDPOINT_MATCH" if len(exact_pairs) == 1
+                else "NO_EXACT_ENDPOINT_MATCH" if not exact_pairs
+                else "MULTIPLE_EXACT_ENDPOINT_MATCHES"
+            ),
+        })
+
+    internal_csv = output_dir / "internal_link_endpoint_orientation.csv"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    internal_fields = list(internal_rows[0]) if internal_rows else [
+        "source_comid", "target_comid", "source_to_node", "target_from_node",
+        "node_ids_match", "exact_endpoint_match_count", "source_endpoint_sides",
+        "target_endpoint_sides", "source_endpoint_parts", "target_endpoint_parts",
+        "unique_source_side", "unique_target_side", "geometry_match_status",
+    ]
+    with internal_csv.open("w", newline="", encoding="utf-8-sig") as stream:
+        writer = csv.DictWriter(stream, fieldnames=internal_fields)
+        writer.writeheader()
+        writer.writerows(internal_rows)
+
+    internal_summary = {
+        "internal_directed_link_count": len(internal_rows),
+        "node_id_consistent_link_count": sum(row["node_ids_match"] for row in internal_rows),
+        "links_with_unique_exact_endpoint_match": sum(row["geometry_match_status"] == "UNIQUE_EXACT_ENDPOINT_MATCH" for row in internal_rows),
+        "links_with_no_exact_endpoint_match": sum(row["geometry_match_status"] == "NO_EXACT_ENDPOINT_MATCH" for row in internal_rows),
+        "links_with_multiple_exact_endpoint_matches": sum(row["geometry_match_status"] == "MULTIPLE_EXACT_ENDPOINT_MATCHES" for row in internal_rows),
+        "unique_side_pair_distribution": {},
+    }
+    side_counts: dict[str, int] = defaultdict(int)
+    for row in internal_rows:
+        if row["geometry_match_status"] == "UNIQUE_EXACT_ENDPOINT_MATCH":
+            side_counts[f'{row["unique_source_side"]}->{row["unique_target_side"]}'] += 1
+    internal_summary["unique_side_pair_distribution"] = dict(sorted(side_counts.items()))
+
     output_rows = []
     for target, sources in sorted(grouped.items()):
         source_records = [by_comid[source] for source in sorted(set(sources)) if source in by_comid]
-        shared_nodes = sorted({record[1] for record in source_records if record[1] is not None})
-        endpoint_sets = [(source, geometry_endpoints(by_comid[source][2]))
+        shared_nodes = sorted({record[2] for record in source_records if record[2] is not None})
+        endpoint_sets = [(source, endpoints_for(source))
                          for source in sorted(set(sources)) if source in by_comid]
         pair_distances = []
         exact_endpoint_match_count = 0
@@ -159,6 +234,8 @@ def run(rivers: Path, audit_json: Path, output_dir: Path) -> dict[str, Any]:
         "targets_with_multiple_sources": sum(row["source_segment_count"] > 1 for row in output_rows),
         "targets_with_pairwise_geometry_measurement": sum(row["source_pair_count"] > 0 for row in output_rows),
         "targets_without_pairwise_geometry_measurement": sum(row["source_pair_count"] == 0 for row in output_rows),
+        "internal_link_orientation_calibration": internal_summary,
+        "internal_orientation_csv": internal_csv.name,
         "rivers_sha256": sha256_file(rivers),
         "topology_audit_sha256": sha256_file(audit_json),
         "results": output_rows,
@@ -173,6 +250,9 @@ def run(rivers: Path, audit_json: Path, output_dir: Path) -> dict[str, Any]:
         f"- Targets without pairwise measurements: {result['targets_without_pairwise_geometry_measurement']}",
         "- Distance: minimum endpoint-to-endpoint haversine distance among source segments sharing an external NextDownID, retained to nine decimal places.",
         "- Exact matches: coordinate pairs with identical longitude and latitude are counted separately from distance-based proximity.",
+        f"- Internal orientation calibration: {internal_summary['internal_directed_link_count']} directed links; {internal_summary['links_with_unique_exact_endpoint_match']} have exactly one shared endpoint coordinate.",
+        f"- Unique endpoint-side pairs: {json.dumps(internal_summary['unique_side_pair_distribution'], sort_keys=True)}.",
+        "- The internal calibration is descriptive; it does not automatically assign external source endpoints to to_node.",
         "- Threshold: none; results are descriptive and must not be interpreted as PASS/FAIL.",
         "",
         "## Limitations",
