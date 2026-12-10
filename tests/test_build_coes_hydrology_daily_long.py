@@ -62,6 +62,16 @@ def fixture(tmp: Path) -> Path:
     return manifest
 
 
+def read_matrix(path: Path) -> list[list[str]]:
+    with path.open("r", encoding="utf-8-sig", newline="") as stream:
+        return list(csv.reader(stream))
+
+
+def write_matrix(path: Path, rows: list[list[str]]) -> None:
+    with path.open("w", encoding="utf-8-sig", newline="") as stream:
+        csv.writer(stream).writerows(rows)
+
+
 def test_builds_separate_caudal_and_volumen_candidates(tmp_path: Path):
     report = build_daily_long(fixture(tmp_path), tmp_path / "out", tmp_path)
     datasets = {item["variable"]: item for item in report["datasets"]}
@@ -78,10 +88,10 @@ def test_preserves_zero_and_blank_as_distinct_quality_flags(tmp_path: Path):
     manifest = fixture(tmp_path)
     data = json.loads(manifest.read_text(encoding="utf-8"))
     csv_path = Path(data["files"][0]["sheets"][0]["csv_path"])
-    text = csv_path.read_text(encoding="utf-8-sig")
-    text = text.replace(";01/01/2018;0.17", ";01/01/2018;0")
-    text = text.replace(";02/01/2018;0.17", ";02/01/2018;")
-    csv_path.write_text(text, encoding="utf-8-sig")
+    rows = read_matrix(csv_path)
+    rows[11][2] = "0"
+    rows[12][2] = ""
+    write_matrix(csv_path, rows)
     data["files"][0]["sheets"][0]["csv_sha256"] = sha(csv_path)
     manifest.write_text(json.dumps(data), encoding="utf-8")
     report = build_daily_long(manifest, tmp_path / "out", tmp_path)
@@ -94,10 +104,10 @@ def test_detects_filename_report_period_mismatch(tmp_path: Path):
     manifest = fixture(tmp_path)
     data = json.loads(manifest.read_text(encoding="utf-8"))
     csv_path = Path(data["files"][2]["sheets"][0]["csv_path"])
-    text = csv_path.read_text(encoding="utf-8-sig")
-    text = text.replace(";Fecha Inicio:;01/01/2018;Fecha Fin:;31/12/2018",
-                        ";Fecha Inicio:;01/01/2019;Fecha Fin:;31/12/2020")
-    csv_path.write_text(text, encoding="utf-8-sig")
+    rows = read_matrix(csv_path)
+    rows[2][2] = "01/01/2019"
+    rows[2][4] = "31/12/2020"
+    write_matrix(csv_path, rows)
     data["files"][2]["sheets"][0]["csv_sha256"] = sha(csv_path)
     manifest.write_text(json.dumps(data), encoding="utf-8")
     report = build_daily_long(manifest, tmp_path / "out", tmp_path)

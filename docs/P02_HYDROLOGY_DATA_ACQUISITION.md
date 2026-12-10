@@ -243,3 +243,19 @@ El archivo local de resumen se genera en:
 Las series observadas de ANA y SENAMHI, y ERA5-Land, no se marcarán como descargadas mientras no se obtengan los datos originales con el acceso necesario y sus manifiestos de publicación/licencia/unidad. Ningún workflow activa Gold o entrenamiento por el mero hecho de descargar un producto.
 
 No se declara una serie hidrológica adquirida cuando solo se dispone de catálogo de estaciones.
+
+
+### COES SICOES — exportación diaria de caudal y volumen adquirida localmente
+
+La exportación manual del portal Histórico de Hidrología se conserva como cinco libros Excel originales y sus hojas DIARIO convertidas a CSV. Los archivos se distribuyen en dos familias independientes: caudal y volumen. No se mezclan unidades ni puntos de medición y no se agregan series.
+
+El conversor y su manifiesto registran tamaños y SHA-256 de cada XLSX/CSV. El script scripts/build_coes_hydrology_daily_long.py interpreta el encabezado multinivel del reporte COES (punto de medición, código, cuenca, empresa, recurso, equipo, tipo y unidad), construye dos tablas largas candidatas y mantiene ceros, blancos y valores no numéricos diferenciados. No suma mediciones, no deduplica particiones y no deriva disponibilidad histórica.
+
+Los periodos se leen desde el propio reporte y desde las filas de fecha. El nombre del archivo se considera solo una etiqueta de partición. La auditoría inicial detectó que 2019-2020_Volumen declara dentro del reporte y en sus filas de datos cobertura desde 2018-01-01 hasta 2020-12-31; el prefijo de nombre no debe usarse para reescribir el periodo.
+
+Outputs locales:
+- data/interim/coes/hydrology_daily/coes_hydrology_caudal_daily_long.csv.gz
+- data/interim/coes/hydrology_daily/coes_hydrology_volumen_daily_long.csv.gz
+- data/interim/coes/hydrology_daily/coes_hydrology_daily_build_manifest.json
+
+La adquisición de estos reportes fue manual en el portal COES. El código procesa los exports locales; no automatiza la sesión autenticada del portal.
