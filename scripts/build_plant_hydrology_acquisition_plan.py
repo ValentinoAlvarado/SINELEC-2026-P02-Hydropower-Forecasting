@@ -344,6 +344,7 @@ def find_coes_candidates(
     caudal: list[dict[str, str]],
     volumen: list[dict[str, str]],
     direct: dict[tuple[str, str], list[dict[str, str]]],
+    unit_to_plant: dict[str, list[dict[str, str]]],
 ) -> list[dict[str, Any]]:
     plant_key = name_key(plant["name"])
     company_key = fold(plant.get("company"))
@@ -379,7 +380,7 @@ def find_coes_candidates(
             "observation_end": clean(row.get("observation_date")),
             "candidate_reason": reason,
             "candidate_status": "VALIDATED_CROSSWALK" if validated else "CANDIDATE_NOT_LINKED",
-            "crosswalk_id": clean(validated[0].get("crosswalk_id")) if validated else "",
+            "crosswalk_id": " | ".join(dict.fromkeys(clean(edge.get("crosswalk_id")) for edge in validated if clean(edge.get("crosswalk_id")))) if validated else "",
             "source_file": clean(row.get("source_filename")),
             "source_row_number": clean(row.get("source_row_number")),
             "evidence_note": "Exact metadata candidate only; not a central link unless a VALIDATED crosswalk exists.",
@@ -559,7 +560,7 @@ def build_plan(
         profile = technical_signals(plant_tech)
         basins = profile["basin_candidates"]
         rivers = profile["river_candidates"]
-        coes = find_coes_candidates(plant, basins, caudal, volumen, direct)
+        coes = find_coes_candidates(plant, basins, caudal, volumen, direct, unit_to_plant)
         stations = find_station_candidates(plant, basins, rivers, ana, senamhi, direct, basin_to_plant)
         candidates = coes + stations
         source_candidates.extend(candidates)
