@@ -1,0 +1,11 @@
+ana:
+  enabled: true
+  service_url: "https://geosnirh.ana.gob.pe/server/rest/services/OA_Mantaro/SW_Estaciones_Aforo/FeatureServer"
+  scope: "Mantaro"
+  acquisition: "station_inventory_only"
+  raw_dir: "data/raw/ana/stations"
+  manifest_dir: "data/manifests/ana"
+  time_series_adapter: null
+  time_series_status: "HOLD_ENDPOINT_AND_TERMS_REVIEW"
+  plant_crosswalk_status: "HOLD"
+  training_authorized: false
