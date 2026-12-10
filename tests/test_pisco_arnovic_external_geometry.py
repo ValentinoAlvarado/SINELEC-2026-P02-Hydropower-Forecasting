@@ -45,13 +45,13 @@ def test_run_groups_source_records_and_writes_audit(tmp_path, monkeypatch) -> No
     connection = sqlite3.connect(rivers)
     connection.execute(
         'CREATE TABLE "riv_pisco_arnovic_v1.1" '
-        '(COMID TEXT, NextDownID TEXT, to_node TEXT, geom BLOB)'
+        '(COMID TEXT, NextDownID TEXT, from_node TEXT, to_node TEXT, geom BLOB)'
     )
     connection.executemany(
-        'INSERT INTO "riv_pisco_arnovic_v1.1" VALUES (?, ?, ?, ?)',
+        'INSERT INTO "riv_pisco_arnovic_v1.1" VALUES (?, ?, ?, ?, ?)',
         [
-            ("101", "999", "77", b"first"),
-            ("102", "999", "77", b"second"),
+            ("101", "999", "11", "77", b"first"),
+            ("102", "999", "12", "77", b"second"),
         ],
     )
     connection.commit()
@@ -85,6 +85,8 @@ def test_run_groups_source_records_and_writes_audit(tmp_path, monkeypatch) -> No
     assert row["closest_endpoint_a_side"] == "END"
     assert row["closest_endpoint_b_part"] == 0
     assert row["closest_endpoint_b_side"] == "START"
+    assert result["internal_link_orientation_calibration"]["internal_directed_link_count"] == 0
+    assert (tmp_path / "out" / "internal_link_endpoint_orientation.csv").is_file()
     assert (tmp_path / "out" / "external_downstream_geometry_audit.csv").is_file()
     assert (tmp_path / "out" / "external_downstream_geometry_audit.json").is_file()
     assert (tmp_path / "out" / "external_downstream_geometry_audit.md").is_file()
