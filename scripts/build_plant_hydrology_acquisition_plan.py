@@ -33,7 +33,7 @@ MISSING = {"", "na", "n/a", "none", "null", "s/d", "sin dato", "-", "—", "–"
 RESERVOIR_TERMS = ("embalse", "presa", "reservorio", "vaso", "volumen almacenado", "volumen util")
 RUN_OF_RIVER_TERMS = ("pasada", "filo de agua", "a filo de agua", "run of river", "derivacion")
 RIVER_TERMS = ("rio", "river", "quebrada", "riachuelo", "afluente", "curso de agua")
-BASIN_TERMS = ("cuenca", "subcuenca", "unidad hidrografica", "unidad hidrográfica")
+BASIN_TERMS = ("cuenca", "subcuenca", "unidad hidrografica", "unidad hidrografica")
 HYDRAULIC_TERMS = RESERVOIR_TERMS + RUN_OF_RIVER_TERMS + RIVER_TERMS + BASIN_TERMS + (
     "captacion", "toma", "canal", "tunel", "tuberia forzada", "casa de maquinas",
     "caudal", "salto", "turbina", "potencia instalada", "desarenador",
@@ -271,36 +271,70 @@ def canonical_plant_id(row: dict[str, str]) -> str:
     return clean(row.get("canonical_plant_id")) or clean(row.get("canonical_unit_id"))
 
 
-def link_index(valid_rows: list[dict[str, str]]) -> tuple[dict[tuple[str, str], list[dict[str, str]]], dict[str, list[dict[str, str]]]]:
+def plant_matches_crosswalk(row: dict[str, str], plant: dict[str, Any]) -> bool:
+    """Require the approved edge to terminate at this exact plant, not just its basin."""
+    target_id = clean(row.get("canonical_plant_id"))
+    target_name = clean(row.get("canonical_plant_name"))
+    central_id = str(plant["id_elemento"])
+    central_name = clean(plant.get("name"))
+    if target_id:
+        return target_id == central_id
+    return bool(target_name and target_name == central_name)
+
+
+def link_index(
+    valid_rows: list[dict[str, str]],
+) -> tuple[
+    dict[tuple[str, str], list[dict[str, str]]],
+    dict[str, list[dict[str, str]]],
+    dict[str, list[dict[str, str]]],
+]:
     direct: dict[tuple[str, str], list[dict[str, str]]] = defaultdict(list)
     basin_to_plant: dict[str, list[dict[str, str]]] = defaultdict(list)
+    unit_to_plant: dict[str, list[dict[str, str]]] = defaultdict(list)
     for row in valid_rows:
         system = fold(row.get("source_system")).replace(" ", "_")
         entity = clean(row.get("source_entity_id"))
         relation = clean(row.get("relationship")).lower()
         if relation == "basin_to_plant":
             basin = clean(row.get("basin_id")) or entity
-            basin_to_plant[basin].append(row)
+            if basin:
+                basin_to_plant[basin].append(row)
+        elif relation == "generator_unit_to_plant":
+            unit_id = clean(row.get("generator_unit_id")) or entity
+            if unit_id:
+                unit_to_plant[unit_id].append(row)
+            if entity and entity != unit_id:
+                unit_to_plant[entity].append(row)
         elif entity:
             direct[(system, entity)].append(row)
-    return direct, basin_to_plant
+    return direct, basin_to_plant, unit_to_plant
 
 
 def plant_crosswalk_rows(
     plant: dict[str, Any],
     direct: dict[tuple[str, str], list[dict[str, str]]],
-    basin_to_plant: dict[str, list[dict[str, str]]],
+    unit_to_plant: dict[str, list[dict[str, str]]],
     source_system: str,
     ids: list[str],
 ) -> list[dict[str, str]]:
-    results = []
-    central_id = str(plant["id_elemento"])
+    """Return only a point-to-this-plant edge or a fully resolved point-to-unit-to-plant chain."""
+    results: list[dict[str, str]] = []
+    system = fold(source_system).replace(" ", "_")
     for source_id in filter(None, ids):
-        for row in direct.get((fold(source_system).replace(" ", "_"), source_id), []):
-            target = canonical_plant_id(row)
-            if target in {central_id, plant.get("name", "")} or target:
-                if target == central_id or clean(row.get("canonical_plant_name")) == plant.get("name"):
-                    results.append(row)
+        for row in direct.get((system, source_id), []):
+            relation = clean(row.get("relationship")).lower()
+            if relation == "coes_point_to_plant" and plant_matches_crosswalk(row, plant):
+                results.append(row)
+                continue
+            if relation != "coes_point_to_generator_unit":
+                continue
+            unit_id = clean(row.get("generator_unit_id"))
+            if not unit_id:
+                continue
+            for plant_edge in unit_to_plant.get(unit_id, []):
+                if clean(plant_edge.get("relationship")).lower() == "generator_unit_to_plant" and plant_matches_crosswalk(plant_edge, plant):
+                    results.extend([row, plant_edge])
     return results
 
 
@@ -330,7 +364,7 @@ def find_coes_candidates(
             continue
         reason = "EXACT_CENTRAL_NAME_IN_POINT_RESOURCE_OR_EQUIPMENT" if exact_name else "EXACT_COMPANY_AND_BASIN_MATCH"
         ids = [point_code, f"COES:{point_code}" if point_code else ""]
-        validated = plant_crosswalk_rows(plant, direct, {}, "COES", ids)
+        validated = plant_crosswalk_rows(plant, direct, unit_to_plant, "COES", ids)
         output.append({
             "central_id": str(plant["id_elemento"]),
             "central_name": plant["name"],
@@ -437,20 +471,31 @@ def find_station_candidates(
             exact_system_rows = []
             for station_id in station_ids:
                 exact_system_rows.extend(direct.get((fold(system).replace(" ", "_"), station_id), []))
-            station_basins = {
-                clean(edge.get("basin_id")) for edge in exact_system_rows
+            station_basin_edges = [
+                edge for edge in exact_system_rows
                 if clean(edge.get("relationship")).lower() in {
-                    "ana_station_to_basin", "senamhi_station_to_basin",
-                    "ana_station_to_plant", "senamhi_station_to_plant",
+                    "ana_station_to_basin", "senamhi_station_to_basin"
                 }
+            ]
+            station_basins = {
+                clean(edge.get("basin_id")) for edge in station_basin_edges
+                if clean(edge.get("basin_id"))
             }
-            composite = []
-            for basin in station_basins:
-                composite.extend(basin_to_plant.get(basin, []))
-            linked = bool(exact_system_rows and (composite or any(
-                clean(edge.get("relationship")).lower() in {"ana_station_to_plant", "senamhi_station_to_plant"}
-                for edge in exact_system_rows
-            )))
+            composite = [
+                edge
+                for basin in station_basins
+                for edge in basin_to_plant.get(basin, [])
+                if plant_matches_crosswalk(edge, plant)
+            ]
+            direct_plant_edges = [
+                edge for edge in exact_system_rows
+                if clean(edge.get("relationship")).lower() in {
+                    "ana_station_to_plant", "senamhi_station_to_plant"
+                }
+                and plant_matches_crosswalk(edge, plant)
+            ]
+            linked = bool(composite or direct_plant_edges)
+            link_evidence = direct_plant_edges or station_basin_edges + composite
             station_name = clean(row.get("station_name_candidate"))
             entity_id = (
                 clean(row.get("station_code_candidate")) or
@@ -467,7 +512,7 @@ def find_station_candidates(
                 "basin_or_river_match": " | ".join(sorted(set(hits), key=str.casefold)),
                 "candidate_reason": "EXACT_BASIN_OR_RIVER_METADATA_MATCH",
                 "candidate_status": "VALIDATED_CROSSWALK" if linked else "CANDIDATE_NOT_LINKED",
-                "crosswalk_id": clean(exact_system_rows[0].get("crosswalk_id")) if linked else "",
+                "crosswalk_id": " | ".join(dict.fromkeys(clean(edge.get("crosswalk_id")) for edge in link_evidence if clean(edge.get("crosswalk_id")))) if linked else "",
                 "source_layer": clean(row.get("source_layer_name") or row.get("source_layer")),
                 "latitude": clean(row.get("latitude_wgs84") or row.get("latitude_wgs84")),
                 "longitude": clean(row.get("longitude_wgs84") or row.get("longitude_wgs84")),
@@ -484,7 +529,6 @@ def build_plan(
     ana_dir: Path = DEFAULT_ANA,
     senamhi_dir: Path = DEFAULT_SENAMHI,
     crosswalk_path: Path = DEFAULT_CROSSWALK,
-    basin_crosswalk_path: Path | None = None,
     output_dir: Path = DEFAULT_OUTPUT,
 ) -> dict[str, Any]:
     catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
@@ -505,7 +549,7 @@ def build_plan(
     ana, senamhi, station_notes = load_station_inventories(ana_dir, senamhi_dir)
     crosswalk_rows, crosswalk_notes = read_crosswalk(crosswalk_path)
     valid_edges = valid_crosswalk_rows(crosswalk_rows)
-    direct, basin_to_plant = link_index(valid_edges)
+    direct, basin_to_plant, unit_to_plant = link_index(valid_edges)
 
     matrix, requirements, source_candidates, signals = [], [], [], []
     for plant in elements:

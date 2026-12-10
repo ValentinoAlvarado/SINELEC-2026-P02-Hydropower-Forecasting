@@ -149,24 +149,39 @@ def test_company_only_does_not_create_a_coes_meter_candidate(tmp_path: Path):
 
 
 def test_validated_coes_identifier_crosswalk_promotes_exact_candidate_only(tmp_path: Path):
-    valid = [{
-        "source_system": "COES", "source_entity_id": "40163",
-        "source_entity_name": "MANTARO - Presa", "canonical_unit_id": "",
-        "generator_unit_id": "GEN-277-1", "canonical_plant_id": "277",
-        "canonical_plant_name": "C.H. MANTARO", "relationship": "coes_point_to_generator_unit",
-        "basin_id": "MANTARO", "crosswalk_id": "CW-COES-1", "crosswalk_version": "1.0",
-        "source_latitude": "", "source_longitude": "", "plant_latitude": "", "plant_longitude": "",
-        "distance_m": "", "method": "exact_official_identifier",
-        "evidence_reference": "COES ficha/medidor oficial",
-        "hydrographic_evidence_reference": "", "valid_from": "", "valid_to": "",
-        "reviewer": "reviewer", "reviewed_at": "2026-12-10", "status": "VALIDATED", "notes": "",
-    }]
+    valid = [
+        {
+            "source_system": "COES", "source_entity_id": "40163",
+            "source_entity_name": "MANTARO - Presa", "canonical_unit_id": "",
+            "generator_unit_id": "GEN-277-1", "canonical_plant_id": "",
+            "canonical_plant_name": "", "relationship": "coes_point_to_generator_unit",
+            "basin_id": "MANTARO", "crosswalk_id": "CW-COES-POINT-UNIT", "crosswalk_version": "1.0",
+            "source_latitude": "", "source_longitude": "", "plant_latitude": "", "plant_longitude": "",
+            "distance_m": "", "method": "exact_official_identifier",
+            "evidence_reference": "COES medidor a unidad generadora",
+            "hydrographic_evidence_reference": "", "valid_from": "", "valid_to": "",
+            "reviewer": "reviewer", "reviewed_at": "2026-12-10", "status": "VALIDATED", "notes": "",
+        },
+        {
+            "source_system": "COES", "source_entity_id": "GEN-277-1",
+            "source_entity_name": "Unidad generadora Mantaro", "canonical_unit_id": "",
+            "generator_unit_id": "GEN-277-1", "canonical_plant_id": "277",
+            "canonical_plant_name": "C.H. MANTARO", "relationship": "generator_unit_to_plant",
+            "basin_id": "MANTARO", "crosswalk_id": "CW-COES-UNIT-PLANT", "crosswalk_version": "1.0",
+            "source_latitude": "", "source_longitude": "", "plant_latitude": "", "plant_longitude": "",
+            "distance_m": "", "method": "documented_parent_unit_mapping",
+            "evidence_reference": "COES ficha de unidad y central",
+            "hydrographic_evidence_reference": "", "valid_from": "", "valid_to": "",
+            "reviewer": "reviewer", "reviewed_at": "2026-12-10", "status": "VALIDATED", "notes": "",
+        },
+    ]
     report = run(tmp_path, crosswalk=valid)
     assert report["centrals_with_validated_links"] == 1
     rows = list(csv.DictReader((tmp_path / "out/source_candidates.csv").open(encoding="utf-8-sig")))
     match = next(row for row in rows if row["source_system"] == "COES_SICOES")
     assert match["candidate_status"] == "VALIDATED_CROSSWALK"
-    assert match["crosswalk_id"] == "CW-COES-1"
+    assert "CW-COES-POINT-UNIT" in match["crosswalk_id"]
+    assert "CW-COES-UNIT-PLANT" in match["crosswalk_id"]
 
 
 def test_company_does_not_become_an_approved_crosswalk(tmp_path: Path):
@@ -224,3 +239,58 @@ def test_station_inventory_match_without_variable_class_is_not_called_hydrometri
     level = next(row for row in rows if row["central_id"] == "277" and row["variable_id"] == "reservoir_level_daily")
     assert level["candidate_count"] == "0"
     assert level["central_specific_status"] == "HOLD_NO_CENTRAL_SPECIFIC_CANDIDATE"
+
+
+def test_station_crosswalk_chain_cannot_link_station_to_a_different_plant(tmp_path: Path):
+    wrong_plant = [
+        {
+            "source_system": "ANA", "source_entity_id": "ANA-10",
+            "source_entity_name": "Estación Río Mantaro", "canonical_unit_id": "",
+            "generator_unit_id": "", "canonical_plant_id": "",
+            "canonical_plant_name": "", "relationship": "ana_station_to_basin",
+            "basin_id": "Mantaro", "crosswalk_id": "CW-ANA-ST-1", "crosswalk_version": "1.0",
+            "source_latitude": "-12.0", "source_longitude": "-75.0",
+            "plant_latitude": "", "plant_longitude": "", "distance_m": "",
+            "method": "official_basin_membership", "evidence_reference": "ANA station register",
+            "hydrographic_evidence_reference": "ANA basin map", "valid_from": "", "valid_to": "",
+            "reviewer": "reviewer", "reviewed_at": "2026-12-10", "status": "VALIDATED", "notes": "",
+        },
+        {
+            "source_system": "ANA", "source_entity_id": "Mantaro",
+            "source_entity_name": "Cuenca Mantaro", "canonical_unit_id": "",
+            "generator_unit_id": "", "canonical_plant_id": "1191",
+            "canonical_plant_name": "C.H. CHIMAY", "relationship": "basin_to_plant",
+            "basin_id": "Mantaro", "crosswalk_id": "CW-ANA-BASIN-CHIMAY", "crosswalk_version": "1.0",
+            "source_latitude": "", "source_longitude": "", "plant_latitude": "", "plant_longitude": "",
+            "distance_m": "", "method": "river_network_connectivity",
+            "evidence_reference": "hydrographic engineering report",
+            "hydrographic_evidence_reference": "hydrographic engineering report#map",
+            "valid_from": "", "valid_to": "", "reviewer": "reviewer",
+            "reviewed_at": "2026-12-10", "status": "VALIDATED", "notes": "",
+        },
+    ]
+    report = run(tmp_path, crosswalk=wrong_plant)
+    rows = list(csv.DictReader((tmp_path / "out/source_candidates.csv").open(encoding="utf-8-sig")))
+    ana = next(row for row in rows if row["source_system"] == "ANA")
+    assert ana["candidate_status"] == "CANDIDATE_NOT_LINKED"
+    assert report["centrals_with_validated_links"] == 0
+
+
+def test_coes_point_to_unit_requires_validated_unit_to_plant_edge(tmp_path: Path):
+    point_only = [{
+        "source_system": "COES", "source_entity_id": "40163",
+        "source_entity_name": "MANTARO - Presa", "canonical_unit_id": "",
+        "generator_unit_id": "GEN-277-1", "canonical_plant_id": "",
+        "canonical_plant_name": "", "relationship": "coes_point_to_generator_unit",
+        "basin_id": "MANTARO", "crosswalk_id": "CW-COES-POINT-UNIT",
+        "crosswalk_version": "1.0", "source_latitude": "", "source_longitude": "",
+        "plant_latitude": "", "plant_longitude": "", "distance_m": "",
+        "method": "exact_official_identifier", "evidence_reference": "COES meter ID",
+        "hydrographic_evidence_reference": "", "valid_from": "", "valid_to": "",
+        "reviewer": "reviewer", "reviewed_at": "2026-12-10", "status": "VALIDATED", "notes": "",
+    }]
+    report = run(tmp_path, crosswalk=point_only)
+    rows = list(csv.DictReader((tmp_path / "out/source_candidates.csv").open(encoding="utf-8-sig")))
+    meter = next(row for row in rows if row["source_system"] == "COES_SICOES")
+    assert meter["candidate_status"] == "CANDIDATE_NOT_LINKED"
+    assert report["centrals_with_validated_links"] == 0
