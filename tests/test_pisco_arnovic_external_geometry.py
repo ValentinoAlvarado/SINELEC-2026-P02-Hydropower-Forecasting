@@ -79,6 +79,8 @@ def test_run_groups_source_records_and_writes_audit(tmp_path, monkeypatch) -> No
     assert row["shared_to_node"] == "77"
     assert row["source_pair_count"] == 1
     assert row["minimum_endpoint_pair_distance_m"] == pytest.approx(11.119, abs=0.01)
+    assert row["exact_endpoint_match_count"] == 0
+    assert row["has_exact_endpoint_match"] is False
     assert (tmp_path / "out" / "external_downstream_geometry_audit.csv").is_file()
     assert (tmp_path / "out" / "external_downstream_geometry_audit.json").is_file()
     assert (tmp_path / "out" / "external_downstream_geometry_audit.md").is_file()
