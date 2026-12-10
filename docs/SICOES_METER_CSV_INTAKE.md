@@ -137,3 +137,27 @@ identify any secondary data endpoints before claiming that capacity, head,
 turbine, reservoir or regulation fields have been extracted. Inventory names
 and companies are transcribed from the supplied screenshots and are not a
 substitute for the COES detail-page contents.
+
+
+## 96-slot interval semantics gate
+
+The COES Medidores de Generación API documents the H1..H96 quarter-hour
+sequence (H1=00:15 through H96=00:00). This supports the interval structure
+and interval-ending label convention. It does not, by itself, establish the
+physical unit or statistical meaning of the values for the exact SICOES export
+parameter/filter.
+
+The current profile audit found a median ratio of 4.000000 between the sum of
+the 96 source-native values and the portal-reported daily total for profiles
+with positive totals. This is consistent with, but does not prove, a hypothesis
+of 15-minute average MW versus daily MWh. Keep units and statistic unverified.
+
+Run the diagnostic:
+
+    python scripts/audit_sicoes_interval_semantics.py
+
+See docs/SICOES_INTERVAL_SEMANTICS_AUDIT.md for evidence, outputs, limitations,
+and the documentary requirements. Do not apply Simpson/trapezoidal quadrature,
+multiply values by 0.25 h, reconstruct daily MWh, promote Gold, or train until
+the exact parameter metadata confirms the measurement statistic, unit,
+interval convention, daily-total definition/boundary, and point identity.
