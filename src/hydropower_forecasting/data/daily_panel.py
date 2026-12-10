@@ -7,6 +7,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from hydropower_forecasting.data.daily_covariates import build_daily_known_covariates
+
 
 class DailyPanelError(ValueError):
     """Daily panel cannot be built without ambiguity."""
@@ -552,6 +554,22 @@ def build_daily_panel(
             max_event_age=str(item["max_event_age"]),
             timezone=timezone,
         )
+
+    # Deterministic known-future calendar covariates are generated for every
+    # daily row, including dates later used as forecast timestamps.
+    known = build_daily_known_covariates(
+        panel[["entity_id", "interval_start"]].rename(
+            columns={"interval_start": "timestamp"}
+        ),
+        timezone=timezone,
+    )
+    panel = panel.merge(
+        known.rename(columns={"timestamp": "interval_start"}),
+        on=["entity_id", "interval_start"],
+        how="left",
+        validate="one_to_one",
+    )
+
     report = {
         "status": "BUILT_WITH_MISSINGNESS_PRESERVED",
         "frequency": "1D",
