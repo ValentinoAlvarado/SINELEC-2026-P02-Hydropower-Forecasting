@@ -17,7 +17,8 @@ import unicodedata
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
@@ -931,6 +932,61 @@ def find_station_candidates(
     return output
 
 
+class ProgressReporter:
+    """Emit human-readable progress and durable JSONL events for long-running builds."""
+
+    def __init__(self, log_path: Path | None = None) -> None:
+        self.started = time.monotonic()
+        self.log_path = log_path
+        self._stream = None
+        if log_path is not None:
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            self._stream = log_path.open("a", encoding="utf-8", buffering=1)
+        self._last_phase = ""
+
+    def emit(
+        self,
+        event: str,
+        *,
+        phase: str,
+        message: str,
+        current: int | None = None,
+        total: int | None = None,
+    ) -> None:
+        elapsed = time.monotonic() - self.started
+        percent = round(current / total * 100, 1) if current is not None and total else None
+        eta = None
+        if current and total and current < total:
+            eta = round(elapsed / current * (total - current), 1)
+        record = {
+            "timestamp_utc": datetime.now(UTC).isoformat(),
+            "event": event,
+            "phase": phase,
+            "message": message,
+            "current": current,
+            "total": total,
+            "percent": percent,
+            "elapsed_seconds": round(elapsed, 1),
+            "eta_seconds": eta,
+        }
+        print(
+            f"[{record['timestamp_utc']}] {phase}: {message}"
+            + (f" [{current}/{total} | {percent:.1f}%"
+               + (f" | ETA {eta:.0f}s" if eta is not None else "") + "]"
+               if current is not None and total else "")
+            + f" | elapsed {elapsed:.1f}s",
+            file=sys.stderr,
+            flush=True,
+        )
+        if self._stream is not None:
+            self._stream.write(json.dumps(record, ensure_ascii=False) + "\n")
+            self._stream.flush()
+
+    def close(self) -> None:
+        if self._stream is not None:
+            self._stream.close()
+
+
 def build_plan(
     *,
     catalog_path: Path = DEFAULT_CATALOG,
@@ -943,7 +999,13 @@ def build_plan(
     sicoes_profiles_manifest_path: Path = DEFAULT_SICOES_PROFILES_MANIFEST,
     ana_basin_catalog_path: Path = DEFAULT_ANA_BASIN_CATALOG,
     output_dir: Path = DEFAULT_OUTPUT,
+    progress: Callable[..., None] | None = None,
 ) -> dict[str, Any]:
+    def report(event: str, phase: str, message: str, current: int | None = None, total: int | None = None) -> None:
+        if progress is not None:
+            progress(event, phase=phase, message=message, current=current, total=total)
+
+    report("phase_start", "catalogue", f"Reading {catalog_path}")
     catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
     elements = catalog.get("elements")
     if not isinstance(elements, list) or not elements:
@@ -951,6 +1013,9 @@ def build_plan(
     if len({str(row.get("id_elemento")) for row in elements}) != len(elements):
         raise ValueError("COES central catalogue contains repeated id_elemento values.")
 
+    report("phase_complete", "catalogue", f"Loaded {len(elements)} catalogue entities", len(elements), len(elements))
+
+    report("phase_start", "input_loading", "Loading technical sheets, COES, ANA, SENAMHI and crosswalk inputs")
     technical = read_csv(technical_path)
     tech_by_central: dict[str, list[dict[str, str]]] = defaultdict(list)
     for row in technical:
@@ -967,13 +1032,21 @@ def build_plan(
     crosswalk_rows, crosswalk_notes = read_crosswalk(crosswalk_path)
     valid_edges = valid_crosswalk_rows(crosswalk_rows)
     direct, basin_to_plant, unit_to_plant = link_index(valid_edges)
+    report(
+        "phase_complete", "input_loading",
+        f"Inputs loaded: technical={len(technical)}, COES caudal={len(caudal)}, COES volume={len(volumen)}, "
+        f"SICOES profiles={len(sicoes_profiles)}, ANA stations={len(ana)}, SENAMHI stations={len(senamhi)}, "
+        f"crosswalk rows={len(crosswalk_rows)}, validated edges={len(valid_edges)}",
+    )
 
     matrix, requirements, source_candidates, signals = [], [], [], []
+    report("phase_start", "central_analysis", f"Analyzing {len(elements)} central candidates", 0, len(elements))
     catalogue_name_counts = Counter(name_key(plant.get("name")) for plant in elements)
     unique_catalogue_name_keys = {
         key for key, count in catalogue_name_counts.items() if key and count == 1
     }
-    for plant in elements:
+    progress_step = max(1, len(elements) // 100)
+    for plant_index, plant in enumerate(elements, start=1):
         central_id = str(plant["id_elemento"])
         central_name = str(plant["name"])
         plant_tech = tech_by_central.get(central_id, [])
@@ -1132,6 +1205,13 @@ def build_plan(
                 "training_authorized": False,
             })
 
+        if plant_index == 1 or plant_index % progress_step == 0 or plant_index == len(elements):
+            report(
+                "progress", "central_analysis",
+                f"Processed central {central_name}",
+                plant_index, len(elements),
+            )
+
         for signal in profile["technical_signal_evidence"]:
             signals.append({
                 "central_id": central_id,
@@ -1139,6 +1219,14 @@ def build_plan(
                 **signal,
                 "interpretation_status": "TECHNICAL_FICHA_SIGNAL_REQUIRES_ENGINEERING_REVIEW",
             })
+
+    report(
+        "phase_complete", "central_analysis",
+        f"Central analysis complete: {len(matrix)} centrals, {len(source_candidates)} source candidates, "
+        f"{len(requirements)} variable requirements, {len(signals)} technical signals",
+        len(elements), len(elements),
+    )
+    report("phase_start", "unmatched_profiles", "Retaining unmatched or ambiguous SICOES identities")
 
     # Keep every unmatched/ambiguous source-profile identity visible instead of dropping it.
     matched_profile_keys = {
@@ -1185,6 +1273,11 @@ def build_plan(
             ),
         })
 
+    report(
+        "phase_complete", "unmatched_profiles",
+        f"Retained {len(unmatched_sicoes_groups)} unmatched/ambiguous SICOES profile groups",
+    )
+    report("phase_start", "writing_outputs", f"Writing four CSV artefacts and summary into {output_dir}")
     output_dir.mkdir(parents=True, exist_ok=True)
     matrix_fields = list(matrix[0]) if matrix else []
     requirement_fields = list(requirements[0]) if requirements else []
@@ -1289,6 +1382,13 @@ def build_plan(
     summary_path = output_dir / "central_hydrology_acquisition_plan.json"
     summary["summary_path"] = str(summary_path)
     summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    report(
+        "phase_complete", "writing_outputs",
+        "Output generation complete: " + ", ".join(
+            f"{name}={details['rows']} rows/{details['bytes']} bytes"
+            for name, details in files.items()
+        ),
+    )
     return summary
 
 
@@ -1304,8 +1404,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sicoes-profiles-manifest", type=Path, default=DEFAULT_SICOES_PROFILES_MANIFEST)
     parser.add_argument("--ana-basin-catalog", type=Path, default=DEFAULT_ANA_BASIN_CATALOG)
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument(
+        "--progress-log", type=Path, default=None,
+        help="Append structured progress events as JSON Lines (default: <output-dir>/build_progress.jsonl).",
+    )
     args = parser.parse_args(argv)
-    result = build_plan(
+    progress_log = args.progress_log or (args.output_dir / "build_progress.jsonl")
+    reporter = ProgressReporter(progress_log)
+    reporter.emit("run_start", "startup", "Starting central-by-central acquisition plan build")
+    try:
+        result = build_plan(
         catalog_path=args.catalog,
         technical_path=args.technical_items,
         hydro_dir=args.coes_hydrology_dir,
@@ -1316,7 +1424,11 @@ def main(argv: list[str] | None = None) -> int:
         sicoes_profiles_manifest_path=args.sicoes_profiles_manifest,
         ana_basin_catalog_path=args.ana_basin_catalog,
         output_dir=args.output_dir,
+        progress=reporter.emit,
     )
+    reporter.emit("run_complete", "complete", f"Build finished with status={result['status']}")
+    finally:
+        reporter.close()
     print(json.dumps({
         "status": result["status"],
         "central_count": result["central_count"],
