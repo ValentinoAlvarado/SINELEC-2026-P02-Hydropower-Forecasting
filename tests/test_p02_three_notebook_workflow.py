@@ -69,6 +69,9 @@ def test_notebook_02_contains_series_screening_review_and_gold_gate() -> None:
         "df_series_priority",
         "RUN_SERIES_SCREENING",
         "RUN_SERIES_AUDIT",
+        "scripts/audit_pisco_arnovic_external_geometry.py",
+        "RUN_PISCO_GEOMETRY_AUDIT",
+        "df_pisco_external_geometry",
     ):
         assert marker in code
     assert "02b_coes_series_readiness.ipynb" not in markdown
