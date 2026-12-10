@@ -374,7 +374,7 @@ def train_exploratory_benchmarks(
         "candidate_csv_sha256": sha256_file(candidates_path),
         "candidate_manifest_sha256": sha256_file(candidate_manifest_path),
         "candidate_semantics_status": candidate_manifest.get("semantics_status"),
-        "candidate_derivation_status": "CORROBORATED_CANDIDATE_NOT_VERIFIED",
+        "candidate_derivation_status": candidate_manifest.get("semantics_status", "UNVERIFIED"),
         "target_column": TARGET,
         "target_scale": "CANDIDATE_MWH_LABEL_NOT_METROLOGICALLY_VERIFIED",
         "entity_grain": "SOURCE_SERIES_ID_NOT_VERIFIED_PLANT_OR_UNIT",
