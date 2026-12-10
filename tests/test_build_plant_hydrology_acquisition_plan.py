@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 from scripts.build_plant_hydrology_acquisition_plan import (
-    build_plan, classify_station_candidate, name_key,
+    build_plan, classify_station_candidate, name_key, technical_signals,
 )
 
 
@@ -530,3 +530,85 @@ def test_station_classification_reads_senamhi_categoria_and_reservoir_label():
     assert classify_station_candidate({"source_properties_json": json.dumps({"categoria": "Hidrológica Limnimétrica"})}, "SENAMHI") == "river_level_station_type_candidate"
     assert classify_station_candidate({"source_properties_json": json.dumps({"categoria": "Nivel de embalse"})}, "SENAMHI") == "reservoir_level_station_type_candidate"
     assert classify_station_candidate({"source_properties_json": json.dumps({"categoria": "Pluviográfica"})}, "SENAMHI") == "pluviometric"
+
+
+def test_empty_reservoir_schema_and_hydraulic_pdf_link_are_not_configuration_evidence():
+    profile = technical_signals([
+        {
+            "property_label_raw": "Reservorio de regulación anual_Nombre",
+            "node_label_raw": "Nombre",
+            "section_path": "DATOS HIDRAULICOS > Reservorio de regulación anual > Nombre",
+            "value_clean": "",
+            "value_raw": "",
+            "item_type_raw": "CARACTER",
+            "property_type_raw": "CARACTER",
+        },
+        {
+            "property_label_raw": "Esquema hidráulica",
+            "node_label_raw": "Esquema hidráulico de la cuenca con sus datos principales",
+            "section_path": "DATOS HIDRAULICOS > Esquema hidráulico de la cuenca",
+            "value_clean": "https://coes.example/hydraulic-scheme.pdf",
+            "value_raw": "https://coes.example/hydraulic-scheme.pdf",
+            "item_type_raw": "ARCHIVO",
+            "property_type_raw": "ARCHIVO",
+        },
+    ])
+    assert profile["hydraulic_profile"] == "HYDRAULIC_CONFIGURATION_NOT_RESOLVED"
+    assert profile["reservoir_evidence_count"] == 0
+    assert profile["basin_candidates"] == []
+    assert profile["river_candidates"] == []
+
+
+def test_reservoir_names_and_volumes_are_extracted_without_false_river_matches():
+    profile = technical_signals([
+        {
+            "property_label_raw": "Reservorio de regulación diario/horario_Nombre",
+            "node_label_raw": "Nombre",
+            "section_path": "DATOS HIDRAULICOS > Reservorio de regulación diario/horario > Nombre",
+            "value_clean": "Tablachaca",
+            "value_raw": "Tablachaca",
+            "item_type_raw": "CARACTER",
+            "property_type_raw": "CARACTER",
+        },
+        {
+            "property_label_raw": "Reservorio de regulación diario/horario_Volumen máximo de operación",
+            "node_label_raw": "Volumen máximo de operación",
+            "section_path": "DATOS HIDRAULICOS > Reservorio de regulación diario/horario > Volumen máximo de operación",
+            "value_clean": "6.761",
+            "value_raw": "6.761",
+            "unit_raw": "[hm3]",
+            "item_type_raw": "DECIMAL",
+            "property_type_raw": "DECIMAL",
+        },
+    ])
+    assert profile["hydraulic_profile"] == "RESERVOIR_CONFIGURATION_INDICATED"
+    assert profile["reservoir_name_candidates"] == ["Tablachaca"]
+    assert profile["reservoir_max_volume_candidates_hm3"] == ["6.761"]
+    assert profile["river_candidates"] == []
+    assert profile["basin_candidates"] == []
+
+
+def test_explicit_basin_and_river_fields_are_retained_but_reservoir_word_is_not_river():
+    profile = technical_signals([
+        {
+            "property_label_raw": "Cuenca",
+            "node_label_raw": "Cuenca",
+            "value_clean": "Mantaro",
+            "item_type_raw": "CARACTER",
+        },
+        {
+            "property_label_raw": "Río",
+            "node_label_raw": "Río",
+            "value_clean": "Mantaro",
+            "item_type_raw": "CARACTER",
+        },
+        {
+            "property_label_raw": "Reservorio de regulación diario/horario_Nombre",
+            "node_label_raw": "Nombre",
+            "value_clean": "Tablachaca",
+            "item_type_raw": "CARACTER",
+        },
+    ])
+    assert profile["basin_candidates"] == ["Mantaro"]
+    assert profile["river_candidates"] == ["Mantaro"]
+    assert profile["reservoir_name_candidates"] == ["Tablachaca"]

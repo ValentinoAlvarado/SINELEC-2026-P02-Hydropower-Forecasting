@@ -153,35 +153,79 @@ def words_for(rows: list[dict[str, str]], terms: tuple[str, ...]) -> list[str]:
 
 
 def technical_signals(rows: list[dict[str, str]]) -> dict[str, Any]:
-    reservoir_hits = []
-    run_of_river_hits = []
-    hydraulic_hits = []
-    basin_values = []
-    river_values = []
+    """Extract only populated, typed ficha fields; section headings are not data."""
+    reservoir_hits: list[dict[str, Any]] = []
+    run_of_river_hits: list[dict[str, Any]] = []
+    hydraulic_hits: list[dict[str, Any]] = []
+    basin_values: list[str] = []
+    river_values: list[str] = []
+    reservoir_names: list[str] = []
+    reservoir_max_volumes: list[str] = []
+    reservoir_min_volumes: list[str] = []
+    basin_labels = {
+        "cuenca", "nombre de cuenca", "subcuenca", "nombre de subcuenca",
+        "unidad hidrografica", "nombre de unidad hidrografica",
+    }
+    river_labels = {
+        "rio", "nombre de rio", "nombre del rio", "quebrada",
+        "nombre de quebrada", "afluente", "curso de agua",
+    }
     for row in rows:
-        label = fold(" ".join([
-            row.get("property_label_raw", ""),
-            row.get("node_label_raw", ""),
-            row.get("section_path", ""),
-        ]))
+        property_label = fold(row.get("property_label_raw", ""))
+        node_label = fold(row.get("node_label_raw", ""))
+        field_label = " ".join(value for value in (property_label, node_label) if value)
         value = clean(row.get("value_clean") or row.get("value_raw"))
+        item_type = fold(row.get("item_type_raw") or row.get("property_type_raw"))
+        unit = clean(row.get("unit_raw"))
+        is_url_or_file = value.casefold().startswith(("http://", "https://", "www.")) or item_type in {"archivo", "file"}
+        usable_value = bool(value) and not is_url_or_file and value.casefold() not in {"archivo", "s/d", "no aplica"}
         evidence = {
             "property_label": row.get("property_label_raw", ""),
             "value": value,
-            "unit": row.get("unit_raw", ""),
+            "unit": unit,
             "section_path": row.get("section_path", ""),
             "source_file": row.get("source_file", ""),
+            "item_type": row.get("item_type_raw") or row.get("property_type_raw", ""),
         }
-        if any(term in label for term in RESERVOIR_TERMS):
+
+        has_reservoir_term = any(contains_exact_phrase(field_label, fold(term)) for term in RESERVOIR_TERMS)
+        if has_reservoir_term and usable_value:
             reservoir_hits.append(evidence)
-        if any(term in label for term in RUN_OF_RIVER_TERMS):
+            if node_label == "nombre" or property_label.endswith(" nombre"):
+                if not re.fullmatch(r"[-+]?\d+(?:[.,]\d+)?", value):
+                    reservoir_names.append(value)
+            if "volumen maximo" in property_label or "volumen maximo" in node_label:
+                reservoir_max_volumes.append(value)
+            if "volumen minimo" in property_label or "volumen minimo" in node_label:
+                reservoir_min_volumes.append(value)
+
+        has_run_of_river_term = any(
+            contains_exact_phrase(field_label, fold(term)) for term in RUN_OF_RIVER_TERMS
+        )
+        is_configuration_field = any(
+            contains_exact_phrase(field_label, term)
+            for term in ("tipo de central", "tipo de aprovechamiento", "configuracion hidraulica")
+        )
+        if usable_value and (
+            has_run_of_river_term
+            or (is_configuration_field and any(contains_exact_phrase(value, fold(term)) for term in RUN_OF_RIVER_TERMS))
+        ):
             run_of_river_hits.append(evidence)
-        if any(term in label for term in HYDRAULIC_TERMS):
+
+        if usable_value and any(
+            contains_exact_phrase(field_label, fold(term)) for term in HYDRAULIC_TERMS
+        ):
             hydraulic_hits.append(evidence)
-        if any(term in label for term in BASIN_TERMS) and value:
-            basin_values.append(value)
-        if any(term in label for term in RIVER_TERMS) and value:
-            river_values.append(value)
+
+        # Basin/river names must be explicit character fields. A PDF link under
+        # "Esquema hidráulico de la cuenca" is not a basin name.
+        if usable_value and property_label in basin_labels | river_labels:
+            if item_type and item_type not in {"caracter", "string", "texto", "varchar"}:
+                continue
+            if property_label in basin_labels:
+                basin_values.append(value)
+            elif property_label in river_labels:
+                river_values.append(value)
 
     if reservoir_hits and run_of_river_hits:
         hydraulic_profile = "MIXED_OR_CASCADE_CONFIGURATION_INDICATED"
@@ -196,6 +240,9 @@ def technical_signals(rows: list[dict[str, str]]) -> dict[str, Any]:
         "reservoir_evidence_count": len(reservoir_hits),
         "run_of_river_evidence_count": len(run_of_river_hits),
         "hydraulic_signal_count": len(hydraulic_hits),
+        "reservoir_name_candidates": sorted(set(reservoir_names), key=str.casefold),
+        "reservoir_max_volume_candidates_hm3": sorted(set(reservoir_max_volumes), key=str.casefold),
+        "reservoir_min_volume_candidates_hm3": sorted(set(reservoir_min_volumes), key=str.casefold),
         "basin_candidates": sorted(set(basin_values), key=str.casefold),
         "river_candidates": sorted(set(river_values), key=str.casefold),
         "technical_signal_evidence": hydraulic_hits,
@@ -988,6 +1035,10 @@ def build_plan(
             "basin_candidates": " | ".join(basins),
             "river_candidates": " | ".join(rivers),
             "technical_signal_count": profile["hydraulic_signal_count"],
+            "reservoir_evidence_count": profile["reservoir_evidence_count"],
+            "reservoir_name_candidates": " | ".join(profile["reservoir_name_candidates"]),
+            "reservoir_max_volume_candidates_hm3": " | ".join(profile["reservoir_max_volume_candidates_hm3"]),
+            "reservoir_min_volume_candidates_hm3": " | ".join(profile["reservoir_min_volume_candidates_hm3"]),
             "coes_caudal_point_candidates": len(caudal_candidates),
             "coes_volumen_point_candidates": len(volume_candidates),
             "sicoes_generation_point_candidates": sicoes_point_candidates,

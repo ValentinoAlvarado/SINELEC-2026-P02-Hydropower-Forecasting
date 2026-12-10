@@ -18,7 +18,7 @@ The builder reads the following local assets when available:
 | Input | Use | What it does not prove |
 |---|---|---|
 | `configs/coes_hydro_technical_sheets.json` | Central IDs, labels and companies | Current complete fleet or study cohort |
-| `data/interim/coes/technical_sheets/coes_hydro_technical_items_long.csv` | Ficha signals for reservoir, river, basin and hydraulic equipment | Validated plant configuration or time series |
+| `data/interim/coes/technical_sheets/coes_hydro_technical_items_long.csv` | Populated, typed ficha values for reservoir names/volumes and explicit basin/river fields; empty schema fields and PDF references are not configuration evidence | Validated plant configuration or time series |
 | `data/interim/coes/hydrology_daily/coes_hydrology_caudal_daily_long.csv.gz` | Daily COES caudal point candidates | Point-to-central identity or upstream role |
 | `data/interim/coes/hydrology_daily/coes_hydrology_volumen_daily_long.csv.gz` | Daily COES volume point candidates | That a point measures reservoir storage for a given central |
 | `data/interim/coes/sicoes_probe/coes_sicoes_daily_source_profiles.csv` + `.manifest.json` | Source-native COES SICOES generation-meter profiles; exact central label, point ID, company, unit and coverage metadata | Verified MWh/MW semantics, metering boundary, unit/plant identity or forecast-time availability |
@@ -85,6 +85,14 @@ Created under `data/interim/plant_hydrology_acquisition/`:
   hydraulic profile classification; these are review leads, not assertions.
 - `central_hydrology_acquisition_plan.json`: counts, input notes, methods,
   limitations and output manifest.
+
+The hydraulic profile is inferred only from populated, non-file ficha values.
+An empty reservoir field, a generic template row, or a PDF link to a hydraulic
+scheme does not prove that the plant has a reservoir. Basin/river candidates
+are emitted only from explicit character fields named as basin or river data.
+The word `reservorio` is not treated as a substring match for `río`. Where
+ficha values do not identify the basin or river, the station/AOI part of the
+plan remains on HOLD and needs a separate, documented hydrological crosswalk.
 
 ## COES SICOES generation-profile inventory
 
