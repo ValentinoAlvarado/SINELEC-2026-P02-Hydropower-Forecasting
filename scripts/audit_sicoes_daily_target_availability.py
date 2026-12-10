@@ -51,10 +51,37 @@ def audit_profiles(profiles: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, 
         raise ValueError("Profile CSV contains no rows.")
 
     frame = profiles.copy()
-    parsed_dates = pd.to_datetime(frame[DATE_COLUMN], errors="coerce", dayfirst=True)
-    if parsed_dates.isna().any():
-        bad_rows = parsed_dates[parsed_dates.isna()].index.tolist()[:10]
-        raise ValueError(f"Invalid measurement_date values at dataframe rows: {bad_rows}")
+
+    # Preserve source date text and parse each row independently. SICOES exports
+    # may contain mixed date renderings; a single inferred format can reject a
+    # later block even when its individual dates are valid.
+    raw_dates = frame[DATE_COLUMN].astype("string").str.strip()
+    try:
+        parsed_dates = pd.to_datetime(
+            raw_dates,
+            format="mixed",
+            errors="coerce",
+            dayfirst=True,
+        )
+    except TypeError:
+        # Compatibility fallback for pandas versions without format="mixed".
+        parsed_dates = pd.Series(pd.NaT, index=frame.index, dtype="datetime64[ns]")
+        accepted_formats = ("%Y-%m-%d", "%Y-%m-%d %H:%M:%S", "%d/%m/%Y",
+                            "%d/%m/%Y %H:%M:%S", "%d-%m-%Y")
+        for date_format in accepted_formats:
+            pending = parsed_dates.isna() & raw_dates.notna() & raw_dates.ne("")
+            if pending.any():
+                parsed_dates.loc[pending] = pd.to_datetime(
+                    raw_dates.loc[pending],
+                    format=date_format,
+                    errors="coerce",
+                )
+
+    valid_date_mask = parsed_dates.notna()
+    frame["measurement_date_source_raw"] = raw_dates
+    frame["measurement_date_status"] = valid_date_mask.map(
+        {True: "VALID", False: "INVALID_OR_UNPARSEABLE"}
+    )
     frame[DATE_COLUMN] = parsed_dates.dt.date
 
     for column in SERIES_KEYS:
@@ -97,8 +124,16 @@ def audit_profiles(profiles: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, 
     )
 
     # Exact point/company/central/unit grouping only; no fuzzy identity matching.
+    # Dates that cannot be parsed remain in the row-level audit and
+    # exceptions file, but cannot be assigned to a time-series date key.
+    valid_date_frame = frame.loc[valid_date_mask].copy()
+    if valid_date_frame.empty:
+        raise ValueError(
+            "No parseable measurement_date values. Inspect measurement_date_source_raw."
+        )
+
     series_rows: list[dict] = []
-    for key, group in frame.groupby(SERIES_KEYS, dropna=False, sort=True):
+    for key, group in valid_date_frame.groupby(SERIES_KEYS, dropna=False, sort=True):
         if not isinstance(key, tuple):
             key = (key,)
         status = group["reported_total_status"]
@@ -144,18 +179,23 @@ def audit_profiles(profiles: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, 
         ["technology_screening_class", "company", "central", "unit", "measurement_point"]
     ).reset_index(drop=True)
 
-    duplicate_mask = frame.duplicated([DATE_COLUMN, *SERIES_KEYS], keep=False)
+    duplicate_mask = pd.Series(False, index=frame.index, dtype=bool)
+    duplicate_mask.loc[valid_date_mask] = valid_date_frame.duplicated(
+        [DATE_COLUMN, *SERIES_KEYS], keep=False
+    ).to_numpy()
     frame["duplicate_series_date_key"] = duplicate_mask
     exceptions = frame.loc[
-        frame["reported_total_status"].ne("POSITIVE")
+        frame["measurement_date_status"].ne("VALID")
+        | frame["reported_total_status"].ne("POSITIVE")
         | frame["zero_total_interval_nonzero"]
         | ~frame["profile_96_values"]
         | frame["duplicate_series_date_key"]
     ].copy()
     exceptions[DATE_COLUMN] = exceptions[DATE_COLUMN].astype(str)
 
-    min_date = min(frame[DATE_COLUMN]).isoformat()
-    max_date = max(frame[DATE_COLUMN]).isoformat()
+    valid_dates = valid_date_frame[DATE_COLUMN]
+    min_date = min(valid_dates).isoformat()
+    max_date = max(valid_dates).isoformat()
     status_counts = frame["reported_total_status"].value_counts().to_dict()
     technology_status_counts = (
         frame.groupby(["technology_screening_class", "reported_total_status"])
@@ -167,6 +207,11 @@ def audit_profiles(profiles: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, 
         "input_rows": int(len(frame)),
         "measurement_points": int(frame["measurement_point"].nunique()),
         "series_keys": int(len(series)),
+        "valid_measurement_date_rows": int(valid_date_mask.sum()),
+        "invalid_or_unparseable_measurement_date_rows": int((~valid_date_mask).sum()),
+        "invalid_measurement_date_examples": [
+            str(value) for value in raw_dates.loc[~valid_date_mask].drop_duplicates().head(20).tolist()
+        ],
         "date_start": min_date,
         "date_end": max_date,
         "calendar_days_in_dataset_span": (date.fromisoformat(max_date) - date.fromisoformat(min_date)).days + 1,
@@ -209,6 +254,7 @@ def audit_profiles(profiles: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, 
             "Non-BESS records are not automatically certified as hydroelectric units.",
             "Identity grouping uses exact source fields; no fuzzy matching is applied.",
             "Calendar gaps in a series are distinguished from rows whose total field is missing.",
+            "Rows with unparseable dates are retained in row-level outputs but excluded from date-keyed series coverage.",
         ],
         "numeric_parse_policy": {
             "comma_without_period": "decimal separator",
