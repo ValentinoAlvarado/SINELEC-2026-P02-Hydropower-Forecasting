@@ -96,10 +96,20 @@ def run(rivers: Path, audit_json: Path, output_dir: Path) -> dict[str, Any]:
         endpoint_sets = [(source, geometry_endpoints(by_comid[source][2]))
                          for source in sorted(set(sources)) if source in by_comid]
         pair_distances = []
+        exact_endpoint_match_count = 0
         for i, (source_a, endpoints_a) in enumerate(endpoint_sets):
             for source_b, endpoints_b in endpoint_sets[i + 1:]:
-                distance = min(haversine_m(a, b) for a in endpoints_a for b in endpoints_b)
-                pair_distances.append((source_a, source_b, distance))
+                endpoint_comparisons = [
+                    (haversine_m(a, b), a, b)
+                    for a in endpoints_a
+                    for b in endpoints_b
+                ]
+                distance, closest_a, closest_b = min(endpoint_comparisons, key=lambda item: item[0])
+                exact_matches = sum(a == b for a in endpoints_a for b in endpoints_b)
+                exact_endpoint_match_count += exact_matches
+                pair_distances.append(
+                    (source_a, source_b, distance, closest_a, closest_b, exact_matches)
+                )
         min_pair = min(pair_distances, key=lambda item: item[2]) if pair_distances else None
         output_rows.append({
             "external_target_comid": target,
@@ -107,8 +117,14 @@ def run(rivers: Path, audit_json: Path, output_dir: Path) -> dict[str, Any]:
             "shared_to_node_count": len(shared_nodes),
             "shared_to_node": ";".join(shared_nodes),
             "source_pair_count": len(pair_distances),
-            "minimum_endpoint_pair_distance_m": round(min_pair[2], 3) if min_pair else None,
+            "minimum_endpoint_pair_distance_m": round(min_pair[2], 9) if min_pair else None,
             "closest_source_pair": f"{min_pair[0]}|{min_pair[1]}" if min_pair else None,
+            "closest_endpoint_a_lon": min_pair[3][0] if min_pair else None,
+            "closest_endpoint_a_lat": min_pair[3][1] if min_pair else None,
+            "closest_endpoint_b_lon": min_pair[4][0] if min_pair else None,
+            "closest_endpoint_b_lat": min_pair[4][1] if min_pair else None,
+            "exact_endpoint_match_count": exact_endpoint_match_count,
+            "has_exact_endpoint_match": exact_endpoint_match_count > 0,
             "geometry_status": "PAIRWISE_DISTANCE_COMPUTED" if min_pair else "INSUFFICIENT_SOURCE_SEGMENTS",
         })
 
@@ -118,16 +134,18 @@ def run(rivers: Path, audit_json: Path, output_dir: Path) -> dict[str, Any]:
         writer = csv.DictWriter(stream, fieldnames=list(output_rows[0]) if output_rows else [
             "external_target_comid", "source_segment_count", "shared_to_node_count",
             "shared_to_node", "source_pair_count", "minimum_endpoint_pair_distance_m",
-            "closest_source_pair", "geometry_status"])
+            "closest_source_pair", "closest_endpoint_a_lon", "closest_endpoint_a_lat",
+            "closest_endpoint_b_lon", "closest_endpoint_b_lat", "exact_endpoint_match_count",
+            "has_exact_endpoint_match", "geometry_status"])
         writer.writeheader()
         writer.writerows(output_rows)
 
     result = {
         "dataset": "PISCO-ARNOVIC v1.1",
-        "method": "Minimum haversine distance between any endpoints of source line geometries sharing an external NextDownID.",
+        "method": "Minimum haversine distance between any endpoints of source line geometries sharing an external NextDownID; exact coordinate equality is counted separately.",
         "crs_assumption": "EPSG:4326, as declared by the source GeoPackage.",
         "threshold_m": None,
-        "interpretation": "Exploratory geometric proximity only; no pass/fail threshold is imposed. It does not prove the missing target geometry or hydrological correctness.",
+        "interpretation": "Exploratory geometric proximity only; distances retain nine decimal places and exact coordinate matches are counted separately. No pass/fail threshold is imposed. It does not prove the missing target geometry or hydrological correctness.",
         "external_target_count": len(output_rows),
         "targets_with_multiple_sources": sum(row["source_segment_count"] > 1 for row in output_rows),
         "targets_with_pairwise_geometry_measurement": sum(row["source_pair_count"] > 0 for row in output_rows),
@@ -144,7 +162,8 @@ def run(rivers: Path, audit_json: Path, output_dir: Path) -> dict[str, Any]:
         f"- External target COMIDs analysed: {result['external_target_count']}",
         f"- Targets with pairwise geometry measurements: {result['targets_with_pairwise_geometry_measurement']}",
         f"- Targets without pairwise measurements: {result['targets_without_pairwise_geometry_measurement']}",
-        "- Distance: minimum endpoint-to-endpoint haversine distance among source segments sharing an external NextDownID.",
+        "- Distance: minimum endpoint-to-endpoint haversine distance among source segments sharing an external NextDownID, retained to nine decimal places.",
+        "- Exact matches: coordinate pairs with identical longitude and latitude are counted separately from distance-based proximity.",
         "- Threshold: none; results are descriptive and must not be interpreted as PASS/FAIL.",
         "",
         "## Limitations",
