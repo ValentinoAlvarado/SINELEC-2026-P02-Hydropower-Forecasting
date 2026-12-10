@@ -21,7 +21,7 @@ manifest:
     python scripts/build_coes_interval_silver.py --config configs/coes_interval_silver_2018_2026.yaml
     python scripts/build_coes_daily_energy_candidates.py --semantics-manifest configs/coes_interval_semantics.corroborated.yaml
 
-The daily candidate builder must produce a valid SHA-256 manifest with
+Before rebuilding Silver, inspect whether `data/processed/coes_interval_silver_2018_2026/silver_manifest.json` already exists. If it exists, validate/reuse it; do not overwrite a valid expensive build. Only run the Bronze/Silver build commands when the required outputs are absent or their input hashes/configuration are stale. The daily candidate builder must produce a valid SHA-256 manifest with
 `semantics_status: CORROBORATED_CANDIDATE` or `VERIFIED`.
 
 ## Train
@@ -39,7 +39,7 @@ The script:
 - constructs direct horizon examples from the previous 1/7/14/28 daily values and rolling means;
 - uses only observations completed before the forecast-origin midnight;
 - uses deterministic calendar features and source_series_id one-hot encoding;
-- performs a chronological 80/20 target-date split;
+- uses a chronological 80/20 split by forecast-origin date; all training labels must fall strictly before the model-fit cutoff and all test forecast origins begin at or after that cutoff;
 - trains one ExtraTrees model per horizon;
 - compares against persistence (lag 1) and seasonal-naive (lag 7);
 - writes model files, holdout predictions and a SHA-256-linked run manifest under `outputs/exploratory_candidate_models/`.
