@@ -33,3 +33,52 @@ def test_haversine_distance_is_zero_for_identical_coordinates() -> None:
 def test_haversine_distance_is_symmetric() -> None:
     a, b = (-75.0, -10.0), (-75.001, -10.001)
     assert haversine_m(a, b) == pytest.approx(haversine_m(b, a))
+
+
+def test_run_groups_source_records_and_writes_audit(tmp_path, monkeypatch) -> None:
+    import json
+    import sqlite3
+
+    import scripts.audit_pisco_arnovic_external_geometry as audit
+
+    rivers = tmp_path / "rivers.gpkg"
+    connection = sqlite3.connect(rivers)
+    connection.execute(
+        'CREATE TABLE "riv_pisco_arnovic_v1.1" '
+        '(COMID TEXT, NextDownID TEXT, to_node TEXT, geom BLOB)'
+    )
+    connection.executemany(
+        'INSERT INTO "riv_pisco_arnovic_v1.1" VALUES (?, ?, ?, ?)',
+        [
+            ("101", "999", "77", b"first"),
+            ("102", "999", "77", b"second"),
+        ],
+    )
+    connection.commit()
+    connection.close()
+
+    topology = tmp_path / "topology.json"
+    topology.write_text(
+        json.dumps({"unresolved_nextdown": [
+            {"target": "999", "source": "101"},
+            {"target": "999", "source": "102"},
+        ]}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        audit, "geometry_endpoints",
+        lambda blob: [(0.0, 0.0), (0.001, 0.0)] if blob == b"first"
+        else [(0.0011, 0.0), (0.002, 0.0)],
+    )
+
+    result = audit.run(rivers, topology, tmp_path / "out")
+
+    assert result["external_target_count"] == 1
+    row = result["results"][0]
+    assert row["shared_to_node_count"] == 1
+    assert row["shared_to_node"] == "77"
+    assert row["source_pair_count"] == 1
+    assert row["minimum_endpoint_pair_distance_m"] == pytest.approx(11.119, abs=0.01)
+    assert (tmp_path / "out" / "external_downstream_geometry_audit.csv").is_file()
+    assert (tmp_path / "out" / "external_downstream_geometry_audit.json").is_file()
+    assert (tmp_path / "out" / "external_downstream_geometry_audit.md").is_file()
