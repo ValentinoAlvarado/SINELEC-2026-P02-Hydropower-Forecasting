@@ -1,0 +1,64 @@
+# P02 — contrato de variables conocidas y estáticas (1D)
+
+## 1. Propósito
+
+Separar de forma ejecutable tres clases que no son intercambiables:
+
+- **Known future covariates:** valores determinísticos o vintages de pronóstico conocidos en el origen y disponibles para cada timestamp futuro.
+- **Static features:** atributos de central versionados, conservados en una tabla de una fila por entidad.
+- **Past-only covariates:** observaciones y productos retrospectivos cuyo evento y disponibilidad no superan el origen.
+
+La resolución primaria es diaria (1D), zona horaria `America/Lima`.
+
+## 2. Known variables habilitadas
+
+El generador `build_daily_known_covariates` crea estas columnas para cualquier grilla diaria histórica o futura:
+
+| Columna | Definición | Naturaleza |
+|---|---|---|
+| `calendar__day_of_week_sin/cos` | Fase cíclica del día de semana | Determinística |
+| `calendar__day_of_year_sin/cos` | Fase cíclica del día del año | Determinística |
+| `calendar__month_sin/cos` | Fase cíclica del mes | Determinística |
+| `calendar__is_weekend` | Indicador sábado/domingo | Determinística |
+
+El generador no consulta observaciones. La grilla de entrada debe incluir todos los timestamps futuros del horizonte. Exige timestamp timezone-aware a medianoche local y claves `entity_id/timestamp` únicas.
+
+### Candidatas futuras deshabilitadas
+
+NWP, pronóstico de caudal, despacho planificado, indisponibilidad planificada y liberación planificada solo se habilitarán cuando se conserve la vintage completa: `issue_time`, `available_at`, `valid_time` y referencia de fuente. Debe cumplirse `issue_time <= forecast_origin`, `available_at <= forecast_origin` y `valid_time == target_timestamp`.
+
+Una observación futura, reanálisis retrospectivo o dato descargado después del origen nunca se convierte en known future.
+
+## 3. Static variables
+
+El registro estático conserva una fila por `entity_id`. El primer contrato exige:
+
+| Columna canónica | Unidad/tipo | Regla |
+|---|---|---|
+| `static__effective_capacity_mw` | MW | Finita, positiva, verificada |
+| `static__gross_head_m` | m | Finita, positiva, verificada |
+| `static__regulation_regime` | categoría | Taxonomía cerrada y justificación documental |
+
+Campos opcionales solo se propagan si están presentes en el registro verificado: capacidad instalada, capacidad útil de embalse, tipo de turbina, área de cuenca y tecnología. No se infieren a partir del nombre de la central ni se imputan.
+
+Cada registro exige `metadata_source_ref`, `metadata_available_at`, `metadata_valid_from`, `metadata_valid_to`, referencia y justificación del régimen. El periodo de validez debe cubrir el periodo operativo declarado. La metadata debe haber estado disponible en el origen del pronóstico.
+
+## 4. Compatibilidad del modelo
+
+Chronos-2/AutoGluon TimeSeries se usa con past covariates y known covariates, pero no declara soporte nativo para static features en el contrato de este proyecto. Por ello:
+
+1. La tabla estática se mantiene separada como fuente de verdad.
+2. Para Chronos-2, el adaptador `expand_static_as_known_covariates` repite solo atributos verificados sobre la grilla temporal, tras comprobar vintage y validez.
+3. Para una comparación metodológica nativa de static features, evaluar por separado un modelo cuya API las admita. No etiquetar como native static features una columna repetida por timestamp.
+
+## 5. Past-only — no confundir con known future
+
+ANA observado, estaciones SENAMHI observadas, PISCO retrospectivo, ERA5-Land reanálisis, nivel/almacenamiento/descarga observados y la historia del target son past-only. Cada observación debe tener `event_time` y `available_at`, ambos <= `forecast_origin`.
+
+## 6. Implementación y pruebas
+
+- Implementación: `src/hydropower_forecasting/data/daily_covariates.py`.
+- Configuración: `configs/daily_covariates.yaml`.
+- Tests: `tests/test_daily_covariates.py`.
+
+Este cambio implementa el contrato y los generadores; no promueve ninguna central, no fabrica valores estáticos, no habilita NWP ni autoriza el entrenamiento del target COES. El registro de centrales sigue sujeto a evidencia primaria y a los gates vigentes.
