@@ -121,6 +121,7 @@ def test_exact_metadata_candidates_are_not_promoted_without_crosswalk(tmp_path: 
     assert any(row["source_system"] == "ANA" for row in rows)
     assert any(row["source_system"] == "SENAMHI" for row in rows)
     assert all(row["candidate_status"] == "CANDIDATE_NOT_LINKED" for row in rows)
+    assert report["centrals_with_candidates"] == 1
     assert report["centrals_with_validated_links"] == 0
 
 
@@ -180,3 +181,46 @@ def test_company_does_not_become_an_approved_crosswalk(tmp_path: Path):
     report = run(tmp_path, crosswalk=invalid)
     assert report["institutional_crosswalk_validated_rows"] == 0
     assert report["centrals_with_validated_links"] == 0
+
+
+def test_station_to_central_link_requires_validated_station_basin_and_basin_plant_edges(tmp_path: Path):
+    valid = [
+        {
+            "source_system": "ANA", "source_entity_id": "ANA-10",
+            "source_entity_name": "Estación Río Mantaro", "canonical_unit_id": "",
+            "generator_unit_id": "", "canonical_plant_id": "",
+            "canonical_plant_name": "", "relationship": "ana_station_to_basin",
+            "basin_id": "Mantaro", "crosswalk_id": "CW-ANA-ST-1", "crosswalk_version": "1.0",
+            "source_latitude": "-12.0", "source_longitude": "-75.0",
+            "plant_latitude": "", "plant_longitude": "", "distance_m": "",
+            "method": "official_basin_membership", "evidence_reference": "ANA station register",
+            "hydrographic_evidence_reference": "ANA basin map", "valid_from": "", "valid_to": "",
+            "reviewer": "reviewer", "reviewed_at": "2026-12-10", "status": "VALIDATED", "notes": "",
+        },
+        {
+            "source_system": "ANA", "source_entity_id": "Mantaro",
+            "source_entity_name": "Cuenca Mantaro", "canonical_unit_id": "",
+            "generator_unit_id": "", "canonical_plant_id": "277",
+            "canonical_plant_name": "C.H. MANTARO", "relationship": "basin_to_plant",
+            "basin_id": "Mantaro", "crosswalk_id": "CW-ANA-BASIN-1", "crosswalk_version": "1.0",
+            "source_latitude": "", "source_longitude": "", "plant_latitude": "", "plant_longitude": "",
+            "distance_m": "", "method": "river_network_connectivity",
+            "evidence_reference": "hydrographic engineering report",
+            "hydrographic_evidence_reference": "hydrographic engineering report#map",
+            "valid_from": "", "valid_to": "", "reviewer": "reviewer",
+            "reviewed_at": "2026-12-10", "status": "VALIDATED", "notes": "",
+        },
+    ]
+    report = run(tmp_path, crosswalk=valid)
+    rows = list(csv.DictReader((tmp_path / "out/source_candidates.csv").open(encoding="utf-8-sig")))
+    ana = next(row for row in rows if row["source_system"] == "ANA")
+    assert ana["candidate_status"] == "VALIDATED_CROSSWALK"
+    assert report["centrals_with_validated_links"] == 1
+
+
+def test_station_inventory_match_without_variable_class_is_not_called_hydrometric(tmp_path: Path):
+    report = run(tmp_path)
+    rows = list(csv.DictReader((tmp_path / "out/central_series_requirements.csv").open(encoding="utf-8-sig")))
+    level = next(row for row in rows if row["central_id"] == "277" and row["variable_id"] == "reservoir_level_daily")
+    assert level["candidate_count"] == "0"
+    assert level["central_specific_status"] == "HOLD_NO_CENTRAL_SPECIFIC_CANDIDATE"

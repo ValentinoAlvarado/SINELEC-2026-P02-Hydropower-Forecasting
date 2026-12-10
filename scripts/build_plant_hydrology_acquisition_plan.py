@@ -381,6 +381,25 @@ def station_match_text(row: dict[str, str], system: str) -> str:
     ])
 
 
+def classify_station_candidate(row: dict[str, str], system: str) -> str:
+    props = parse_json(row.get("source_properties_json"))
+    raw = " ".join([
+        clean(row.get("station_class_candidate")),
+        clean(row.get("source_station_type")),
+        clean(row.get("source_station_subtype")),
+        clean(row.get("station_name_candidate")),
+        " ".join(clean(value) for value in props.values() if isinstance(value, (str, int, float))),
+    ])
+    value = fold(raw)
+    if any(term in value for term in ("hydrometric", "hidrometric", "limnimetric", "limnigrafic", "aforo")):
+        return "hydrometric"
+    if any(term in value for term in ("pluviometric", "pluviometr", "pluviografic", "rain gauge", "precipitation station")):
+        return "pluviometric"
+    if any(term in value for term in ("meteorological", "meteorologica", "climatic", "climatica")):
+        return "meteorological_station_type_candidate"
+    return "station_type_unresolved"
+
+
 def find_station_candidates(
     plant: dict[str, Any],
     basin_names: list[str],
@@ -444,10 +463,7 @@ def find_station_candidates(
                 "source_system": system,
                 "source_entity_id": entity_id,
                 "source_entity_name": station_name,
-                "variable_candidate": "hydrometric" if any(
-                    token in fold(json.dumps(row, ensure_ascii=False))
-                    for token in ("hidrometrica", "limnimetrica", "aforo")
-                ) and system == "ANA" else "meteorological_or_hydrometric_station_candidate",
+                "variable_candidate": classify_station_candidate(row, system),
                 "basin_or_river_match": " | ".join(sorted(set(hits), key=str.casefold)),
                 "candidate_reason": "EXACT_BASIN_OR_RIVER_METADATA_MATCH",
                 "candidate_status": "VALIDATED_CROSSWALK" if linked else "CANDIDATE_NOT_LINKED",
@@ -508,6 +524,10 @@ def build_plan(
         volume_candidates = [row for row in coes if row["variable_candidate"] == "volumen"]
         ana_candidates = [row for row in stations if row["source_system"] == "ANA"]
         senamhi_candidates = [row for row in stations if row["source_system"] == "SENAMHI"]
+        ana_hydrometric = [row for row in ana_candidates if row["variable_candidate"] == "hydrometric"]
+        senamhi_hydrometric = [row for row in senamhi_candidates if row["variable_candidate"] == "hydrometric"]
+        pluviometric_candidates = [row for row in stations if row["variable_candidate"] in {"pluviometric", "meteorological_station_type_candidate"}]
+        meteorological_candidates = [row for row in stations if row["variable_candidate"] == "meteorological_station_type_candidate"]
         approved_any = sum(row["candidate_status"] == "VALIDATED_CROSSWALK" for row in candidates)
         profile_name = profile["hydraulic_profile"]
         reservoir_required = profile_name in {
@@ -531,12 +551,16 @@ def build_plan(
             "coes_volumen_point_candidates": len(volume_candidates),
             "ana_station_candidates": len(ana_candidates),
             "senamhi_station_candidates": len(senamhi_candidates),
+            "ana_hydrometric_station_candidates": len(ana_hydrometric),
+            "senamhi_hydrometric_station_candidates": len(senamhi_hydrometric),
+            "meteorological_station_type_candidates": len(meteorological_candidates),
+            "pluviometric_or_meteorological_station_candidates": len(pluviometric_candidates),
             "validated_crosswalk_links_in_candidates": approved_any,
             "approved_station_or_meter_link_present": bool(approved_any),
             "reservoir_volume_required": reservoir_required,
             "reservoir_requirement_unresolved": reservoir_unknown,
             "target_generation_status": "HOLD_COHORT_AND_GENERATION_IDENTITY_CROSSWALK",
-            "hydromet_station_link_status": "VALIDATED_LINK_PRESENT" if approved_any else "HOLD_NO_VALIDATED_LINK",
+            "validated_source_link_status": "VALIDATED_LINK_PRESENT" if approved_any else "HOLD_NO_VALIDATED_LINK",
             "recommended_next_action": (
                 "Review exact COES measurement-point candidates and complete source-native crosswalk."
                 if coes else
@@ -549,11 +573,11 @@ def build_plan(
 
         requirement_specs = [
             ("target_daily_generation_mwh", "REQUIRED", "COES", "HOLD_COHORT_AND_GENERATION_IDENTITY_CROSSWALK"),
-            ("streamflow_daily", "REQUIRED", "ANA + COES SICOES", "CANDIDATE_FOUND" if caudal_candidates or ana_candidates else "HOLD_NO_CENTRAL_SPECIFIC_CANDIDATE"),
+            ("streamflow_daily", "REQUIRED", "ANA + COES SICOES", "CANDIDATE_FOUND" if caudal_candidates or ana_hydrometric or senamhi_hydrometric else "HOLD_NO_CENTRAL_SPECIFIC_CANDIDATE"),
             ("reservoir_volume_daily", "CONDITIONAL" if reservoir_required else "UNRESOLVED" if reservoir_unknown else "NOT_INDICATED_BY_CURRENT_TECHNICAL_FICHA", "COES SICOES + ANA/OPERATOR", "CANDIDATE_FOUND" if volume_candidates else "HOLD_NO_CENTRAL_SPECIFIC_CANDIDATE"),
-            ("reservoir_level_daily", "CONDITIONAL" if reservoir_required else "UNRESOLVED" if reservoir_unknown else "NOT_INDICATED_BY_CURRENT_TECHNICAL_FICHA", "ANA/SNIRH + OPERATOR", "CANDIDATE_FOUND" if ana_candidates else "HOLD_NO_CENTRAL_SPECIFIC_CANDIDATE"),
-            ("precipitation_daily", "REQUIRED", "SENAMHI + PISCOp", "STATION_CANDIDATE_FOUND" if senamhi_candidates else "HOLD_BASIN_OR_STATION_LINK_REQUIRED"),
-            ("temperature_daily", "REQUIRED", "SENAMHI + ERA5-Land", "STATION_CANDIDATE_FOUND" if senamhi_candidates else "HOLD_BASIN_OR_STATION_LINK_REQUIRED"),
+            ("reservoir_level_daily", "CONDITIONAL" if reservoir_required else "UNRESOLVED" if reservoir_unknown else "NOT_INDICATED_BY_CURRENT_TECHNICAL_FICHA", "ANA/SNIRH + OPERATOR", "CANDIDATE_FOUND" if ana_hydrometric or senamhi_hydrometric else "HOLD_NO_CENTRAL_SPECIFIC_CANDIDATE"),
+            ("precipitation_daily", "REQUIRED", "SENAMHI + PISCOp", "STATION_TYPE_CANDIDATE_FOUND_SERIES_NOT_ACQUIRED" if pluviometric_candidates else "HOLD_BASIN_OR_STATION_LINK_REQUIRED"),
+            ("temperature_daily", "REQUIRED", "SENAMHI + ERA5-Land", "STATION_TYPE_CANDIDATE_FOUND_SERIES_NOT_ACQUIRED" if meteorological_candidates else "HOLD_BASIN_OR_STATION_LINK_REQUIRED"),
         ]
         for variable, necessity, priority, status in requirement_specs:
             spec = SOURCE_SPECS[variable]
@@ -568,10 +592,11 @@ def build_plan(
                 "alternative_sources": spec["alternatives"],
                 "central_specific_status": status,
                 "candidate_count": (
-                    len(caudal_candidates) + len(ana_candidates) if variable == "streamflow_daily" else
+                    len(caudal_candidates) + len(ana_hydrometric) + len(senamhi_hydrometric) if variable == "streamflow_daily" else
                     len(volume_candidates) if variable == "reservoir_volume_daily" else
-                    len(ana_candidates) if variable == "reservoir_level_daily" else
-                    len(senamhi_candidates) if variable in {"precipitation_daily", "temperature_daily"} else 0
+                    len(ana_hydrometric) + len(senamhi_hydrometric) if variable == "reservoir_level_daily" else
+                    len(pluviometric_candidates) if variable == "precipitation_daily" else
+                    len(meteorological_candidates) if variable == "temperature_daily" else 0
                 ),
                 "acquisition_or_validation_action": (
                     "Confirm the COES target unit/interval, reconcile generator-unit identity, aggregate [D,D+1) in America/Lima and prove available_at."
@@ -619,7 +644,7 @@ def build_plan(
         "source_candidates": write_rows("source_candidates.csv", source_candidates, candidate_fields or ["central_id", "central_name", "source_system", "source_entity_id", "candidate_status"]),
         "central_technical_signals": write_rows("central_technical_signals.csv", signals, signal_fields or ["central_id", "central_name", "interpretation_status"]),
     }
-    status_counts = Counter(row["hydromet_station_link_status"] for row in matrix)
+    status_counts = Counter(row["validated_source_link_status"] for row in matrix)
     profile_counts = Counter(row["hydraulic_profile"] for row in matrix)
     summary = {
         "schema_version": "1.0.0",
@@ -639,7 +664,11 @@ def build_plan(
         "central_count": len(matrix),
         "series_requirement_rows": len(requirements),
         "source_candidate_rows": len(source_candidates),
-        "centrals_with_candidates": sum(row["hydromet_station_link_status"] != "HOLD_NO_VALIDATED_LINK" for row in matrix),
+        "centrals_with_candidates": sum(
+            row["coes_caudal_point_candidates"] + row["coes_volumen_point_candidates"]
+            + row["ana_station_candidates"] + row["senamhi_station_candidates"] > 0
+            for row in matrix
+        ),
         "centrals_with_validated_links": sum(row["approved_station_or_meter_link_present"] for row in matrix),
         "central_link_status_counts": dict(status_counts),
         "hydraulic_profile_counts": dict(profile_counts),
