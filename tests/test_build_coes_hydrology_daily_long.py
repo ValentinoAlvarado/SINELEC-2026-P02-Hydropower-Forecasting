@@ -1,0 +1,107 @@
+from __future__ import annotations
+
+import csv
+import hashlib
+import json
+from pathlib import Path
+
+from scripts.build_coes_hydrology_daily_long import build_daily_long
+
+
+def sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def fixture(tmp: Path) -> Path:
+    xlsx_dir = tmp / "data/raw/coes/hydrology/xlsx"
+    csv_dir = tmp / "data/raw/coes/hydrology/csv"
+    xlsx_dir.mkdir(parents=True)
+    csv_dir.mkdir(parents=True)
+    specs = [
+        ("2018-2021_Caudal", "m3/s", "0.17"),
+        ("2022-2026_Caudal", "m3/s", "0.20"),
+        ("2019-2020_Volumen", "Hm3", "5.82"),
+        ("2021-2023_Volumen", "Hm3", "5.90"),
+        ("2024-2026_Volumen", "Hm3", "6.00"),
+    ]
+    files = []
+    for stem, unit, value in specs:
+        xlsx = xlsx_dir / f"{stem}.xlsx"
+        xlsx.write_bytes(f"original-{stem}".encode())
+        csv_path = csv_dir / f"{stem}__DIARIO.csv"
+        matrix = [
+            ["", "", "REPORTE EJECUTADO HISTORICO - DIARIO"],
+            [""],
+            ["", "Fecha Inicio:", "01/01/2018", "Fecha Fin:", "31/12/2018"],
+            ["", "PUNTO DE MEDICIÓN", "PRESA A"],
+            ["", "CÓDIGO", "40163.0"],
+            ["", "CUENCA", "RIMAC"],
+            ["", "EMPRESA", "EMPRESA A"],
+            ["", "RECURSO", "EMB"],
+            ["", "EQUIPO", "PRESA A"],
+            ["", "TIPO", "CAUDAL NATURAL"],
+            ["", "FECHA-HORA/UNIDAD", unit],
+            ["", "01/01/2018", value],
+            ["", "02/01/2018", value],
+        ]
+        with csv_path.open("w", encoding="utf-8-sig", newline="") as stream:
+            csv.writer(stream).writerows(matrix)
+        files.append({
+            "source_filename": xlsx.name,
+            "preserved_original_path": str(xlsx),
+            "source_sha256": sha(xlsx),
+            "sheets": [{
+                "sheet_name": "DIARIO",
+                "csv_path": str(csv_path),
+                "csv_sha256": sha(csv_path),
+            }],
+        })
+    manifest = tmp / "data/manifests/coes/hydrology_excel_to_csv_manifest.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text(json.dumps({"files": files}), encoding="utf-8")
+    return manifest
+
+
+def test_builds_separate_caudal_and_volumen_candidates(tmp_path: Path):
+    report = build_daily_long(fixture(tmp_path), tmp_path / "out", tmp_path)
+    datasets = {item["variable"]: item for item in report["datasets"]}
+    assert datasets["caudal"]["rows"] == 4
+    assert datasets["volumen"]["rows"] == 6
+    assert datasets["caudal"]["units"] == ["m3/s"]
+    assert datasets["volumen"]["units"] == ["Hm3"]
+    assert report["gold_authorized"] is False
+    assert report["training_authorized"] is False
+    assert Path(datasets["caudal"]["output_path"]).is_file()
+
+
+def test_preserves_zero_and_blank_as_distinct_quality_flags(tmp_path: Path):
+    manifest = fixture(tmp_path)
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    csv_path = Path(data["files"][0]["sheets"][0]["csv_path"])
+    text = csv_path.read_text(encoding="utf-8-sig")
+    text = text.replace(";01/01/2018;0.17", ";01/01/2018;0")
+    text = text.replace(";02/01/2018;0.17", ";02/01/2018;")
+    csv_path.write_text(text, encoding="utf-8-sig")
+    data["files"][0]["sheets"][0]["csv_sha256"] = sha(csv_path)
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    report = build_daily_long(manifest, tmp_path / "out", tmp_path)
+    caudal = next(x for x in report["datasets"] if x["variable"] == "caudal")
+    assert caudal["numeric_values"] >= 1
+    assert caudal["blank_values"] >= 1
+
+
+def test_detects_filename_report_period_mismatch(tmp_path: Path):
+    manifest = fixture(tmp_path)
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    csv_path = Path(data["files"][2]["sheets"][0]["csv_path"])
+    text = csv_path.read_text(encoding="utf-8-sig")
+    text = text.replace(";Fecha Inicio:;01/01/2018;Fecha Fin:;31/12/2018",
+                        ";Fecha Inicio:;01/01/2019;Fecha Fin:;31/12/2020")
+    csv_path.write_text(text, encoding="utf-8-sig")
+    data["files"][2]["sheets"][0]["csv_sha256"] = sha(csv_path)
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    report = build_daily_long(manifest, tmp_path / "out", tmp_path)
+    mismatch = next(x for x in report["sheets"] if x["source_filename"] == "2019-2020_Volumen.xlsx")
+    assert mismatch["actual_start"] == "2018-01-01"
+    assert mismatch["reported_start"] == "2019-01-01"
+    assert report["filename_vs_report_period_warnings"]
