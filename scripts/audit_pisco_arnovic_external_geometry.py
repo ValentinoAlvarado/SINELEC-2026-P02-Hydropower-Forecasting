@@ -1,0 +1,179 @@
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import json
+import math
+import sqlite3
+from collections import defaultdict
+from pathlib import Path
+from typing import Any
+
+
+def gpkg_wkb_offset(blob: bytes) -> int:
+    """Return the WKB offset in a GeoPackage geometry blob."""
+    if len(blob) < 8 or blob[:2] != b"GP":
+        raise ValueError("Invalid GeoPackage geometry header.")
+    flags = blob[3]
+    envelope_code = (flags >> 1) & 0b111
+    envelope_doubles = {0: 0, 1: 4, 2: 6, 3: 6, 4: 8}.get(envelope_code)
+    if envelope_doubles is None:
+        raise ValueError(f"Unsupported GeoPackage envelope code: {envelope_code}")
+    offset = 8 + envelope_doubles * 8
+    if len(blob) <= offset:
+        raise ValueError("GeoPackage geometry blob has no WKB payload.")
+    return offset
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def haversine_m(a: tuple[float, float], b: tuple[float, float]) -> float:
+    lon1, lat1, lon2, lat2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+    dlon, dlat = lon2 - lon1, lat2 - lat1
+    h = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
+    return 6_371_008.8 * 2 * math.asin(math.sqrt(h))
+
+
+def geometry_endpoints(blob: bytes) -> list[tuple[float, float]]:
+    try:
+        from shapely import wkb
+    except ImportError as exc:
+        raise RuntimeError(
+            "Shapely is required for geometry validation. Install the hydromet extra: "
+            "python -m pip install -e ".[hydromet]""
+        ) from exc
+    geometry = wkb.loads(blob[gpkg_wkb_offset(blob):])
+    lines = list(geometry.geoms) if hasattr(geometry, "geoms") else [geometry]
+    endpoints: list[tuple[float, float]] = []
+    for line in lines:
+        if not hasattr(line, "coords") or len(line.coords) < 2:
+            continue
+        coords = line.coords
+        endpoints.extend([(float(coords[0][0]), float(coords[0][1])),
+                          (float(coords[-1][0]), float(coords[-1][1]))])
+    if not endpoints:
+        raise ValueError("Geometry contains no usable line endpoints.")
+    return endpoints
+
+
+def run(rivers: Path, audit_json: Path, output_dir: Path) -> dict[str, Any]:
+    rivers, audit_json, output_dir = rivers.resolve(), audit_json.resolve(), output_dir.resolve()
+    for path in (rivers, audit_json):
+        if not path.is_file():
+            raise FileNotFoundError(path)
+    audit_payload = json.loads(audit_json.read_text(encoding="utf-8"))
+    unresolved = audit_payload.get("unresolved_nextdown", [])
+    grouped: dict[str, list[str]] = defaultdict(list)
+    for item in unresolved:
+        target = item.get("target")
+        source = item.get("source")
+        if target and target != "-1" and source:
+            grouped[str(target)].append(str(source))
+
+    try:
+        from_node = __import__("shapely")
+    except ImportError as exc:
+        raise RuntimeError("Shapely is required; install the hydromet extra.") from exc
+
+    connection = sqlite3.connect(rivers.as_uri() + "?mode=ro", uri=True)
+    try:
+        rows = connection.execute(
+            'SELECT CAST(COMID AS TEXT), CAST(NextDownID AS TEXT), '
+            'CAST(to_node AS TEXT), geom FROM "riv_pisco_arnovic_v1.1"'
+        ).fetchall()
+    finally:
+        connection.close()
+
+    by_comid = {str(comid): (str(next_id) if next_id is not None else None,
+                             str(to_node) if to_node is not None else None, geom)
+                for comid, next_id, to_node, geom in rows}
+    output_rows = []
+    for target, sources in sorted(grouped.items()):
+        source_records = [by_comid[s] for s in sources if s in by_comid]
+        shared_nodes = sorted({record[1] for record in source_records if record[1] is not None})
+        endpoint_sets = [(source, geometry_endpoints(by_comid[source][2]))
+                         for source in sorted(set(sources)) if source in by_comid]
+        pair_distances = []
+        for i, (source_a, endpoints_a) in enumerate(endpoint_sets):
+            for source_b, endpoints_b in endpoint_sets[i + 1:]:
+                distance = min(haversine_m(a, b) for a in endpoints_a for b in endpoints_b)
+                pair_distances.append((source_a, source_b, distance))
+        min_pair = min(pair_distances, key=lambda item: item[2]) if pair_distances else None
+        output_rows.append({
+            "external_target_comid": target,
+            "source_segment_count": len(set(sources)),
+            "shared_to_node_count": len(shared_nodes),
+            "shared_to_node": ";".join(shared_nodes),
+            "source_pair_count": len(pair_distances),
+            "minimum_endpoint_pair_distance_m": round(min_pair[2], 3) if min_pair else None,
+            "closest_source_pair": f"{min_pair[0]}|{min_pair[1]}" if min_pair else None,
+            "geometry_status": "PAIRWISE_DISTANCE_COMPUTED" if min_pair else "INSUFFICIENT_SOURCE_SEGMENTS",
+        })
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    csv_path = output_dir / "external_downstream_geometry_audit.csv"
+    with csv_path.open("w", newline="", encoding="utf-8-sig") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(output_rows[0]) if output_rows else [
+            "external_target_comid", "source_segment_count", "shared_to_node_count",
+            "shared_to_node", "source_pair_count", "minimum_endpoint_pair_distance_m",
+            "closest_source_pair", "geometry_status"])
+        writer.writeheader()
+        writer.writerows(output_rows)
+
+    result = {
+        "dataset": "PISCO-ARNOVIC v1.1",
+        "method": "Minimum haversine distance between any endpoints of source line geometries sharing an external NextDownID.",
+        "crs_assumption": "EPSG:4326, as declared by the source GeoPackage.",
+        "threshold_m": None,
+        "interpretation": "Exploratory geometric proximity only; no pass/fail threshold is imposed. It does not prove the missing target geometry or hydrological correctness.",
+        "external_target_count": len(output_rows),
+        "targets_with_multiple_sources": sum(row["source_segment_count"] > 1 for row in output_rows),
+        "targets_with_pairwise_geometry_measurement": sum(row["source_pair_count"] > 0 for row in output_rows),
+        "targets_without_pairwise_geometry_measurement": sum(row["source_pair_count"] == 0 for row in output_rows),
+        "rivers_sha256": sha256_file(rivers),
+        "topology_audit_sha256": sha256_file(audit_json),
+        "results": output_rows,
+    }
+    (output_dir / "external_downstream_geometry_audit.json").write_text(
+        json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    report = [
+        "# PISCO-ARNOVIC — External downstream geometry audit",
+        "",
+        f"- External target COMIDs analysed: {result['external_target_count']}",
+        f"- Targets with pairwise geometry measurements: {result['targets_with_pairwise_geometry_measurement']}",
+        f"- Targets without pairwise measurements: {result['targets_without_pairwise_geometry_measurement']}",
+        "- Distance: minimum endpoint-to-endpoint haversine distance among source segments sharing an external NextDownID.",
+        "- Threshold: none; results are descriptive and must not be interpreted as PASS/FAIL.",
+        "",
+        "## Limitations",
+        "",
+        "This audit compares source-segment endpoints only. It cannot inspect the absent target segment, establish which multipart endpoint corresponds to from_node/to_node, prove line direction, or validate terrain flow. A small distance is evidence of geometric proximity, not proof of hydrological continuity.",
+        "",
+        f"Rivers GeoPackage SHA-256: {result['rivers_sha256']}",
+        f"Topology audit SHA-256: {result['topology_audit_sha256']}",
+    ]
+    (output_dir / "external_downstream_geometry_audit.md").write_text("\n".join(report) + "\n", encoding="utf-8")
+    return result
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Measure geometry proximity for external PISCO-ARNOVIC downstream links.")
+    parser.add_argument("--rivers", type=Path, default=Path("data/raw/pisco_arnovic_v1_1/riv_pisco_arnovic_v1.1.gpkg"))
+    parser.add_argument("--topology-audit", type=Path, default=Path("outputs/hydrology/pisco_arnovic_network/network_topology_audit.json"))
+    parser.add_argument("--output-dir", type=Path, default=Path("outputs/hydrology/pisco_arnovic_network"))
+    args = parser.parse_args()
+    result = run(args.rivers, args.topology_audit, args.output_dir)
+    print(json.dumps({key: value for key, value in result.items() if key != "results"}, indent=2))
+    print(f"Artifacts: {args.output_dir.resolve()}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
