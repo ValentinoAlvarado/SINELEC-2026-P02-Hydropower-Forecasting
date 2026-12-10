@@ -14,8 +14,10 @@ IDENTITY = ["measurement_date", "measurement_point", "company", "central", "unit
 
 
 def _numeric(series: pd.Series) -> pd.Series:
-    text = series.astype("string").str.strip().str.replace(",", ".", regex=False)
-    return pd.to_numeric(text.replace({"": pd.NA, "nan": pd.NA, "None": pd.NA}), errors="coerce")
+    """Parse source-localized values while preserving decimal/grouping semantics."""
+    from hydropower_forecasting.sources.coes_sicoes_html import parse_localized_number
+
+    return pd.to_numeric(series.map(parse_localized_number), errors="coerce")
 
 
 def build_daily_profiles(staging: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
