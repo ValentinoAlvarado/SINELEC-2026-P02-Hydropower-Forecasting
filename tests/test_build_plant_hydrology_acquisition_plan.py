@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import csv
 import gzip
+import hashlib
 import json
 from pathlib import Path
 
-from scripts.build_plant_hydrology_acquisition_plan import build_plan, classify_station_candidate, find_station_candidates
+from scripts.build_plant_hydrology_acquisition_plan import (
+    build_plan, classify_station_candidate, find_station_candidates, name_key,
+)
 
 
 def write_csv(path: Path, rows: list[dict[str, str]]) -> None:
@@ -92,8 +95,48 @@ def fixture(tmp_path: Path, *, crosswalk: list[dict[str, str]] | None = None):
     return catalog, technical, hydro, ana, senamhi, crosswalk_path
 
 
+
+def write_sicoes_profiles(path: Path, manifest_path: Path) -> None:
+    rows = []
+    for point, unit in (("8001", "MANTARO G1"), ("8002", "MANTARO G2")):
+        for day in ("2026-11-01", "2026-11-02", "2026-11-03"):
+            rows.append({
+                "measurement_date": day,
+                "measurement_point": point,
+                "company": "ELECTROPERU",
+                "central": "C.H. MANTARO",
+                "unit": unit,
+                "reported_total_energy_active_mwh": "" if point == "8002" and day == "2026-11-02" else "120.5",
+                "interval_count": "96",
+                "valid_interval_count": "96",
+                "profile_complete": "True",
+                "missing_interval_count": "0",
+                "missing_value_count": "0",
+                "source_files": "sicoes_page_01.html",
+                "source_sha256s": "a" * 64,
+                **{f"source_slot_{index:02d}": "1.0" for index in range(1, 97)},
+            })
+    write_csv(path, rows)
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    manifest_path.write_text(json.dumps({
+        "dataset_id": "COES_SICOES_HYDRO_DAILY_SOURCE_PROFILES",
+        "rows": len(rows),
+        "measurement_points": 2,
+        "date_min": "2026-11-01",
+        "date_max": "2026-11-03",
+        "reported_daily_total_missing_rows": 1,
+        "target_semantics": "UNVERIFIED_SOURCE_NATIVE_VALUES",
+        "reported_total_semantics": "PORTAL_COLUMN_LABELLED_MWH_NOT_INDEPENDENTLY_VERIFIED",
+        "plant_identity_status": "UNVERIFIED",
+        "training_authorized": False,
+        "output_sha256": digest,
+    }, indent=2), encoding="utf-8")
+
 def run(tmp_path: Path, crosswalk=None):
     catalog, technical, hydro, ana, senamhi, crosswalk_path = fixture(tmp_path, crosswalk=crosswalk)
+    sicoes_path = tmp_path / "sicoes_profiles.csv"
+    sicoes_manifest = tmp_path / "sicoes_profiles.manifest.json"
+    write_sicoes_profiles(sicoes_path, sicoes_manifest)
     return build_plan(
         catalog_path=catalog,
         technical_path=technical,
@@ -101,6 +144,8 @@ def run(tmp_path: Path, crosswalk=None):
         ana_dir=ana,
         senamhi_dir=senamhi,
         crosswalk_path=crosswalk_path,
+        sicoes_profiles_path=sicoes_path,
+        sicoes_profiles_manifest_path=sicoes_manifest,
         output_dir=tmp_path / "out",
     )
 
@@ -312,3 +357,53 @@ def test_station_type_classification_does_not_conflate_flow_level_rain_and_tempe
     assert classify_station_candidate({"source_station_type": "HIDROMETRICA"}, "ANA") == "hydrometric_station_type_unresolved"
     assert classify_station_candidate({"source_station_subtype": "PLUVIOMETRICA"}, "ANA") == "pluviometric"
     assert classify_station_candidate({"source_station_type": "CLIMATICA"}, "ANA") == "meteorological_station_type_candidate"
+
+
+def test_name_key_preserves_ch_mch_and_pch_central_identity():
+    assert name_key("C.H. CERRO DEL AGUILA") == "cerro del aguila"
+    assert name_key("M.C.H. CERRO DEL AGUILA") == "mch cerro del aguila"
+    assert name_key("C.H. CHAGLLA") == "chaglla"
+    assert name_key("P.C.H. CHAGLLA") == "pch chaglla"
+
+
+def test_sicoes_profiles_add_point_candidates_but_keep_target_on_hold(tmp_path: Path):
+    report = run(tmp_path)
+    matrix = list(csv.DictReader((tmp_path / "out/central_acquisition_matrix.csv").open(encoding="utf-8-sig")))
+    requirements = list(csv.DictReader((tmp_path / "out/central_series_requirements.csv").open(encoding="utf-8-sig")))
+    candidates = list(csv.DictReader((tmp_path / "out/source_candidates.csv").open(encoding="utf-8-sig")))
+    mantaro = next(row for row in matrix if row["central_id"] == "277")
+    target = next(row for row in requirements if row["central_id"] == "277" and row["variable_id"] == "target_daily_generation_mwh")
+    point_rows = [row for row in candidates if row["source_system"] == "COES_SICOES_GENERATION"]
+    assert mantaro["sicoes_generation_point_candidates"] == "2"
+    assert mantaro["sicoes_generation_profile_days"] == "6"
+    assert mantaro["sicoes_generation_profile_complete_days"] == "6"
+    assert mantaro["sicoes_generation_missing_daily_total_days"] == "1"
+    assert mantaro["target_generation_status"] == "SICOES_TARGET_CANDIDATE_AVAILABLE_SEMANTICS_IDENTITY_AVAILABLE_AT_HOLD"
+    assert target["candidate_count"] == "2"
+    assert target["central_specific_status"] == "SOURCE_NATIVE_PROFILE_CANDIDATE_PRESENT_SEMANTICS_AND_IDENTITY_HOLD"
+    assert len(point_rows) == 2
+    assert all(row["candidate_status"] == "CANDIDATE_NOT_LINKED" for row in point_rows)
+    assert all(row["target_semantics_status"] == "UNVERIFIED_SOURCE_NATIVE_VALUES" for row in point_rows)
+    assert report["training_authorized"] is False
+    assert report["sicoes_generation_profile_rows"] == 6
+
+
+def test_sicoes_profiles_with_missing_or_invalid_manifest_are_rejected(tmp_path: Path):
+    catalog, technical, hydro, ana, senamhi, crosswalk_path = fixture(tmp_path)
+    profile_path = tmp_path / "profiles.csv"
+    manifest_path = tmp_path / "profiles.manifest.json"
+    write_sicoes_profiles(profile_path, manifest_path)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["output_sha256"] = "0" * 64
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    report = build_plan(
+        catalog_path=catalog, technical_path=technical, hydro_dir=hydro,
+        ana_dir=ana, senamhi_dir=senamhi, crosswalk_path=crosswalk_path,
+        sicoes_profiles_path=profile_path, sicoes_profiles_manifest_path=manifest_path,
+        output_dir=tmp_path / "rejected",
+    )
+    assert report["sicoes_generation_profile_status"] == "HOLD_SHA256_MISMATCH"
+    assert report["sicoes_generation_measurement_points"] == 0
+    rows = list(csv.DictReader((tmp_path / "rejected/central_series_requirements.csv").open(encoding="utf-8-sig")))
+    target = next(row for row in rows if row["central_id"] == "277" and row["variable_id"] == "target_daily_generation_mwh")
+    assert target["candidate_count"] == "0"

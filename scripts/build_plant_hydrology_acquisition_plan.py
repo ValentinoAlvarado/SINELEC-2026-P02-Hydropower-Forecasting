@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import csv
 import gzip
+import hashlib
 import json
 import re
 import sys
@@ -27,6 +28,8 @@ DEFAULT_HYDRO = ROOT / "data/interim/coes/hydrology_daily"
 DEFAULT_ANA = ROOT / "data/interim/ana"
 DEFAULT_SENAMHI = ROOT / "data/interim/senamhi"
 DEFAULT_CROSSWALK = ROOT / "data/interim/institutional_crosswalk/institutional_crosswalk.csv"
+DEFAULT_SICOES_PROFILES = ROOT / "data/interim/coes/sicoes_probe/coes_sicoes_daily_source_profiles.csv"
+DEFAULT_SICOES_PROFILES_MANIFEST = ROOT / "data/interim/coes/sicoes_probe/coes_sicoes_daily_source_profiles.manifest.json"
 DEFAULT_OUTPUT = ROOT / "data/interim/plant_hydrology_acquisition"
 
 MISSING = {"", "na", "n/a", "none", "null", "s/d", "sin dato", "-", "—", "–"}
@@ -112,8 +115,14 @@ def fold(value: Any) -> str:
 
 
 def name_key(value: Any) -> str:
+    """Normalize COES central labels without collapsing CH, MCH and PCH identities."""
     value = fold(value)
-    value = re.sub(r"^(?:c h|ch|m c h|mch|p c h|pch)\s+", "", value)
+    value = re.sub(r"^m c h\s+", "mch ", value)
+    value = re.sub(r"^mch\s+", "mch ", value)
+    value = re.sub(r"^p c h\s+", "pch ", value)
+    value = re.sub(r"^pch\s+", "pch ", value)
+    value = re.sub(r"^c h\s+", "", value)
+    value = re.sub(r"^ch\s+", "", value)
     return re.sub(r"\s+", " ", value).strip()
 
 
@@ -237,6 +246,237 @@ def load_coes_daily(hydro_dir: Path) -> tuple[list[dict[str, str]], list[dict[st
         notes.append("COES volumen daily long candidate file not found or empty.")
     return caudal, volumen, notes
 
+
+
+def to_int(value: Any) -> int | None:
+    text = clean(value)
+    if not text:
+        return None
+    try:
+        return int(float(text))
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def load_sicoes_generation_profiles(
+    path: Path,
+    manifest_path: Path,
+) -> tuple[list[dict[str, Any]], dict[str, Any], list[str]]:
+    """Load verified-raw source-native 96-slot profiles as point-level evidence only.
+
+    Numeric interval slots and daily totals are deliberately not exposed to downstream
+    features. The manifest SHA-256 and declared record count must match before use.
+    """
+    notes: list[str] = []
+    empty_summary = {
+        "rows": 0,
+        "measurement_points": 0,
+        "central_labels": 0,
+        "date_min": "",
+        "date_max": "",
+        "reported_daily_total_missing_rows": 0,
+        "status": "NOT_AVAILABLE",
+    }
+    if not path.is_file():
+        notes.append("COES SICOES daily generation source-profile CSV absent; target candidates remain HOLD.")
+        return [], empty_summary, notes
+    if not manifest_path.is_file():
+        notes.append("COES SICOES source-profile manifest absent; profile candidates rejected pending integrity evidence.")
+        empty_summary["status"] = "HOLD_MANIFEST_ABSENT"
+        return [], empty_summary, notes
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        notes.append(f"COES SICOES source-profile manifest unreadable: {exc}")
+        empty_summary["status"] = "HOLD_MANIFEST_INVALID"
+        return [], empty_summary, notes
+
+    expected_hash = clean(manifest.get("output_sha256")).lower()
+    actual_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+    if not expected_hash or actual_hash != expected_hash:
+        notes.append("COES SICOES source-profile SHA-256 mismatch; profile candidates rejected.")
+        empty_summary["status"] = "HOLD_SHA256_MISMATCH"
+        return [], empty_summary, notes
+    if manifest.get("dataset_id") != "COES_SICOES_HYDRO_DAILY_SOURCE_PROFILES":
+        notes.append("COES SICOES source-profile dataset_id is not the expected source contract.")
+        empty_summary["status"] = "HOLD_WRONG_DATASET_ID"
+        return [], empty_summary, notes
+    if manifest.get("target_semantics") != "UNVERIFIED_SOURCE_NATIVE_VALUES":
+        notes.append("COES SICOES source-profile semantics differ from the expected unverified contract; review manifest.")
+        empty_summary["status"] = "HOLD_UNEXPECTED_SEMANTICS"
+        return [], empty_summary, notes
+    if manifest.get("training_authorized") is not False:
+        notes.append("COES SICOES source-profile manifest does not explicitly prohibit training; profile candidates rejected.")
+        empty_summary["status"] = "HOLD_TRAINING_GATE_MISSING"
+        return [], empty_summary, notes
+
+    rows = read_csv(path)
+    required = {
+        "measurement_date", "measurement_point", "company", "central", "unit",
+        "reported_total_energy_active_mwh", "interval_count", "valid_interval_count",
+        "profile_complete", "missing_interval_count", "missing_value_count",
+    } | {f"source_slot_{index:02d}" for index in range(1, 97)}
+    if rows and not required.issubset(rows[0]):
+        missing = sorted(required - set(rows[0]))
+        notes.append(f"COES SICOES source-profile CSV missing fields: {', '.join(missing)}.")
+        empty_summary["status"] = "HOLD_SCHEMA_MISMATCH"
+        return [], empty_summary, notes
+    if len(rows) != to_int(manifest.get("rows")):
+        notes.append(
+            f"COES SICOES source-profile row count mismatch: CSV={len(rows)}, manifest={manifest.get('rows')}."
+        )
+        empty_summary["status"] = "HOLD_ROW_COUNT_MISMATCH"
+        return [], empty_summary, notes
+    # The profile export is expected to retain 96 intervals. No slot values are parsed.
+    invalid_intervals = sum(
+        to_int(row.get("interval_count")) != 96 or to_int(row.get("valid_interval_count")) != 96
+        for row in rows
+    )
+    if invalid_intervals:
+        notes.append(
+            f"{invalid_intervals} SICOES profile rows do not report 96/96 populated interval slots."
+        )
+
+    grouped: dict[tuple[str, str, str, str], list[dict[str, str]]] = defaultdict(list)
+    for row in rows:
+        key = (
+            clean(row.get("measurement_point")),
+            clean(row.get("company")),
+            clean(row.get("central")),
+            clean(row.get("unit")),
+        )
+        if all(key):
+            grouped[key].append(row)
+        else:
+            notes.append("SICOES profile row with blank point/company/central/unit was excluded from point grouping.")
+
+    profiles: list[dict[str, Any]] = []
+    for (point, company, central, unit), records in sorted(grouped.items()):
+        dates = sorted(clean(row.get("measurement_date")) for row in records if clean(row.get("measurement_date")))
+        unique_dates = sorted(set(dates))
+        date_duplicates = len(dates) - len(unique_dates)
+        records_by_date: dict[str, list[dict[str, str]]] = defaultdict(list)
+        for row in records:
+            if clean(row.get("measurement_date")):
+                records_by_date[clean(row.get("measurement_date"))].append(row)
+        complete_days = sum(
+            all(clean(row.get("profile_complete")).casefold() in {"true", "1", "yes"} for row in day_rows)
+            for day_rows in records_by_date.values()
+        )
+        missing_total_days = sum(
+            all(not clean(row.get("reported_total_energy_active_mwh")) for row in day_rows)
+            for day_rows in records_by_date.values()
+        )
+        interval_counts = [to_int(row.get("interval_count")) for row in records]
+        valid_counts = [to_int(row.get("valid_interval_count")) for row in records]
+        profiles.append({
+            "measurement_point": point,
+            "company": company,
+            "central": central,
+            "unit": unit,
+            "profile_days": len(unique_dates),
+            "profile_rows": len(records),
+            "unique_profile_dates": len(unique_dates),
+            "duplicate_profile_dates": date_duplicates,
+            "profile_complete_days": complete_days,
+            "reported_daily_total_missing_days": missing_total_days,
+            "interval_count_min": min((value for value in interval_counts if value is not None), default=None),
+            "interval_count_max": max((value for value in interval_counts if value is not None), default=None),
+            "valid_interval_count_min": min((value for value in valid_counts if value is not None), default=None),
+            "valid_interval_count_max": max((value for value in valid_counts if value is not None), default=None),
+            "observation_start": unique_dates[0] if unique_dates else "",
+            "observation_end": unique_dates[-1] if unique_dates else "",
+            "source_files": " | ".join(sorted({clean(row.get("source_files")) for row in records if clean(row.get("source_files"))})),
+            "source_sha256s": " | ".join(sorted({clean(row.get("source_sha256s")) for row in records if clean(row.get("source_sha256s"))})),
+        })
+    summary = {
+        "rows": len(rows),
+        "measurement_points": len({profile["measurement_point"] for profile in profiles}),
+        "profile_groups": len(profiles),
+        "central_labels": len({profile["central"] for profile in profiles}),
+        "date_min": clean(manifest.get("date_min")),
+        "date_max": clean(manifest.get("date_max")),
+        "reported_daily_total_missing_rows": to_int(manifest.get("reported_daily_total_missing_rows")) or 0,
+        "sha256": actual_hash,
+        "manifest_path": str(manifest_path),
+        "status": "SOURCE_NATIVE_PROFILE_INVENTORY_VERIFIED_NOT_SEMANTICALLY_VALIDATED",
+        "target_semantics": clean(manifest.get("target_semantics")),
+        "reported_total_semantics": clean(manifest.get("reported_total_semantics")),
+        "plant_identity_status": clean(manifest.get("plant_identity_status")),
+        "training_authorized": False,
+    }
+    return profiles, summary, notes
+
+
+def find_sicoes_generation_candidates(
+    plant: dict[str, Any],
+    profiles: list[dict[str, Any]],
+    direct: dict[tuple[str, str], list[dict[str, str]]],
+    unit_to_plant: dict[str, list[dict[str, str]]],
+    unique_catalogue_name_keys: set[str],
+) -> list[dict[str, Any]]:
+    """Match the portal's explicit central label exactly; keep point identity on HOLD."""
+    target_key = name_key(plant.get("name"))
+    if target_key not in unique_catalogue_name_keys:
+        return []
+    candidates = []
+    for profile in profiles:
+        source_key = name_key(profile.get("central"))
+        if not target_key or source_key != target_key:
+            continue
+        point_id = clean(profile.get("measurement_point"))
+        validated = plant_crosswalk_rows(
+            plant, direct, unit_to_plant, "COES", [point_id, f"COES:{point_id}" if point_id else ""]
+        )
+        company_source = clean(profile.get("company"))
+        company_expected = clean(plant.get("company"))
+        company_status = (
+            "EXACT_COMPANY_MATCH" if company_expected and fold(company_expected) == fold(company_source)
+            else "COMPANY_MISMATCH" if company_expected and company_source
+            else "COMPANY_NOT_COMPARABLE"
+        )
+        candidates.append({
+            "central_id": str(plant["id_elemento"]),
+            "central_name": clean(plant.get("name")),
+            "source_system": "COES_SICOES_GENERATION",
+            "source_entity_id": point_id,
+            "source_entity_name": clean(profile.get("unit")),
+            "generating_unit_label": clean(profile.get("unit")),
+            "central_label_source": clean(profile.get("central")),
+            "company_source": company_source,
+            "company_match_status": company_status,
+            "variable_candidate": "target_generation_profile_candidate_unverified",
+            "profile_days": profile["profile_days"],
+            "profile_rows": profile["profile_rows"],
+            "profile_complete_days": profile["profile_complete_days"],
+            "profile_duplicate_dates": profile["duplicate_profile_dates"],
+            "profile_missing_daily_total_days": profile["reported_daily_total_missing_days"],
+            "interval_count_min": profile["interval_count_min"],
+            "interval_count_max": profile["interval_count_max"],
+            "valid_interval_count_min": profile["valid_interval_count_min"],
+            "valid_interval_count_max": profile["valid_interval_count_max"],
+            "observation_start": profile["observation_start"],
+            "observation_end": profile["observation_end"],
+            "candidate_reason": "EXACT_NORMALIZED_SICOES_CENTRAL_LABEL",
+            "candidate_status": (
+                "HOLD_COMPANY_IDENTITY_CONFLICT" if company_status == "COMPANY_MISMATCH"
+                else "VALIDATED_CROSSWALK" if validated
+                else "CANDIDATE_NOT_LINKED"
+            ),
+            "crosswalk_id": " | ".join(dict.fromkeys(
+                clean(edge.get("crosswalk_id")) for edge in validated if clean(edge.get("crosswalk_id"))
+            )) if validated else "",
+            "target_semantics_status": "UNVERIFIED_SOURCE_NATIVE_VALUES",
+            "reported_total_semantics_status": "PORTAL_LABEL_MWH_NOT_INDEPENDENTLY_VERIFIED",
+            "source_files": profile["source_files"],
+            "source_sha256s": profile["source_sha256s"],
+            "evidence_note": (
+                "COES SICOES source-native profile candidate. 96 quarter-hour slots and a portal MWh label "
+                "are not sufficient to establish quantity semantics, metering boundary, plant identity or available_at. "
+                "Do not use source slots or reported totals as target values."
+            ),
+        })
+    return candidates
 
 def read_crosswalk(path: Path) -> tuple[list[dict[str, str]], list[str]]:
     rows = read_csv(path)
@@ -544,6 +784,8 @@ def build_plan(
     ana_dir: Path = DEFAULT_ANA,
     senamhi_dir: Path = DEFAULT_SENAMHI,
     crosswalk_path: Path = DEFAULT_CROSSWALK,
+    sicoes_profiles_path: Path = DEFAULT_SICOES_PROFILES,
+    sicoes_profiles_manifest_path: Path = DEFAULT_SICOES_PROFILES_MANIFEST,
     output_dir: Path = DEFAULT_OUTPUT,
 ) -> dict[str, Any]:
     catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
@@ -561,12 +803,19 @@ def build_plan(
             tech_by_central[central_id].append(row)
 
     caudal, volumen, hydro_notes = load_coes_daily(hydro_dir)
+    sicoes_profiles, sicoes_summary, sicoes_notes = load_sicoes_generation_profiles(
+        sicoes_profiles_path, sicoes_profiles_manifest_path
+    )
     ana, senamhi, station_notes = load_station_inventories(ana_dir, senamhi_dir)
     crosswalk_rows, crosswalk_notes = read_crosswalk(crosswalk_path)
     valid_edges = valid_crosswalk_rows(crosswalk_rows)
     direct, basin_to_plant, unit_to_plant = link_index(valid_edges)
 
     matrix, requirements, source_candidates, signals = [], [], [], []
+    catalogue_name_counts = Counter(name_key(plant.get("name")) for plant in elements)
+    unique_catalogue_name_keys = {
+        key for key, count in catalogue_name_counts.items() if key and count == 1
+    }
     for plant in elements:
         central_id = str(plant["id_elemento"])
         central_name = str(plant["name"])
@@ -575,14 +824,26 @@ def build_plan(
         basins = profile["basin_candidates"]
         rivers = profile["river_candidates"]
         coes = find_coes_candidates(plant, basins, caudal, volumen, direct, unit_to_plant)
+        sicoes_generation = find_sicoes_generation_candidates(
+            plant, sicoes_profiles, direct, unit_to_plant, unique_catalogue_name_keys
+        )
         stations = find_station_candidates(plant, basins, rivers, ana, senamhi, direct, basin_to_plant)
-        candidates = coes + stations
+        candidates = coes + sicoes_generation + stations
         source_candidates.extend(candidates)
 
         caudal_candidates = [row for row in coes if row["variable_candidate"] == "caudal"]
         volume_candidates = [row for row in coes if row["variable_candidate"] == "volumen"]
         ana_candidates = [row for row in stations if row["source_system"] == "ANA"]
         senamhi_candidates = [row for row in stations if row["source_system"] == "SENAMHI"]
+        sicoes_point_candidates = len(sicoes_generation)
+        sicoes_profile_days = sum(int(row["profile_days"]) for row in sicoes_generation)
+        sicoes_profile_complete_days = sum(int(row["profile_complete_days"]) for row in sicoes_generation)
+        sicoes_missing_total_days = sum(int(row["profile_missing_daily_total_days"]) for row in sicoes_generation)
+        sicoes_dates = sorted(
+            date for row in sicoes_generation
+            for date in (clean(row["observation_start"]), clean(row["observation_end"])) if date
+        )
+        sicoes_company_statuses = sorted({row["company_match_status"] for row in sicoes_generation})
         hydrometric_unresolved = [row for row in stations if row["variable_candidate"] == "hydrometric_station_type_unresolved"]
         streamflow_station_candidates = [row for row in stations if row["variable_candidate"] == "streamflow_station_type_candidate"]
         river_level_station_candidates = [row for row in stations if row["variable_candidate"] == "river_level_station_type_candidate"]
@@ -609,6 +870,13 @@ def build_plan(
             "technical_signal_count": profile["hydraulic_signal_count"],
             "coes_caudal_point_candidates": len(caudal_candidates),
             "coes_volumen_point_candidates": len(volume_candidates),
+            "sicoes_generation_point_candidates": sicoes_point_candidates,
+            "sicoes_generation_profile_days": sicoes_profile_days,
+            "sicoes_generation_profile_complete_days": sicoes_profile_complete_days,
+            "sicoes_generation_missing_daily_total_days": sicoes_missing_total_days,
+            "sicoes_generation_observation_start": min(sicoes_dates) if sicoes_dates else "",
+            "sicoes_generation_observation_end": max(sicoes_dates) if sicoes_dates else "",
+            "sicoes_generation_company_identity_status": " | ".join(sicoes_company_statuses) if sicoes_company_statuses else "NO_EXACT_CENTRAL_LABEL_CANDIDATE",
             "ana_station_candidates": len(ana_candidates),
             "senamhi_station_candidates": len(senamhi_candidates),
             "hydrometric_station_type_unresolved_candidates": len(hydrometric_unresolved),
@@ -620,7 +888,10 @@ def build_plan(
             "approved_station_or_meter_link_present": bool(approved_any),
             "reservoir_volume_required": reservoir_required,
             "reservoir_requirement_unresolved": reservoir_unknown,
-            "target_generation_status": "HOLD_COHORT_AND_GENERATION_IDENTITY_CROSSWALK",
+            "target_generation_status": (
+                "SICOES_TARGET_CANDIDATE_AVAILABLE_SEMANTICS_IDENTITY_AVAILABLE_AT_HOLD"
+                if sicoes_generation else "HOLD_COHORT_AND_GENERATION_IDENTITY_CROSSWALK"
+            ),
             "validated_source_link_status": "VALIDATED_LINK_PRESENT" if approved_any else "HOLD_NO_VALIDATED_LINK",
             "recommended_next_action": (
                 "Review exact COES measurement-point candidates and complete source-native crosswalk."
@@ -633,7 +904,11 @@ def build_plan(
         })
 
         requirement_specs = [
-            ("target_daily_generation_mwh", "REQUIRED", "COES", "HOLD_COHORT_AND_GENERATION_IDENTITY_CROSSWALK"),
+            (
+                "target_daily_generation_mwh", "REQUIRED", "COES SICOES generation-meter export",
+                "SOURCE_NATIVE_PROFILE_CANDIDATE_PRESENT_SEMANTICS_AND_IDENTITY_HOLD"
+                if sicoes_generation else "HOLD_COHORT_AND_GENERATION_IDENTITY_CROSSWALK",
+            ),
             ("streamflow_daily", "REQUIRED", "ANA + COES SICOES", "CANDIDATE_FOUND" if caudal_candidates or streamflow_station_candidates else "HOLD_NO_CENTRAL_SPECIFIC_CANDIDATE"),
             ("reservoir_volume_daily", "CONDITIONAL" if reservoir_required else "UNRESOLVED" if reservoir_unknown else "NOT_INDICATED_BY_CURRENT_TECHNICAL_FICHA", "COES SICOES + ANA/OPERATOR", "CANDIDATE_FOUND" if volume_candidates else "HOLD_NO_CENTRAL_SPECIFIC_CANDIDATE"),
             ("reservoir_level_daily", "CONDITIONAL" if reservoir_required else "UNRESOLVED" if reservoir_unknown else "NOT_INDICATED_BY_CURRENT_TECHNICAL_FICHA", "ANA/SNIRH + OPERATOR", "STATION_TYPE_CANDIDATE_ONLY" if river_level_station_candidates else "HOLD_NO_CENTRAL_SPECIFIC_CANDIDATE"),
@@ -653,6 +928,7 @@ def build_plan(
                 "alternative_sources": spec["alternatives"],
                 "central_specific_status": status,
                 "candidate_count": (
+                    len(sicoes_generation) if variable == "target_daily_generation_mwh" else
                     len(caudal_candidates) + len(streamflow_station_candidates) if variable == "streamflow_daily" else
                     len(volume_candidates) if variable == "reservoir_volume_daily" else
                     len(river_level_station_candidates) if variable == "reservoir_level_daily" else
@@ -660,7 +936,11 @@ def build_plan(
                     len(meteorological_candidates) if variable == "temperature_daily" else 0
                 ),
                 "acquisition_or_validation_action": (
-                    "Confirm the COES target unit/interval, reconcile generator-unit identity, aggregate [D,D+1) in America/Lima and prove available_at."
+                    (
+                        "Validate every Ptomedicodi against its generating unit and canonical plant using an approved COES crosswalk; "
+                        "verify quantity/unit, 96-slot statistic and timestamp boundary, timezone, daily-total semantics, meter boundary "
+                        "and available_at. The portal label MWh and 96 source slots are not metrological validation; do not use values yet."
+                    )
                     if variable == "target_daily_generation_mwh" else
                     "Inspect point type and unit; establish basin membership and upstream/downstream role; acquire official observations and publication time."
                     if variable == "streamflow_daily" else
@@ -684,6 +964,51 @@ def build_plan(
                 **signal,
                 "interpretation_status": "TECHNICAL_FICHA_SIGNAL_REQUIRES_ENGINEERING_REVIEW",
             })
+
+    # Keep every unmatched/ambiguous source-profile identity visible instead of dropping it.
+    matched_profile_keys = {
+        name_key(plant.get("name")) for plant in elements
+        if name_key(plant.get("name")) in unique_catalogue_name_keys
+    }
+    unmatched_sicoes_groups = [
+        profile for profile in sicoes_profiles
+        if name_key(profile.get("central")) not in matched_profile_keys
+    ]
+    for profile in unmatched_sicoes_groups:
+        source_candidates.append({
+            "central_id": "",
+            "central_name": "",
+            "source_system": "COES_SICOES_GENERATION",
+            "source_entity_id": clean(profile.get("measurement_point")),
+            "source_entity_name": clean(profile.get("unit")),
+            "generating_unit_label": clean(profile.get("unit")),
+            "central_label_source": clean(profile.get("central")),
+            "company_source": clean(profile.get("company")),
+            "company_match_status": "NOT_EVALUATED_NO_UNIQUE_CATALOGUE_CENTRAL",
+            "variable_candidate": "target_generation_profile_candidate_unverified",
+            "profile_days": profile["profile_days"],
+            "profile_rows": profile["profile_rows"],
+            "profile_complete_days": profile["profile_complete_days"],
+            "profile_duplicate_dates": profile["duplicate_profile_dates"],
+            "profile_missing_daily_total_days": profile["reported_daily_total_missing_days"],
+            "interval_count_min": profile["interval_count_min"],
+            "interval_count_max": profile["interval_count_max"],
+            "valid_interval_count_min": profile["valid_interval_count_min"],
+            "valid_interval_count_max": profile["valid_interval_count_max"],
+            "observation_start": profile["observation_start"],
+            "observation_end": profile["observation_end"],
+            "candidate_reason": "SICOES_CENTRAL_LABEL_NOT_UNIQUELY_RESOLVED_IN_SEED_CATALOGUE",
+            "candidate_status": "UNMATCHED_OR_AMBIGUOUS_CENTRAL_LABEL",
+            "crosswalk_id": "",
+            "target_semantics_status": "UNVERIFIED_SOURCE_NATIVE_VALUES",
+            "reported_total_semantics_status": "PORTAL_LABEL_MWH_NOT_INDEPENDENTLY_VERIFIED",
+            "source_files": profile["source_files"],
+            "source_sha256s": profile["source_sha256s"],
+            "evidence_note": (
+                "Retained as an unmatched source-native point. Do not attach to a seed central by fuzzy name, "
+                "company, or manual assumption; reconcile an exact official identifier and engineering crosswalk."
+            ),
+        })
 
     output_dir.mkdir(parents=True, exist_ok=True)
     matrix_fields = list(matrix[0]) if matrix else []
@@ -718,6 +1043,21 @@ def build_plan(
         "technical_ficha_centrals_without_rows": sum(not bool(tech_by_central.get(str(p["id_elemento"]))) for p in elements),
         "coes_caudal_candidate_rows": len(caudal),
         "coes_volumen_candidate_rows": len(volumen),
+        "sicoes_generation_profile_rows": sicoes_summary["rows"],
+        "sicoes_generation_measurement_points": sicoes_summary["measurement_points"],
+        "sicoes_generation_profile_groups": sicoes_summary.get("profile_groups", 0),
+        "sicoes_generation_central_labels": sicoes_summary["central_labels"],
+        "sicoes_generation_groups_matched_to_unique_seed_central": len(sicoes_profiles) - len(unmatched_sicoes_groups),
+        "sicoes_generation_groups_unmatched_or_ambiguous": len(unmatched_sicoes_groups),
+        "sicoes_generation_unmatched_central_labels": sorted({
+            clean(profile.get("central")) for profile in unmatched_sicoes_groups
+        }),
+        "sicoes_generation_date_min": sicoes_summary["date_min"],
+        "sicoes_generation_date_max": sicoes_summary["date_max"],
+        "sicoes_generation_reported_total_missing_rows": sicoes_summary["reported_daily_total_missing_rows"],
+        "sicoes_generation_profile_status": sicoes_summary["status"],
+        "sicoes_generation_profile_sha256": sicoes_summary.get("sha256", ""),
+        "sicoes_generation_input_notes": sicoes_notes,
         "ana_station_inventory_rows": len(ana),
         "senamhi_station_inventory_rows": len(senamhi),
         "institutional_crosswalk_rows": len(crosswalk_rows),
@@ -727,15 +1067,17 @@ def build_plan(
         "source_candidate_rows": len(source_candidates),
         "centrals_with_candidates": sum(
             row["coes_caudal_point_candidates"] + row["coes_volumen_point_candidates"]
+            + row["sicoes_generation_point_candidates"]
             + row["ana_station_candidates"] + row["senamhi_station_candidates"] > 0
             for row in matrix
         ),
         "centrals_with_validated_links": sum(row["approved_station_or_meter_link_present"] for row in matrix),
         "central_link_status_counts": dict(status_counts),
         "hydraulic_profile_counts": dict(profile_counts),
-        "input_notes": hydro_notes + station_notes + crosswalk_notes,
+        "input_notes": hydro_notes + sicoes_notes + station_notes + crosswalk_notes,
         "methodology": [
             "COES technical-sheet inventory is a candidate universe, not an approved modelling cohort.",
+            "COES SICOES source-native 96-slot profiles are indexed only as target candidates; the slot quantity, unit, daily-total semantics and measurement boundary remain unverified.",
             "Candidate discovery uses exact normalized central-name or exact basin/river metadata evidence only; company alone never establishes a link.",
             "A crosswalk is promoted only when status=VALIDATED, crosswalk_id/version and documentary evidence exist, and the shared institutional validator accepts the row.",
             "ANA and SENAMHI remain separate providers. An ANA/SNIRH record interoperated from SENAMHI must retain provider-native station/record identity and provenance to prevent double counting.",
@@ -762,6 +1104,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ana-dir", type=Path, default=DEFAULT_ANA)
     parser.add_argument("--senamhi-dir", type=Path, default=DEFAULT_SENAMHI)
     parser.add_argument("--crosswalk", type=Path, default=DEFAULT_CROSSWALK)
+    parser.add_argument("--sicoes-profiles", type=Path, default=DEFAULT_SICOES_PROFILES)
+    parser.add_argument("--sicoes-profiles-manifest", type=Path, default=DEFAULT_SICOES_PROFILES_MANIFEST)
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT)
     args = parser.parse_args(argv)
     result = build_plan(
@@ -771,6 +1115,8 @@ def main(argv: list[str] | None = None) -> int:
         ana_dir=args.ana_dir,
         senamhi_dir=args.senamhi_dir,
         crosswalk_path=args.crosswalk,
+        sicoes_profiles_path=args.sicoes_profiles,
+        sicoes_profiles_manifest_path=args.sicoes_profiles_manifest,
         output_dir=args.output_dir,
     )
     print(json.dumps({
@@ -778,6 +1124,9 @@ def main(argv: list[str] | None = None) -> int:
         "central_count": result["central_count"],
         "series_requirement_rows": result["series_requirement_rows"],
         "source_candidate_rows": result["source_candidate_rows"],
+        "sicoes_generation_profile_rows": result["sicoes_generation_profile_rows"],
+        "sicoes_generation_measurement_points": result["sicoes_generation_measurement_points"],
+        "sicoes_generation_profile_status": result["sicoes_generation_profile_status"],
         "centrals_with_validated_links": result["centrals_with_validated_links"],
         "training_authorized": False,
         "summary_path": result["summary_path"],

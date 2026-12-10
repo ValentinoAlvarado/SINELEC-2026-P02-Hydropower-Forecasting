@@ -21,6 +21,7 @@ The builder reads the following local assets when available:
 | `data/interim/coes/technical_sheets/coes_hydro_technical_items_long.csv` | Ficha signals for reservoir, river, basin and hydraulic equipment | Validated plant configuration or time series |
 | `data/interim/coes/hydrology_daily/coes_hydrology_caudal_daily_long.csv.gz` | Daily COES caudal point candidates | Point-to-central identity or upstream role |
 | `data/interim/coes/hydrology_daily/coes_hydrology_volumen_daily_long.csv.gz` | Daily COES volume point candidates | That a point measures reservoir storage for a given central |
+| `data/interim/coes/sicoes_probe/coes_sicoes_daily_source_profiles.csv` + `.manifest.json` | Source-native COES SICOES generation-meter profiles; exact central label, point ID, company, unit and coverage metadata | Verified MWh/MW semantics, metering boundary, unit/plant identity or forecast-time availability |
 | `data/interim/ana/ana_station_candidates*.csv` | ANA station inventory discovery | ANA historical observations |
 | `data/interim/senamhi/senamhi_station_candidates*.csv` | SENAMHI WFS station inventory discovery | SENAMHI historical observations |
 | `data/interim/institutional_crosswalk/institutional_crosswalk.csv` | Documentary/engineering identity links | Approval unless validator and provenance gates pass |
@@ -42,7 +43,7 @@ python scripts/build_plant_hydrology_acquisition_plan.py
 Optional input/output overrides (single PowerShell command):
 
 ```powershell
-python scripts/build_plant_hydrology_acquisition_plan.py --technical-items data/interim/coes/technical_sheets/coes_hydro_technical_items_long.csv --coes-hydrology-dir data/interim/coes/hydrology_daily --ana-dir data/interim/ana --senamhi-dir data/interim/senamhi --crosswalk data/interim/institutional_crosswalk/institutional_crosswalk.csv --output-dir data/interim/plant_hydrology_acquisition
+python scripts/build_plant_hydrology_acquisition_plan.py --technical-items data/interim/coes/technical_sheets/coes_hydro_technical_items_long.csv --coes-hydrology-dir data/interim/coes/hydrology_daily --sicoes-profiles data/interim/coes/sicoes_probe/coes_sicoes_daily_source_profiles.csv --sicoes-profiles-manifest data/interim/coes/sicoes_probe/coes_sicoes_daily_source_profiles.manifest.json --ana-dir data/interim/ana --senamhi-dir data/interim/senamhi --crosswalk data/interim/institutional_crosswalk/institutional_crosswalk.csv --output-dir data/interim/plant_hydrology_acquisition
 ```
 
 A missing optional catalogue or daily series is recorded as an input note; the
@@ -66,6 +67,39 @@ Created under `data/interim/plant_hydrology_acquisition/`:
   hydraulic profile classification; these are review leads, not assertions.
 - `central_hydrology_acquisition_plan.json`: counts, input notes, methods,
   limitations and output manifest.
+
+## COES SICOES generation-profile inventory
+
+The SICOES acquisition artifact for 2026-11-01 through 2026-11-30 contains
+5,100 daily source-profile rows for 170 measurement points, with 96 of 96
+reported slots present in the profile build. The reported daily total is blank
+in 659 rows. Its manifest explicitly labels the interval-slot quantity as
+`UNVERIFIED_SOURCE_NATIVE_VALUES`, the portal total as an MWh-labelled but
+not independently verified value, and the plant identity as unverified.
+
+The builder reads the profile CSV only when its manifest exists, the file SHA-256
+matches `output_sha256`, the dataset ID and semantic gate match the expected
+contract, and the manifest explicitly keeps training unauthorized. It groups
+profiles by measurement point, company, central label and unit. It records
+profile days, complete days, missing reported-total days, interval-count
+ranges and source-file hashes. It never parses, sums, converts or emits the
+96 slot values or the portal's reported total.
+
+A SICOES point becomes a central-specific candidate only on exact normalized
+central-label match to a unique COES seed-catalogue name. The normalizer keeps
+`C.H.`, `M.C.H.` and `P.C.H.` identity classes distinct. A company conflict
+is explicitly held. Unmatched or ambiguous labels remain in
+`source_candidates.csv` with no central ID; they are not silently discarded
+or assigned by fuzzy matching. Even an exact central label is not a verified
+point-to-unit-to-plant relationship. An approved COES identity crosswalk and
+independent confirmation of the target quantity, unit/statistic, meter
+boundary, time convention and `available_at` are still required.
+
+The historical artifact is available from the GitHub Actions run artifact
+`p02-coes-sicoes-meter-list` (artifact ID `16130634308` in the 2026-12-08
+acquisition run). Extract its `interim/coes/sicoes_probe/` directory into the
+local project workspace to use the default paths. The artifact is a November
+2026 profile snapshot, not a 2018–2026 target series.
 
 ## Linking and scientific-use rules
 
