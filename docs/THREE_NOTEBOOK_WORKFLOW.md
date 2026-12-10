@@ -65,7 +65,9 @@ Salidas en \`data/processed/coes_static_temporal_bridge_2018_2026/\`:
 
 El bridge vuelve a usar sus salidas solo si coinciden los SHA-256 de identity review, dimensiones, reglas, puente de unidad opcional y target diario opcional.
 
-### Auditoría hidrológica PISCO-ARNOVIC\n\nNotebook 02 orquesta `scripts/audit_pisco_arnovic_network.py` (topología por COMID/NextDownID) y `scripts/audit_pisco_arnovic_external_geometry.py` (proximidad descriptiva entre extremos de segmentos fuente que comparten destinos externos). El segundo proceso requiere el extra `hydromet` por Shapely. No aplica un umbral de distancia arbitrario ni declara continuidad geométrica PASS: el segmento destino no está presente para comparar su geometría. Los CSV/JSON/MD resultantes se guardan localmente en `outputs/hydrology/pisco_arnovic_network/`. El estado de estas auditorías no autoriza asociación planta-cuenca ni entrenamiento.\n\n## Notebook 03 — entrenamiento y evaluación
+### Auditoría hidrológica PISCO-ARNOVIC\n\nNotebook 02 orquesta `scripts/audit_pisco_arnovic_network.py` (topología por COMID/NextDownID) y `scripts/audit_pisco_arnovic_external_geometry.py` (proximidad descriptiva entre extremos de segmentos fuente que comparten destinos externos). El segundo proceso requiere el extra `hydromet` por Shapely. No aplica un umbral de distancia arbitrario ni declara continuidad geométrica PASS: el segmento destino no está presente para comparar su geometría. Los CSV/JSON/MD resultantes se guardan localmente en `outputs/hydrology/pisco_arnovic_network/`. El estado de estas auditorías no autoriza asociación planta-cuenca ni entrenamiento.
+
+## Notebook 03 — entrenamiento y evaluación
 
 El entrenamiento y los experimentos siguen siendo opt-in. No se activa automáticamente por el hecho de que se haya construido el panel candidato. La elegibilidad del target y de los predictores debe estar aprobada antes de ejecutar AutoGluon.
 
