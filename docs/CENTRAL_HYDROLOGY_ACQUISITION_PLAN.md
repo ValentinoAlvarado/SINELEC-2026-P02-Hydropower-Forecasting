@@ -56,7 +56,11 @@ required because it defines the inventory being planned.
 
 The workflow `P02 Central-by-Central Acquisition Plan` runs on qualifying
 pushes to the feature branch and can also be started manually from GitHub
-Actions. It attempts to refresh COES central/unit technical fichas, ANA station
+Actions. It first restores the last available COES technical-sheet and SICOES
+source artifacts (run IDs `48513673541` and `47979787062`, respectively),
+then seeds the working `data/` directories. This permits reuse of previously
+acquired RAW/INTERIM evidence when no COES session cookie is configured. It
+then attempts to refresh COES central/unit technical fichas, ANA station
 and Pfafstetter inventories, and the SENAMHI public WFS station catalogue.
 When the repository secret `COES_COOKIE` is configured, it also refreshes the
 November 2026 SICOES generation profile snapshot. Acquisition steps are

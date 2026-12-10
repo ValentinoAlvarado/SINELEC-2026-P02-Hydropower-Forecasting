@@ -16,6 +16,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: p02-central-acquisition-plan-${{ github.ref }}
@@ -39,6 +40,44 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev,hydromet]"
+
+      - name: Restore previously acquired COES technical-sheet evidence
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: p02-central-acquisition-plan-48513673541
+          repository: ${{ github.repository }}
+          run-id: 48513673541
+          github-token: ${{ github.token }}
+          path: restored-coes-technical
+
+      - name: Restore previously acquired SICOES generation profiles
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: p02-coes-sicoes-47979787062
+          repository: ${{ github.repository }}
+          run-id: 47979787062
+          github-token: ${{ github.token }}
+          path: restored-coes-sicoes
+
+      - name: Seed reusable COES source directories
+        if: always()
+        run: |
+          mkdir -p data/raw/coes/technical_sheets data/interim/coes/technical_sheets
+          mkdir -p data/raw/coes/sicoes_meter_list data/interim/coes/sicoes_probe
+          if [ -d restored-coes-technical/raw/coes/technical_sheets ]; then
+            cp -an restored-coes-technical/raw/coes/technical_sheets/. data/raw/coes/technical_sheets/
+          fi
+          if [ -d restored-coes-technical/interim/coes/technical_sheets ]; then
+            cp -an restored-coes-technical/interim/coes/technical_sheets/. data/interim/coes/technical_sheets/
+          fi
+          if [ -d restored-coes-sicoes/raw/coes/sicoes_meter_list ]; then
+            cp -an restored-coes-sicoes/raw/coes/sicoes_meter_list/. data/raw/coes/sicoes_meter_list/
+          fi
+          if [ -d restored-coes-sicoes/interim/coes/sicoes_probe ]; then
+            cp -an restored-coes-sicoes/interim/coes/sicoes_probe/. data/interim/coes/sicoes_probe/
+          fi
 
       - name: Acquire COES central and generating-unit technical sheets
         continue-on-error: true
