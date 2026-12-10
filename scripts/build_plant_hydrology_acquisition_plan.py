@@ -599,7 +599,7 @@ def build_plan(
             "ana_hydrometric_station_candidates": len(ana_hydrometric),
             "senamhi_hydrometric_station_candidates": len(senamhi_hydrometric),
             "meteorological_station_type_candidates": len(meteorological_candidates),
-            "pluviometric_or_meteorological_station_candidates": len(pluviometric_candidates),
+            "pluviometric_station_type_candidates": len(pluviometric_candidates),
             "validated_crosswalk_links_in_candidates": approved_any,
             "approved_station_or_meter_link_present": bool(approved_any),
             "reservoir_volume_required": reservoir_required,

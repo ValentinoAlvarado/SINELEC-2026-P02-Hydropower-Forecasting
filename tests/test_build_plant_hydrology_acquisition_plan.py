@@ -5,7 +5,7 @@ import gzip
 import json
 from pathlib import Path
 
-from scripts.build_plant_hydrology_acquisition_plan import build_plan
+from scripts.build_plant_hydrology_acquisition_plan import build_plan, classify_station_candidate, find_station_candidates
 
 
 def write_csv(path: Path, rows: list[dict[str, str]]) -> None:
@@ -294,3 +294,21 @@ def test_coes_point_to_unit_requires_validated_unit_to_plant_edge(tmp_path: Path
     meter = next(row for row in rows if row["source_system"] == "COES_SICOES")
     assert meter["candidate_status"] == "CANDIDATE_NOT_LINKED"
     assert report["centrals_with_validated_links"] == 0
+
+
+def test_station_names_alone_do_not_establish_basin_or_river_membership():
+    station = {
+        "station_name_candidate": "Estación Mantaro",
+        "station_code_candidate": "SEN-10",
+        "source_properties_json": "{\"nombre_estacion\":\"Estación Mantaro\",\"departamento\":\"Junín\"}",
+    }
+    from scripts.build_plant_hydrology_acquisition_plan import station_hydrographic_metadata_text
+    assert station_hydrographic_metadata_text(station, "SENAMHI") == ""
+
+
+def test_station_type_classification_does_not_conflate_flow_level_rain_and_temperature():
+    assert classify_station_candidate({"source_station_subtype": "AFORO"}, "ANA") == "streamflow_station_type_candidate"
+    assert classify_station_candidate({"source_station_subtype": "LIMNIMETRICA"}, "ANA") == "river_level_station_type_candidate"
+    assert classify_station_candidate({"source_station_type": "HIDROMETRICA"}, "ANA") == "hydrometric_station_type_unresolved"
+    assert classify_station_candidate({"source_station_subtype": "PLUVIOMETRICA"}, "ANA") == "pluviometric"
+    assert classify_station_candidate({"source_station_type": "CLIMATICA"}, "ANA") == "meteorological_station_type_candidate"
