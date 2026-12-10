@@ -77,11 +77,6 @@ def run(rivers: Path, audit_json: Path, output_dir: Path) -> dict[str, Any]:
         if target and target != "-1" and source:
             grouped[str(target)].append(str(source))
 
-    try:
-        from_node = __import__("shapely")
-    except ImportError as exc:
-        raise RuntimeError("Shapely is required; install the hydromet extra.") from exc
-
     connection = sqlite3.connect(rivers.as_uri() + "?mode=ro", uri=True)
     try:
         rows = connection.execute(
@@ -96,7 +91,6 @@ def run(rivers: Path, audit_json: Path, output_dir: Path) -> dict[str, Any]:
                 for comid, next_id, to_node, geom in rows}
     output_rows = []
     for target, sources in sorted(grouped.items()):
-        source_records = [by_comid[s] for s in sources if s in by_comid]
         shared_nodes = sorted({record[1] for record in source_records if record[1] is not None})
         endpoint_sets = [(source, geometry_endpoints(by_comid[source][2]))
                          for source in sorted(set(sources)) if source in by_comid]
