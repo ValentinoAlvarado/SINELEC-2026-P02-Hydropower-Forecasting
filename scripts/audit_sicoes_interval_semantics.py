@@ -28,27 +28,61 @@ def run_audit(source, output, tolerance):
     df["interval_value_count"] = df[SLOTS].count(axis=1)
     df["interval_sum_source_native"] = df[SLOTS].sum(axis=1, min_count=1)
     total = df["reported_total_energy_active_mwh"]
-    df["reported_total_numeric"] = total
-    df["reported_total_status"] = np.select(
-        [total.isna(), total.eq(0), total.lt(0), total.gt(0)],
-        ["MISSING", "ZERO", "NEGATIVE", "POSITIVE"], default="UNCLASSIFIED")
-    valid = total.gt(0) & df["interval_sum_source_native"].notna()
-    df["sum_to_reported_total_ratio"] = np.where(valid, df["interval_sum_source_native"] / total, np.nan)
-    df["ratio_near_4"] = df["sum_to_reported_total_ratio"].sub(4).abs().le(tolerance)
-    df["profile_96_values"] = df["interval_value_count"].eq(96)
-    df["diagnostic_class"] = np.select(
-        [~df["profile_96_values"], df["reported_total_status"].eq("MISSING"),
-         df["reported_total_status"].eq("ZERO"), df["reported_total_status"].eq("NEGATIVE"),
-         valid & df["ratio_near_4"], valid & ~df["ratio_near_4"]],
-        ["INCOMPLETE_INTERVAL_VALUES", "TOTAL_MISSING", "TOTAL_ZERO", "TOTAL_NEGATIVE",
-         "POSITIVE_TOTAL_RATIO_NEAR_4", "POSITIVE_TOTAL_RATIO_OUTLIER"], default="UNCLASSIFIED")
+    interval_sum = df["interval_sum_source_native"]
+
+    # Convert pandas nullable extension arrays to plain NumPy arrays.
+    # np.select/np.where require ndarray conditions, not pandas BooleanArray.
+    total_values = total.to_numpy(dtype="float64", na_value=np.nan)
+    interval_sum_values = interval_sum.to_numpy(dtype="float64", na_value=np.nan)
+    total_missing = np.isnan(total_values)
+    total_zero = total_values == 0
+    total_negative = total_values < 0
+    total_positive = total_values > 0
+
+    total_status = np.select(
+        [total_missing, total_zero, total_negative, total_positive],
+        ["MISSING", "ZERO", "NEGATIVE", "POSITIVE"],
+        default="UNCLASSIFIED",
+    )
+    valid = np.isfinite(total_values) & total_positive & np.isfinite(interval_sum_values)
+    ratios = np.full(len(df), np.nan, dtype="float64")
+    np.divide(interval_sum_values, total_values, out=ratios, where=valid)
+    ratio_near_4 = np.isfinite(ratios) & (np.abs(ratios - 4.0) <= tolerance)
+    profile_96_values = df["interval_value_count"].to_numpy(dtype="int64") == 96
+
+    diagnostic_class = np.select(
+        [
+            ~profile_96_values,
+            total_status == "MISSING",
+            total_status == "ZERO",
+            total_status == "NEGATIVE",
+            valid & ratio_near_4,
+            valid & ~ratio_near_4,
+        ],
+        [
+            "INCOMPLETE_INTERVAL_VALUES",
+            "TOTAL_MISSING",
+            "TOTAL_ZERO",
+            "TOTAL_NEGATIVE",
+            "POSITIVE_TOTAL_RATIO_NEAR_4",
+            "POSITIVE_TOTAL_RATIO_OUTLIER",
+        ],
+        default="UNCLASSIFIED",
+    )
+
+    df["reported_total_numeric"] = total_values
+    df["reported_total_status"] = total_status
+    df["sum_to_reported_total_ratio"] = ratios
+    df["ratio_near_4"] = ratio_near_4
+    df["profile_96_values"] = profile_96_values
+    df["diagnostic_class"] = diagnostic_class
     output.mkdir(parents=True, exist_ok=True)
     profile = output / "sicoes_interval_semantics_profile_audit.csv"
     exceptions = output / "sicoes_interval_semantics_exceptions.csv"
     df.to_csv(profile, index=False)
     df[df["diagnostic_class"].isin(["INCOMPLETE_INTERVAL_VALUES", "TOTAL_MISSING",
         "TOTAL_ZERO", "TOTAL_NEGATIVE", "POSITIVE_TOTAL_RATIO_OUTLIER"])].to_csv(exceptions, index=False)
-    ratios = df.loc[valid, "sum_to_reported_total_ratio"]
+    ratios = pd.Series(ratios[valid], dtype="float64")
     report = {
         "status": "AUDIT_COMPLETED_DIAGNOSTIC_ONLY", "input_file": str(source), "rows": int(len(df)),
         "profiles_with_96_numeric_interval_values": int(df["profile_96_values"].sum()),
@@ -63,8 +97,8 @@ def run_audit(source, output, tolerance):
             "q75": float(ratios.quantile(.75)) if len(ratios) else None,
             "max": float(ratios.max()) if len(ratios) else None,
             "near_4_tolerance": tolerance,
-            "near_4_count": int(df.loc[valid, "ratio_near_4"].sum()),
-            "outside_tolerance_count": int((~df.loc[valid, "ratio_near_4"]).sum())},
+            "near_4_count": int(ratio_near_4[valid].sum()),
+            "outside_tolerance_count": int((~ratio_near_4[valid]).sum())},
         "outputs": {"profile_audit": str(profile), "exceptions": str(exceptions)},
         "interpretation": {"slot_unit": "UNVERIFIED", "slot_statistic": "UNVERIFIED",
             "daily_total_unit_and_boundary": "PORTAL_LABEL_ONLY_NOT_INDEPENDENTLY_VERIFIED",
