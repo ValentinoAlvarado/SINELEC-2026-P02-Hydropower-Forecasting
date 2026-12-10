@@ -51,8 +51,9 @@ def test_temporal_split_keeps_training_targets_before_test_targets():
 
     assert not train.empty
     assert not test.empty
-    assert train["target_date"].max() < test["target_date"].min()
-    assert pd.Timestamp(cutoff) == test["target_date"].min()
+    assert train["target_date"].max() < pd.Timestamp(cutoff)
+    assert test["forecast_origin_date"].min() >= pd.Timestamp(cutoff)
+    assert pd.Timestamp(cutoff) == test["forecast_origin_date"].min()
 
 
 def test_metrics_are_finite_for_nonzero_actuals():
