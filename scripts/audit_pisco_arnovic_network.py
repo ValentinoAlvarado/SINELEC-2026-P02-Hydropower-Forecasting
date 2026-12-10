@@ -73,9 +73,9 @@ def run(catchments: Path, rivers: Path, output_dir: Path) -> dict[str, Any]:
         "edge_key": "NextDownID", "edge_semantics": provenance["edge_semantics"],
         "nodes": result["nodes"], "edges": result["edges"],
     }
-    (output_dir / "network_graph.json").write_text(json.dumps(graph, indent=2) + "\\n", encoding="utf-8")
+    (output_dir / "network_graph.json").write_text(json.dumps(graph, indent=2) + "\n", encoding="utf-8")
     audit["provenance"] = provenance
-    (output_dir / "network_topology_audit.json").write_text(json.dumps(audit, indent=2) + "\\n", encoding="utf-8")
+    (output_dir / "network_topology_audit.json").write_text(json.dumps(audit, indent=2) + "\n", encoding="utf-8")
 
     lookup = {item["comid"]: item for item in result["nodes"]}
     with (output_dir / "network_edges.csv").open("w", newline="", encoding="utf-8-sig") as stream:
@@ -102,24 +102,24 @@ def run(catchments: Path, rivers: Path, output_dir: Path) -> dict[str, Any]:
         "largest_component_share": result["component_inventory"][0]["segment_count"] / audit["node_count"],
         "topology_status": audit["topology_status"],
     }
-    (output_dir / "component_inventory_summary.json").write_text(json.dumps(summary, indent=2) + "\\n", encoding="utf-8")
+    (output_dir / "component_inventory_summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
 
     report = (
-        "# PISCO-ARNOVIC v1.1 — Network topology audit\\n\\n"
-        f"- Nodes: {audit['node_count']}\\n- Directed edges: {audit['edge_count']}\\n"
-        f"- Unresolved downstream references: {audit['unresolved_nextdown_count']}\\n"
-        f"- Weak components: {audit['weak_component_count']}\\n- Headwaters: {audit['root_count']}\\n"
-        f"- Outlets: {audit['outlet_count']}\\n- DAG: {audit['dag']}\\n"
-        f"- Cyclic components: {audit['cyclic_scc_count']}\\n- Node-link mismatches: {audit['node_connection_mismatch_count']}\\n"
-        f"- Exactly one outlet per component: {audit['all_components_single_outlet']}\\n"
-        f"- Topology status: **{audit['topology_status']}**\\n\\n"
-        "## Interpretation and limitations\\n\\n"
+        "# PISCO-ARNOVIC v1.1 — Network topology audit\n\n"
+        f"- Nodes: {audit['node_count']}\n- Directed edges: {audit['edge_count']}\n"
+        f"- Unresolved downstream references: {audit['unresolved_nextdown_count']}\n"
+        f"- Weak components: {audit['weak_component_count']}\n- Headwaters: {audit['root_count']}\n"
+        f"- Outlets: {audit['outlet_count']}\n- DAG: {audit['dag']}\n"
+        f"- Cyclic components: {audit['cyclic_scc_count']}\n- Node-link mismatches: {audit['node_connection_mismatch_count']}\n"
+        f"- Exactly one outlet per component: {audit['all_components_single_outlet']}\n"
+        f"- Topology status: **{audit['topology_status']}**\n\n"
+        "## Interpretation and limitations\n\n"
         "This checks internal identifier and directed-link consistency. It does not validate geometric line continuity, "
         "terrain-derived flow direction, hydrological realism, plant locations or plant-specific contributing catchments. "
-        "A weakly connected component is not automatically a basin.\\n\\n"
-        "PISCO-ARNOVIC streamflow is modelled output, not observed discharge. This audit does not authorize training admission.\\n\\n"
-        f"Catchment GeoPackage SHA-256: {provenance['catchments_sha256']}\\n"
-        f"River GeoPackage SHA-256: {provenance['rivers_sha256']}\\n"
+        "A weakly connected component is not automatically a basin.\n\n"
+        "PISCO-ARNOVIC streamflow is modelled output, not observed discharge. This audit does not authorize training admission.\n\n"
+        f"Catchment GeoPackage SHA-256: {provenance['catchments_sha256']}\n"
+        f"River GeoPackage SHA-256: {provenance['rivers_sha256']}\n"
     )
     (output_dir / "network_validation_report.md").write_text(report, encoding="utf-8")
     return {"audit": audit, "summary": summary, "output_dir": output_dir}
