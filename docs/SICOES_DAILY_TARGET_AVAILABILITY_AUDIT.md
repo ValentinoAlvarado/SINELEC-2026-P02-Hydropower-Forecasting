@@ -65,3 +65,27 @@ missing daily total remain missing targets.
 - No promotion to Gold.
 - daily_mwh_target, gold_authorized, and training_authorized remain false.
 - Positive reported totals remain candidates until physical unit, time boundary, meter boundary and point identity are documented.
+
+## Observed baseline from the November 2026 operator output
+
+The prior local audit covered 5,100 daily profiles from 170 measurement points
+over 2026-11-01 through 2026-11-30. Each profile had 96 numeric interval
+values. The reported-total field had this distribution:
+
+| Reported-total status | Rows |
+|---|---:|
+| Positive | 3,879 |
+| Missing | 659 |
+| Zero | 507 |
+| Negative | 55 |
+
+Further operator inspection found:
+- All 55 negative totals were associated with two BESS-named systems: BESS-8DEAGOSTO (30) and BESS-YARUCAYA (25). This is a literal source-name observation, not final registry validation.
+- Of the 507 zero totals, 506 had zero interval sum; one nonzero-sum zero-total record was BESS-YARUCAYA, point 49766, on 2026-11-17, with interval sum -0.004.
+- All 659 missing-total profiles had a positive sum across the 96 source slots.
+- Several units had missing total fields for all 30 dates in the observed month, including Mantaro MRO1, MRO2, MRO4, MRO5, MRO6; Restitución RON3; and Machupicchu MACHUP_G4.
+
+These findings are evidence of total-field availability patterns, not proof
+that interval sums are energy or that missing daily totals can be reconstructed.
+The new audit script reproduces and expands the series-level availability
+analysis from the local profile CSV.
