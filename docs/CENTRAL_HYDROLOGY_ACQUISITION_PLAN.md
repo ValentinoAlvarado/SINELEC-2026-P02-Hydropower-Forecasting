@@ -52,6 +52,23 @@ builder does not invent a series or fail the entire central inventory solely
 because a provider has not yet supplied its export. The COES seed catalogue is
 required because it defines the inventory being planned.
 
+## Automated refresh and build
+
+The workflow `P02 Central-by-Central Acquisition Plan` runs on qualifying
+pushes to the feature branch and can also be started manually from GitHub
+Actions. It attempts to refresh COES central/unit technical fichas, ANA station
+and Pfafstetter inventories, and the SENAMHI public WFS station catalogue.
+When the repository secret `COES_COOKIE` is configured, it also refreshes the
+November 2026 SICOES generation profile snapshot. Acquisition steps are
+individually non-blocking so a failed external source is recorded as a HOLD
+instead of preventing the remaining source inventories from being processed.
+
+The final plan and source evidence are uploaded as a 30-day GitHub Actions
+artifact named `p02-central-acquisition-plan-<run_id>`. Existing local COES
+caudal/volume Excel exports are not silently imported by this workflow; place
+their validated long outputs under `data/interim/coes/hydrology_daily/` before
+running the builder to include those point candidates.
+
 ## Outputs
 
 Created under `data/interim/plant_hydrology_acquisition/`:

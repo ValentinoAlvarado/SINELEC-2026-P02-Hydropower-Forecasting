@@ -487,8 +487,11 @@ def find_sicoes_generation_candidates(
 
 def basin_name_key(value: Any) -> str:
     value = fold(value)
-    value = re.sub(r"^(?:unidad hidrografica|unidad hidrogeografica|subcuenca|cuenca|intercuenca)\\s+", "", value)
-    return re.sub(r"\\s+", " ", value).strip()
+    for prefix in ("unidad hidrografica", "unidad hidrogeografica", "subcuenca", "cuenca", "intercuenca"):
+        if value.startswith(prefix + " "):
+            value = value[len(prefix):].strip()
+            break
+    return value
 
 
 def load_ana_basin_catalog(path: Path) -> tuple[list[dict[str, str]], list[str]]:
@@ -936,7 +939,6 @@ def build_plan(
         stations = find_station_candidates(plant, basins, rivers, ana, senamhi, direct, basin_to_plant)
         basin_aois = find_ana_basin_aoi_candidates(plant, basins, ana_basins)
         candidates = coes + sicoes_generation + stations + basin_aois
-        source_candidates.extend(basin_aois)
         source_candidates.extend(candidates)
 
         caudal_candidates = [row for row in coes if row["variable_candidate"] == "caudal"]

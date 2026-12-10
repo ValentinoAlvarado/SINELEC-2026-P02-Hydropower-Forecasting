@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 from scripts.build_plant_hydrology_acquisition_plan import (
-    build_plan, classify_station_candidate, find_station_candidates, name_key,
+    build_plan, classify_station_candidate, name_key,
 )
 
 
