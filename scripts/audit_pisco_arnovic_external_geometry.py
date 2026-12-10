@@ -91,6 +91,7 @@ def run(rivers: Path, audit_json: Path, output_dir: Path) -> dict[str, Any]:
                 for comid, next_id, to_node, geom in rows}
     output_rows = []
     for target, sources in sorted(grouped.items()):
+        source_records = [by_comid[source] for source in sorted(set(sources)) if source in by_comid]
         shared_nodes = sorted({record[1] for record in source_records if record[1] is not None})
         endpoint_sets = [(source, geometry_endpoints(by_comid[source][2]))
                          for source in sorted(set(sources)) if source in by_comid]
