@@ -525,7 +525,7 @@ def test_ana_pfafstetter_basin_aois_are_exact_name_candidates_only(tmp_path: Pat
 
 
 def test_station_classification_reads_senamhi_categoria_and_reservoir_label():
-    assert classify_station_candidate({"source_properties_json": "{\\\\"categoria\\\\":\\\\"Hidrológica Limnigráfica\\\\"}"}, "SENAMHI") == "river_level_station_type_candidate"
-    assert classify_station_candidate({"source_properties_json": "{\\\\"categoria\\\\":\\\\"Hidrológica Limnimétrica\\\\"}"}, "SENAMHI") == "river_level_station_type_candidate"
-    assert classify_station_candidate({"source_properties_json": "{\\\\"categoria\\\\":\\\\"Nivel de embalse\\\\"}"}, "SENAMHI") == "reservoir_level_station_type_candidate"
-    assert classify_station_candidate({"source_properties_json": "{\\\\"categoria\\\\":\\\\"Pluviográfica\\\\"}"}, "SENAMHI") == "pluviometric"
+    assert classify_station_candidate({"source_properties_json": json.dumps({"categoria": "Hidrológica Limnigráfica"})}, "SENAMHI") == "river_level_station_type_candidate"
+    assert classify_station_candidate({"source_properties_json": json.dumps({"categoria": "Hidrológica Limnimétrica"})}, "SENAMHI") == "river_level_station_type_candidate"
+    assert classify_station_candidate({"source_properties_json": json.dumps({"categoria": "Nivel de embalse"})}, "SENAMHI") == "reservoir_level_station_type_candidate"
+    assert classify_station_candidate({"source_properties_json": json.dumps({"categoria": "Pluviográfica"})}, "SENAMHI") == "pluviometric"
