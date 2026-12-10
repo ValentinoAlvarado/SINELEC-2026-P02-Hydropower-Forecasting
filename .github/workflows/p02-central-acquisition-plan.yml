@@ -19,7 +19,7 @@ permissions:
 
 concurrency:
   group: p02-central-acquisition-plan-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   acquire-and-plan:

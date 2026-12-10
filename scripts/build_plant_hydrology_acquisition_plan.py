@@ -582,6 +582,7 @@ def station_service_metadata(row: dict[str, str]) -> dict[str, str]:
         "source_station_type": clean(props.get("tipo")),
     }
 
+
 def read_crosswalk(path: Path) -> tuple[list[dict[str, str]], list[str]]:
     rows = read_csv(path)
     notes = []
@@ -1210,7 +1211,8 @@ def build_plan(
         "centrals_with_candidates": sum(
             row["coes_caudal_point_candidates"] + row["coes_volumen_point_candidates"]
             + row["sicoes_generation_point_candidates"]
-            + row["ana_station_candidates"] + row["senamhi_station_candidates"] > 0
+            + row["ana_station_candidates"] + row["senamhi_station_candidates"]
+            + row["ana_pfafstetter_basin_aoi_candidates"] > 0
             for row in matrix
         ),
         "centrals_with_validated_links": sum(row["approved_station_or_meter_link_present"] for row in matrix),

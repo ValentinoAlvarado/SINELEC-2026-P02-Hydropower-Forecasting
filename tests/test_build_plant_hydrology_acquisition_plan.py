@@ -88,9 +88,9 @@ def fixture(tmp_path: Path, *, crosswalk: list[dict[str, str]] | None = None):
     senamhi = tmp_path / "senamhi"
     write_csv(senamhi / "senamhi_station_candidates_20261209.csv", [{
         "source_layer": "stations:station_points", "source_feature_id": "station.9",
-        "station_code_candidate": "SEN-9", "station_name_candidate": "Estación Mantaro",
+        "station_code_candidate": "SEN-9", "station_name_candidate": "",
         "latitude_wgs84": "-12.1", "longitude_wgs84": "-75.1",
-        "source_properties_json": "{\"rio\":\"Mantaro\",\"nombre\":\"Estación Mantaro\"}",
+        "source_properties_json": "{\"rio\":\"Mantaro\",\"nombre\":\"Estación Mantaro\",\"estacion\":\"TAMBO MANTARO\",\"categoria\":\"Hidrológica Limnigráfica\",\"condicion\":\"Funcionando\"}",
     }])
 
     crosswalk_path = tmp_path / "crosswalk.csv"
