@@ -1,4 +1,6 @@
+import pandas as pd
 from scripts.parse_coes_sicoes_meter_html import SICOESHTMLParseError, parse_sicoes_meter_html
+from hydropower_forecasting.sources.coes_sicoes_html import parse_localized_number
 
 def fixture():
     intervals = "".join(f"<th>{h:02d}:{m:02d}</th>" for h in range(24) for m in (0, 15, 30, 45))
@@ -23,3 +25,12 @@ def test_rejects_unrecognized_table():
     except SICOESHTMLParseError:
         return
     raise AssertionError("Expected parse failure")
+
+
+def test_shared_localized_number_parser_handles_grouping_and_decimal_marks():
+    assert parse_localized_number("1234,56") == 1234.56
+    assert parse_localized_number("1.234,56") == 1234.56
+    assert parse_localized_number("1,234.56") == 1234.56
+    assert parse_localized_number("-2.500,125") == -2500.125
+    assert pd.isna(parse_localized_number(""))
+    assert pd.isna(parse_localized_number("not-a-number"))
