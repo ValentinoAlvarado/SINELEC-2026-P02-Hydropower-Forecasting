@@ -55,6 +55,8 @@ def _load_verified_inputs(
     manifest_paths: list[Path],
     source_type: str,
     repo_root: Path,
+    *,
+    require_verified_license: bool = True,
 ) -> list[dict[str, Any]]:
     if source_type not in {"piscop_v3", "era5_land"}:
         raise GriddedHydrometError(f"Unsupported source_type: {source_type}")
@@ -73,8 +75,12 @@ def _load_verified_inputs(
                 raise GriddedHydrometError(
                     f"Unexpected PISCOp manifest source_id in {manifest_path}: {source_id!r}"
                 )
-            if manifest.get("license", {}).get("status") != "VERIFIED_ALLOWLISTED_FROM_FIGSHARE_RECORD":
-                raise GriddedHydrometError("PISCOp source manifest has no verified allow-listed file licence.")
+            license_status = (manifest.get("license") or {}).get("status")
+            if require_verified_license and license_status != "VERIFIED_ALLOWLISTED_FROM_FIGSHARE_RECORD":
+                raise GriddedHydrometError(
+                    "PISCOp source manifest has no verified allow-listed file licence; "
+                    f"observed status={license_status!r}."
+                )
         elif (
             dataset_id != "era5_land_reanalysis"
             or not source_id.startswith("era5_land_")
@@ -113,6 +119,12 @@ def _load_verified_inputs(
             "source_id": source_id,
             "raw_path": raw_path,
             "raw_sha256": actual_sha,
+            "license_status": (manifest.get("license") or {}).get("status"),
+            "license_eligible": (
+                source_type != "piscop_v3"
+                or (manifest.get("license") or {}).get("status")
+                == "VERIFIED_ALLOWLISTED_FROM_FIGSHARE_RECORD"
+            ),
         })
     return sorted(inputs, key=lambda item: str(item["raw_path"]))
 
@@ -567,7 +579,12 @@ def inspect_gridded_inputs(
     except ImportError as exc:
         raise GriddedHydrometError("Install the hydromet extra before inspecting NetCDF files.") from exc
     root = Path(repo_root).resolve() if repo_root else Path(__file__).resolve().parents[3]
-    entries = _load_verified_inputs(_manifest_paths(manifest_paths, manifest_dirs), source_type, root)
+    entries = _load_verified_inputs(
+        _manifest_paths(manifest_paths, manifest_dirs),
+        source_type,
+        root,
+        require_verified_license=False,
+    )
     results = []
     for item in entries:
         with xr.open_dataset(item["raw_path"], decode_cf=True, mask_and_scale=True) as dataset:
@@ -575,6 +592,8 @@ def inspect_gridded_inputs(
                 "source_id": item["source_id"],
                 "file": item["raw_path"].name,
                 "sha256_verified": item["raw_sha256"],
+                "license_status": item.get("license_status"),
+                "silver_license_gate": "PASS" if item.get("license_eligible") else "HOLD",
                 "dimensions": {name: int(size) for name, size in dataset.sizes.items()},
                 "coordinates": {
                     name: {"dimensions": list(dataset[name].dims), "units": dataset[name].attrs.get("units")}

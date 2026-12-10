@@ -5,11 +5,18 @@ import argparse
 import csv
 import hashlib
 import json
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+try:
+    from hydropower_forecasting.data.manifest_inventory import discover_bronze_assets
+except ModuleNotFoundError:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+    from hydropower_forecasting.data.manifest_inventory import discover_bronze_assets
 
 try:
     from scripts.validate_institutional_crosswalk import validate_rows
@@ -20,11 +27,13 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE_ALIASES = {
     "coes_generation_target": ("coes", "sicoes"),
     "ana_snirh": ("ana_snirh",),
-    "senamhi_station_observations": ("senamhi",),
+    "senamhi_station_observations": ("senamhi_station_observation", "senamhi_daily_observation"),
     "osinergmin_hydro_plants_2014": ("osinergmin",),
     "minem_installed_capacity": ("minem_capacity",),
     "minem_company_directory": ("minem_company_directory",),
     "minem_generation_concessions": ("minem_concessions",),
+    "pisco_precipitation_temperature_pet": ("senamhi_piscop_v3_daily_precipitation",),
+    "pisco_arnovic_daily_streamflow_v1_1": ("pisco_arnovic_v1_1",),
 }
 
 
@@ -56,38 +65,7 @@ def _path_status(path: Path, expected_sha: str | None, expected_bytes: Any) -> t
 def audit_readiness() -> dict[str, Any]:
     registry_path = ROOT / "configs" / "multisource_sources.yaml"
     registry = yaml.safe_load(registry_path.read_text(encoding="utf-8"))["sources"]
-    manifest_root = ROOT / "data" / "manifests" / "external"
-    raw_root = ROOT / "data" / "raw" / "external"
-    raw_assets: list[dict[str, Any]] = []
-
-    if manifest_root.exists():
-        for manifest_path in manifest_root.rglob("*.json"):
-            if manifest_path.name == "multisource_ingestion_summary.json":
-                continue
-            manifest = _load_json(manifest_path)
-            if not manifest or not manifest.get("source_id"):
-                continue
-            raw_meta = manifest.get("raw") or {}
-            relative = raw_meta.get("relative_path")
-            filename = raw_meta.get("filename") or manifest.get("filename")
-            raw_path = ROOT / relative if relative else raw_root / str(filename or "")
-            exists, sha_ok, size_ok = _path_status(
-                raw_path,
-                raw_meta.get("sha256") or manifest.get("sha256"),
-                raw_meta.get("bytes") or manifest.get("bytes"),
-            )
-            status = "ACQUIRED" if exists and sha_ok and size_ok else "HOLD"
-            raw_assets.append({
-                "asset_type": "BRONZE",
-                "source_id": manifest["source_id"],
-                "manifest": manifest_path.resolve().relative_to(ROOT).as_posix(),
-                "raw_path": raw_path.resolve().relative_to(ROOT).as_posix() if raw_path.is_relative_to(ROOT) else str(raw_path),
-                "raw_present": exists,
-                "sha256": raw_meta.get("sha256") or manifest.get("sha256"),
-                "sha256_pass": bool(sha_ok),
-                "size_pass": bool(size_ok),
-                "status": status,
-            })
+    raw_assets = discover_bronze_assets(ROOT)
 
     silver_assets: list[dict[str, Any]] = []
     silver_root = ROOT / "data" / "interim" / "multisource"
@@ -189,7 +167,12 @@ def audit_readiness() -> dict[str, Any]:
     for key, source in registry.items():
         tokens = aliases[key]
         source_raw = [item for item in raw_assets if any(
-            token in item["source_id"].casefold() for token in tokens
+            token == item["source_id"].casefold()
+            or (key not in {"pisco_precipitation_temperature_pet",
+                            "pisco_arnovic_daily_streamflow_v1_1",
+                            "senamhi_station_observations"}
+                and token in item["source_id"].casefold())
+            for token in tokens
         )]
         source_silver = [item for item in silver_assets if any(
             token in item["source_id"].casefold() for token in tokens

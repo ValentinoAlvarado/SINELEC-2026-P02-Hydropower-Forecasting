@@ -19,7 +19,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-type", required=True, choices=("piscop_v3", "era5_land"))
     parser.add_argument("--manifest", action="append", default=[], help="Source manifest JSON; repeat for monthly ERA5 files.")
-    parser.add_argument("--manifest-dir", action="append", default=[], help="Directory containing source manifest JSON files.")
+    parser.add_argument(
+        "--manifest-dir", action="append", default=[],
+        help="Directory containing source manifest JSON files. Defaults to the source-specific directory.",
+    )
     parser.add_argument("--inspect", action="store_true", help="Verify hashes and list NetCDF variables; does not write Silver.")
     parser.add_argument("--aoi", type=Path, help="WGS84 GeoJSON basin polygons with entity_id and basin_id properties.")
     parser.add_argument("--variable", help="Exact NetCDF data-variable name; never inferred.")
@@ -31,6 +34,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--minimum-spatial-coverage", type=float, default=0.95)
     parser.add_argument("--output-dir", type=Path)
     args = parser.parse_args(argv)
+    if not args.manifest and not args.manifest_dir:
+        default_dir = {
+            "piscop_v3": ROOT / "data" / "manifests" / "pisco",
+            "era5_land": ROOT / "data" / "manifests" / "era5_land",
+        }[args.source_type]
+        args.manifest_dir = [str(default_dir)]
 
     try:
         if args.inspect:
