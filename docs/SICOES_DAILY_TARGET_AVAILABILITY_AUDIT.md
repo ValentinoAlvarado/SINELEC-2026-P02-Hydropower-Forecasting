@@ -89,3 +89,16 @@ These findings are evidence of total-field availability patterns, not proof
 that interval sums are energy or that missing daily totals can be reconstructed.
 The new audit script reproduces and expands the series-level availability
 analysis from the local profile CSV.
+
+## Date parsing and unresolved-date quarantine
+
+The audit parses each source date independently to tolerate mixed but valid
+date renderings in one exported CSV. It preserves the raw value in
+`measurement_date_source_raw` and assigns `measurement_date_status`.
+
+Rows with an unparseable date are not discarded or assigned an inferred date.
+They remain in the row-level audit and exceptions output with status
+`INVALID_OR_UNPARSEABLE`, and are excluded only from date-keyed series
+coverage calculations. The JSON report records their count and sample raw
+values. Resolve these source dates from the original export before using the
+affected records in a chronological target series.
