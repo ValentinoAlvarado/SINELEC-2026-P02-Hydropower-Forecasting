@@ -161,3 +161,23 @@ and the documentary requirements. Do not apply Simpson/trapezoidal quadrature,
 multiply values by 0.25 h, reconstruct daily MWh, promote Gold, or train until
 the exact parameter metadata confirms the measurement statistic, unit,
 interval convention, daily-total definition/boundary, and point identity.
+
+## Daily target availability audit
+
+The SICOES daily source-native profiles already acquired for the current study
+can be screened for availability of the portal-reported daily total without
+reacquiring data or reconstructing energy from the 96 slots.
+
+Run:
+
+    python scripts/audit_sicoes_daily_target_availability.py
+
+Default input: data/interim/coes/sicoes_probe/coes_sicoes_daily_source_profiles.csv
+Default outputs: outputs/sicoes_daily_target_availability_audit/
+
+See docs/SICOES_DAILY_TARGET_AVAILABILITY_AUDIT.md for output definitions and
+interpretation. The script uses exact point/company/central/unit keys,
+distinguishes missing target rows from absent profile dates, screens literal
+BESS names separately, and leaves technology identity unverified for all
+non-BESS records. It does not impute missing totals, derive MWh from H1..H96,
+promote Gold, or authorize training.
