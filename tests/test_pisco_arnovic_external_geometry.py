@@ -67,8 +67,8 @@ def test_run_groups_source_records_and_writes_audit(tmp_path, monkeypatch) -> No
     )
     monkeypatch.setattr(
         audit, "geometry_endpoints",
-        lambda blob: [(0.0, 0.0), (0.001, 0.0)] if blob == b"first"
-        else [(0.0011, 0.0), (0.002, 0.0)],
+        lambda blob: [(0.0, 0.0, 0, "START"), (0.001, 0.0, 0, "END")] if blob == b"first"
+        else [(0.0011, 0.0, 0, "START"), (0.002, 0.0, 0, "END")],
     )
 
     result = audit.run(rivers, topology, tmp_path / "out")
@@ -81,6 +81,10 @@ def test_run_groups_source_records_and_writes_audit(tmp_path, monkeypatch) -> No
     assert row["minimum_endpoint_pair_distance_m"] == pytest.approx(11.119, abs=0.01)
     assert row["exact_endpoint_match_count"] == 0
     assert row["has_exact_endpoint_match"] is False
+    assert row["closest_endpoint_a_part"] == 0
+    assert row["closest_endpoint_a_side"] == "END"
+    assert row["closest_endpoint_b_part"] == 0
+    assert row["closest_endpoint_b_side"] == "START"
     assert (tmp_path / "out" / "external_downstream_geometry_audit.csv").is_file()
     assert (tmp_path / "out" / "external_downstream_geometry_audit.json").is_file()
     assert (tmp_path / "out" / "external_downstream_geometry_audit.md").is_file()
