@@ -72,6 +72,19 @@ def fixture(tmp_path: Path, *, crosswalk: list[dict[str, str]] | None = None):
         "basin_candidate": "Mantaro", "latitude_wgs84": "-12.0", "longitude_wgs84": "-75.0",
         "source_properties_json": "{\"RIO\":\"Mantaro\",\"CUENCA\":\"Mantaro\"}",
     }])
+    write_csv(ana / "hydrographic_units/ana_hydrographic_units_idep_candidate_catalog.csv", [{
+        "source_dataset_id": "ana_pfafstetter_hydrographic_units_2008",
+        "source_layer_id": "7",
+        "source_layer_name": "Unidades Hidrográficas — jerarquía Pfafstetter",
+        "source_object_id": "15",
+        "source_feature_id": "idep_ana_7_15",
+        "source_hydrographic_unit_code": "1375",
+        "source_hydrographic_unit_name": "Cuenca Mantaro",
+        "level_1": "1", "level_2": "13", "level_3": "137", "level_4": "1375",
+        "level_5": "", "level_6": "", "level_7": "",
+        "area_km2": "50000", "order": "30", "aoi_id": "ana_pfafstetter_l7_1375_15",
+        "crosswalk_status": "CANDIDATE_NOT_LINKED_TO_COES",
+    }])
     senamhi = tmp_path / "senamhi"
     write_csv(senamhi / "senamhi_station_candidates_20261209.csv", [{
         "source_layer": "stations:station_points", "source_feature_id": "station.9",
@@ -474,3 +487,45 @@ def test_unmatched_sicoes_source_central_label_is_retained_without_seed_assignme
     assert bess["candidate_status"] == "UNMATCHED_OR_AMBIGUOUS_CENTRAL_LABEL"
     assert report["sicoes_generation_groups_unmatched_or_ambiguous"] == 1
     assert report["sicoes_generation_unmatched_central_labels"] == ["BESS-8DEAGOSTO"]
+
+
+def test_senamhi_source_properties_recover_station_name_category_and_service_status(tmp_path: Path):
+    report = run(tmp_path)
+    rows = list(csv.DictReader((tmp_path / "out/source_candidates.csv").open(encoding="utf-8-sig")))
+    station = next(row for row in rows if row["source_system"] == "SENAMHI")
+    assert station["source_entity_name"] == "TAMBO MANTARO"
+    assert station["variable_candidate"] == "river_level_station_type_candidate"
+    assert station["source_service_status"] == "condicion=Funcionando"
+    assert station["source_station_category"] == "Hidrológica Limnigráfica"
+    assert report["training_authorized"] is False
+
+
+def test_river_level_station_is_not_mislabelled_as_reservoir_level(tmp_path: Path):
+    report = run(tmp_path)
+    matrix = list(csv.DictReader((tmp_path / "out/central_acquisition_matrix.csv").open(encoding="utf-8-sig")))
+    requirements = list(csv.DictReader((tmp_path / "out/central_series_requirements.csv").open(encoding="utf-8-sig")))
+    mantaro = next(row for row in matrix if row["central_id"] == "277")
+    reservoir_level = next(row for row in requirements if row["central_id"] == "277" and row["variable_id"] == "reservoir_level_daily")
+    assert mantaro["senamhi_hydrometric_or_level_station_type_candidates"] == "1"
+    assert mantaro["river_level_station_type_candidates"] == "1"
+    assert mantaro["reservoir_level_station_type_candidates"] == "0"
+    assert reservoir_level["candidate_count"] == "0"
+    assert reservoir_level["central_specific_status"] == "HOLD_NO_CENTRAL_SPECIFIC_CANDIDATE"
+
+
+def test_ana_pfafstetter_basin_aois_are_exact_name_candidates_only(tmp_path: Path):
+    report = run(tmp_path)
+    rows = list(csv.DictReader((tmp_path / "out/source_candidates.csv").open(encoding="utf-8-sig")))
+    basin = next(row for row in rows if row["source_system"] == "ANA_PFAFSTETTER_IDEP")
+    assert basin["source_entity_id"] == "1375"
+    assert basin["aoi_id"] == "ana_pfafstetter_l7_1375_15"
+    assert basin["candidate_status"] == "CANDIDATE_NOT_LINKED"
+    assert report["ana_pfafstetter_basin_aoi_rows"] == 1
+    assert report["centrals_with_ana_basin_aoi_candidates"] == 1
+
+
+def test_station_classification_reads_senamhi_categoria_and_reservoir_label():
+    assert classify_station_candidate({"source_properties_json": "{\\\\"categoria\\\\":\\\\"Hidrológica Limnigráfica\\\\"}"}, "SENAMHI") == "river_level_station_type_candidate"
+    assert classify_station_candidate({"source_properties_json": "{\\\\"categoria\\\\":\\\\"Hidrológica Limnimétrica\\\\"}"}, "SENAMHI") == "river_level_station_type_candidate"
+    assert classify_station_candidate({"source_properties_json": "{\\\\"categoria\\\\":\\\\"Nivel de embalse\\\\"}"}, "SENAMHI") == "reservoir_level_station_type_candidate"
+    assert classify_station_candidate({"source_properties_json": "{\\\\"categoria\\\\":\\\\"Pluviográfica\\\\"}"}, "SENAMHI") == "pluviometric"

@@ -26,6 +26,7 @@ DEFAULT_CATALOG = ROOT / "configs/coes_hydro_technical_sheets.json"
 DEFAULT_TECHNICAL = ROOT / "data/interim/coes/technical_sheets/coes_hydro_technical_items_long.csv"
 DEFAULT_HYDRO = ROOT / "data/interim/coes/hydrology_daily"
 DEFAULT_ANA = ROOT / "data/interim/ana"
+DEFAULT_ANA_BASIN_CATALOG = DEFAULT_ANA / "hydrographic_units/ana_hydrographic_units_idep_candidate_catalog.csv"
 DEFAULT_SENAMHI = ROOT / "data/interim/senamhi"
 DEFAULT_CROSSWALK = ROOT / "data/interim/institutional_crosswalk/institutional_crosswalk.csv"
 DEFAULT_SICOES_PROFILES = ROOT / "data/interim/coes/sicoes_probe/coes_sicoes_daily_source_profiles.csv"
@@ -483,6 +484,101 @@ def find_sicoes_generation_candidates(
         })
     return candidates
 
+
+def basin_name_key(value: Any) -> str:
+    value = fold(value)
+    value = re.sub(r"^(?:unidad hidrografica|unidad hidrogeografica|subcuenca|cuenca|intercuenca)\\s+", "", value)
+    return re.sub(r"\\s+", " ", value).strip()
+
+
+def load_ana_basin_catalog(path: Path) -> tuple[list[dict[str, str]], list[str]]:
+    if not path.is_file():
+        return [], [f"ANA Pfafstetter basin catalogue not found: {path}."]
+    rows = read_csv(path)
+    if not rows:
+        return [], [f"ANA Pfafstetter basin catalogue is empty: {path}."]
+    # Layer 7 is the Pfafstetter hierarchy; layer 8 duplicates its 231 codes.
+    selected = [row for row in rows if clean(row.get("source_layer_id")) == "7"]
+    if not selected:
+        selected = rows
+    unique: dict[str, dict[str, str]] = {}
+    for row in selected:
+        code = clean(row.get("source_hydrographic_unit_code"))
+        if code:
+            unique.setdefault(code, row)
+    return list(unique.values()), []
+
+
+def find_ana_basin_aoi_candidates(
+    plant: dict[str, Any],
+    basin_names: list[str],
+    ana_basins: list[dict[str, str]],
+) -> list[dict[str, Any]]:
+    target_names = {basin_name_key(name) for name in basin_names if basin_name_key(name)}
+    if not target_names:
+        return []
+    matches = [
+        row for row in ana_basins
+        if basin_name_key(row.get("source_hydrographic_unit_name")) in target_names
+    ]
+    counts = Counter(basin_name_key(row.get("source_hydrographic_unit_name")) for row in matches)
+    output = []
+    for row in matches:
+        name_key_value = basin_name_key(row.get("source_hydrographic_unit_name"))
+        output.append({
+            "central_id": str(plant["id_elemento"]),
+            "central_name": clean(plant.get("name")),
+            "source_system": "ANA_PFAFSTETTER_IDEP",
+            "source_entity_id": clean(row.get("source_hydrographic_unit_code")),
+            "source_entity_name": clean(row.get("source_hydrographic_unit_name")),
+            "variable_candidate": "hydrographic_basin_aoi_candidate",
+            "source_feature_id": clean(row.get("source_feature_id")),
+            "source_layer_id": clean(row.get("source_layer_id")),
+            "aoi_id": clean(row.get("aoi_id")),
+            "pfafstetter_order": clean(row.get("order")),
+            "area_km2": clean(row.get("area_km2")),
+            "basin_name_match": name_key_value,
+            "candidate_reason": "EXACT_NORMALIZED_CENTRAL_FICHA_BASIN_NAME",
+            "candidate_status": (
+                "AMBIGUOUS_BASIN_NAME_REQUIRES_PFAFSTETTER_CODE"
+                if counts[name_key_value] > 1 else "CANDIDATE_NOT_LINKED"
+            ),
+            "crosswalk_id": "",
+            "evidence_note": (
+                "Official ANA Pfafstetter AOI name candidate only. Exact basin-name equality does not prove "
+                "the central intake, reservoir or contributing catchment lies inside this polygon; validate "
+                "the Pfafstetter code and hydrological connectivity."
+            ),
+        })
+    return output
+
+
+def station_display_name(row: dict[str, str]) -> str:
+    explicit = clean(row.get("station_name_candidate"))
+    if explicit:
+        return explicit
+    props = parse_json(row.get("source_properties_json"))
+    for key in ("estacion", "v_nom_esta", "nom_estacion", "nombre_estacion", "name", "station"):
+        value = clean(props.get(key))
+        if value:
+            return value
+    return ""
+
+
+def station_service_metadata(row: dict[str, str]) -> dict[str, str]:
+    props = parse_json(row.get("source_properties_json"))
+    return {
+        "source_service_status": " | ".join(
+            f"{key}={clean(props[key])}" for key in ("condicion", "estado", "v_cod_cond")
+            if clean(props.get(key))
+        ),
+        "source_department": clean(props.get("departamento") or props.get("nom_departamento")),
+        "source_province": clean(props.get("provincia") or props.get("nom_provincia")),
+        "source_district": clean(props.get("distrito") or props.get("nom_distrito")),
+        "source_station_category": clean(props.get("categoria") or props.get("v_clas_esta")),
+        "source_station_type": clean(props.get("tipo")),
+    }
+
 def read_crosswalk(path: Path) -> tuple[list[dict[str, str]], list[str]]:
     rows = read_csv(path)
     notes = []
@@ -670,7 +766,7 @@ def classify_station_candidate(row: dict[str, str], system: str) -> str:
         for key, value in props.items()
         if any(token in fold(key) for token in (
             "tipo", "type", "subtipo", "subtype", "clase", "class",
-            "variable", "parametro", "elemento",
+            "variable", "parametro", "elemento", "categoria", "category", "clasificacion",
         )) or fold(key).startswith("tip ")
         if isinstance(value, (str, int, float))
     ]
@@ -681,6 +777,8 @@ def classify_station_candidate(row: dict[str, str], system: str) -> str:
         " ".join(typed_properties),
     ])
     value = fold(raw)
+    if any(term in value for term in ("nivel de embalse", "embalse", "reservoir level", "reservoir gauge")):
+        return "reservoir_level_station_type_candidate"
     if any(term in value for term in ("limnimetric", "limnimetrica", "limnigrafic", "limnigrafica")):
         return "river_level_station_type_candidate"
     if any(term in value for term in ("aforo", "gauging discharge", "discharge gauging")):
@@ -756,7 +854,7 @@ def find_station_candidates(
             ]
             linked = bool(composite or direct_plant_edges)
             link_evidence = direct_plant_edges or station_basin_edges + composite
-            station_name = clean(row.get("station_name_candidate"))
+            station_name = station_display_name(row)
             entity_id = (
                 clean(row.get("station_code_candidate")) or
                 clean(row.get("source_objectid")) or
@@ -776,6 +874,7 @@ def find_station_candidates(
                 "source_layer": clean(row.get("source_layer_name") or row.get("source_layer")),
                 "latitude": clean(row.get("latitude_wgs84") or row.get("latitude_wgs84")),
                 "longitude": clean(row.get("longitude_wgs84") or row.get("longitude_wgs84")),
+                **station_service_metadata(row),
                 "evidence_note": "Catalogue match is a discovery hint; training eligibility requires verified series, available_at, rights and basin crosswalk.",
             })
     return output
@@ -791,6 +890,7 @@ def build_plan(
     crosswalk_path: Path = DEFAULT_CROSSWALK,
     sicoes_profiles_path: Path = DEFAULT_SICOES_PROFILES,
     sicoes_profiles_manifest_path: Path = DEFAULT_SICOES_PROFILES_MANIFEST,
+    ana_basin_catalog_path: Path = DEFAULT_ANA_BASIN_CATALOG,
     output_dir: Path = DEFAULT_OUTPUT,
 ) -> dict[str, Any]:
     catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
@@ -812,6 +912,7 @@ def build_plan(
         sicoes_profiles_path, sicoes_profiles_manifest_path
     )
     ana, senamhi, station_notes = load_station_inventories(ana_dir, senamhi_dir)
+    ana_basins, ana_basin_notes = load_ana_basin_catalog(ana_basin_catalog_path)
     crosswalk_rows, crosswalk_notes = read_crosswalk(crosswalk_path)
     valid_edges = valid_crosswalk_rows(crosswalk_rows)
     direct, basin_to_plant, unit_to_plant = link_index(valid_edges)
@@ -833,13 +934,23 @@ def build_plan(
             plant, sicoes_profiles, direct, unit_to_plant, unique_catalogue_name_keys
         )
         stations = find_station_candidates(plant, basins, rivers, ana, senamhi, direct, basin_to_plant)
-        candidates = coes + sicoes_generation + stations
+        basin_aois = find_ana_basin_aoi_candidates(plant, basins, ana_basins)
+        candidates = coes + sicoes_generation + stations + basin_aois
+        source_candidates.extend(basin_aois)
         source_candidates.extend(candidates)
 
         caudal_candidates = [row for row in coes if row["variable_candidate"] == "caudal"]
         volume_candidates = [row for row in coes if row["variable_candidate"] == "volumen"]
         ana_candidates = [row for row in stations if row["source_system"] == "ANA"]
         senamhi_candidates = [row for row in stations if row["source_system"] == "SENAMHI"]
+        ana_hydrometric_total = sum(row["variable_candidate"] in {
+            "streamflow_station_type_candidate", "river_level_station_type_candidate",
+            "hydrometric_station_type_unresolved",
+        } for row in ana_candidates)
+        senamhi_hydrometric_total = sum(row["variable_candidate"] in {
+            "streamflow_station_type_candidate", "river_level_station_type_candidate",
+            "hydrometric_station_type_unresolved",
+        } for row in senamhi_candidates)
         sicoes_point_candidates = len(sicoes_generation)
         sicoes_profile_days = sum(int(row["profile_days"]) for row in sicoes_generation)
         sicoes_profile_complete_days = sum(int(row["profile_complete_days"]) for row in sicoes_generation)
@@ -852,6 +963,7 @@ def build_plan(
         hydrometric_unresolved = [row for row in stations if row["variable_candidate"] == "hydrometric_station_type_unresolved"]
         streamflow_station_candidates = [row for row in stations if row["variable_candidate"] == "streamflow_station_type_candidate"]
         river_level_station_candidates = [row for row in stations if row["variable_candidate"] == "river_level_station_type_candidate"]
+        reservoir_level_station_candidates = [row for row in stations if row["variable_candidate"] == "reservoir_level_station_type_candidate"]
         pluviometric_candidates = [row for row in stations if row["variable_candidate"] == "pluviometric"]
         meteorological_candidates = [row for row in stations if row["variable_candidate"] == "meteorological_station_type_candidate"]
         approved_any = sum(row["candidate_status"] == "VALIDATED_CROSSWALK" for row in candidates)
@@ -884,9 +996,13 @@ def build_plan(
             "sicoes_generation_company_identity_status": " | ".join(sicoes_company_statuses) if sicoes_company_statuses else "NO_EXACT_CENTRAL_LABEL_CANDIDATE",
             "ana_station_candidates": len(ana_candidates),
             "senamhi_station_candidates": len(senamhi_candidates),
+            "ana_hydrometric_or_level_station_type_candidates": ana_hydrometric_total,
+            "senamhi_hydrometric_or_level_station_type_candidates": senamhi_hydrometric_total,
+            "ana_pfafstetter_basin_aoi_candidates": len(basin_aois),
             "hydrometric_station_type_unresolved_candidates": len(hydrometric_unresolved),
             "streamflow_station_type_candidates": len(streamflow_station_candidates),
             "river_level_station_type_candidates": len(river_level_station_candidates),
+            "reservoir_level_station_type_candidates": len(reservoir_level_station_candidates),
             "meteorological_station_type_candidates": len(meteorological_candidates),
             "pluviometric_station_type_candidates": len(pluviometric_candidates),
             "validated_crosswalk_links_in_candidates": approved_any,
@@ -936,7 +1052,7 @@ def build_plan(
                     len(sicoes_generation) if variable == "target_daily_generation_mwh" else
                     len(caudal_candidates) + len(streamflow_station_candidates) if variable == "streamflow_daily" else
                     len(volume_candidates) if variable == "reservoir_volume_daily" else
-                    len(river_level_station_candidates) if variable == "reservoir_level_daily" else
+                    len(reservoir_level_station_candidates) if variable == "reservoir_level_daily" else
                     len(pluviometric_candidates) if variable == "precipitation_daily" else
                     len(meteorological_candidates) if variable == "temperature_daily" else 0
                 ),
@@ -1077,6 +1193,13 @@ def build_plan(
         "sicoes_generation_input_notes": sicoes_notes,
         "ana_station_inventory_rows": len(ana),
         "senamhi_station_inventory_rows": len(senamhi),
+        "ana_pfafstetter_basin_aoi_rows": len(ana_basins),
+        "ana_pfafstetter_basin_aoi_codes": len({
+            clean(row.get("source_hydrographic_unit_code")) for row in ana_basins
+        }),
+        "centrals_with_ana_basin_aoi_candidates": sum(
+            row["ana_pfafstetter_basin_aoi_candidates"] > 0 for row in matrix
+        ),
         "institutional_crosswalk_rows": len(crosswalk_rows),
         "institutional_crosswalk_validated_rows": len(valid_edges),
         "central_count": len(matrix),
@@ -1091,7 +1214,7 @@ def build_plan(
         "centrals_with_validated_links": sum(row["approved_station_or_meter_link_present"] for row in matrix),
         "central_link_status_counts": dict(status_counts),
         "hydraulic_profile_counts": dict(profile_counts),
-        "input_notes": hydro_notes + sicoes_notes + station_notes + crosswalk_notes,
+        "input_notes": hydro_notes + sicoes_notes + station_notes + ana_basin_notes + crosswalk_notes,
         "methodology": [
             "COES technical-sheet inventory is a candidate universe, not an approved modelling cohort.",
             "COES SICOES source-native 96-slot profiles are indexed only as target candidates; the slot quantity, unit, daily-total semantics and measurement boundary remain unverified.",
@@ -1099,6 +1222,7 @@ def build_plan(
             "A crosswalk is promoted only when status=VALIDATED, crosswalk_id/version and documentary evidence exist, and the shared institutional validator accepts the row.",
             "ANA and SENAMHI remain separate providers. An ANA/SNIRH record interoperated from SENAMHI must retain provider-native station/record identity and provenance to prevent double counting.",
             "Station inventories are not station observations. WFS/ArcGIS catalogue rows cannot populate the daily feature panel.",
+            "ANA Pfafstetter AOI candidates are matched only by exact basin-name labels; they are not approved basin-to-plant relationships or validated contributing catchments.",
             "PISCO-ARNOVIC is modelled hydrology, not gauged discharge. PISCOp is gridded precipitation. ERA5-Land is reanalysis, not an archived weather forecast.",
             "No spatial nearest-neighbour, fuzzy-name or company-only link is used.",
             "No source candidate or acquisition plan authorizes Silver/Gold promotion or model training.",
@@ -1123,6 +1247,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--crosswalk", type=Path, default=DEFAULT_CROSSWALK)
     parser.add_argument("--sicoes-profiles", type=Path, default=DEFAULT_SICOES_PROFILES)
     parser.add_argument("--sicoes-profiles-manifest", type=Path, default=DEFAULT_SICOES_PROFILES_MANIFEST)
+    parser.add_argument("--ana-basin-catalog", type=Path, default=DEFAULT_ANA_BASIN_CATALOG)
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT)
     args = parser.parse_args(argv)
     result = build_plan(
@@ -1134,6 +1259,7 @@ def main(argv: list[str] | None = None) -> int:
         crosswalk_path=args.crosswalk,
         sicoes_profiles_path=args.sicoes_profiles,
         sicoes_profiles_manifest_path=args.sicoes_profiles_manifest,
+        ana_basin_catalog_path=args.ana_basin_catalog,
         output_dir=args.output_dir,
     )
     print(json.dumps({

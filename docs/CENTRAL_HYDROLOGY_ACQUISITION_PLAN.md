@@ -23,7 +23,8 @@ The builder reads the following local assets when available:
 | `data/interim/coes/hydrology_daily/coes_hydrology_volumen_daily_long.csv.gz` | Daily COES volume point candidates | That a point measures reservoir storage for a given central |
 | `data/interim/coes/sicoes_probe/coes_sicoes_daily_source_profiles.csv` + `.manifest.json` | Source-native COES SICOES generation-meter profiles; exact central label, point ID, company, unit and coverage metadata | Verified MWh/MW semantics, metering boundary, unit/plant identity or forecast-time availability |
 | `data/interim/ana/ana_station_candidates*.csv` | ANA station inventory discovery | ANA historical observations |
-| `data/interim/senamhi/senamhi_station_candidates*.csv` | SENAMHI WFS station inventory discovery | SENAMHI historical observations |
+| `data/interim/ana/hydrographic_units/ana_hydrographic_units_idep_candidate_catalog.csv` | ANA Pfafstetter AOI candidates by exact basin name | Approved central catchment, outlet point or hydrological connectivity |
+| `data/interim/senamhi/senamhi_station_candidates*.csv` | SENAMHI WFS station inventory discovery, recovering source station names, categories and service metadata from raw properties | SENAMHI historical observations or proven availability of a requested variable |
 | `data/interim/institutional_crosswalk/institutional_crosswalk.csv` | Documentary/engineering identity links | Approval unless validator and provenance gates pass |
 
 The builder loads all matching dated ANA/SENAMHI candidate CSV snapshots and
@@ -117,23 +118,31 @@ local project workspace to use the default paths. The artifact is a November
    also create a candidate. Company-only matches are discarded.
 2. An ANA/SENAMHI station candidate requires exact basin or river metadata
    matching a central basin/river signal extracted from its technical ficha.
-   If the ficha does not disclose the required basin/river, the builder does
-   not return every regional station as a pseudo-match.
-3. No fuzzy matching, nearest-neighbour assignment or coordinate-only link is
+   The source station name is recovered from the WFS properties but is never
+   used as basin evidence. Station category/type and service-status attributes
+   are preserved as source metadata. If the ficha does not disclose the
+   required basin/river, the builder does not return every regional station as
+   a pseudo-match.
+3. ANA Pfafstetter AOIs are proposed only when a central-ficha basin name
+   exactly matches an ANA hydrographic-unit name after accent/label
+   normalization. Duplicate basin names stay ambiguous and no polygon-to-plant
+   link is inferred. A Pfafstetter code and hydrological connectivity must be
+   confirmed before using the AOI for station selection or spatial aggregation.
+4. No fuzzy matching, nearest-neighbour assignment or coordinate-only link is
    used. A candidate remains `CANDIDATE_NOT_LINKED` until the institutional
    crosswalk has `status=VALIDATED`, a crosswalk ID/version, evidence
    reference, reviewer and review date, and passes the shared validator.
-4. A station-to-basin edge alone is not a station-to-central edge. A valid
+5. A station-to-basin edge alone is not a station-to-central edge. A valid
    station-to-basin edge must be paired with a validated basin-to-plant edge,
    or a direct validated station-to-plant edge, to become linked.
-5. COES caudal must be classified as the right physical point (intake, natural
+6. COES caudal must be classified as the right physical point (intake, natural
    flow, turbine flow, discharge, etc.) and placed upstream/downstream relative
    to the plant before it is a hydrological predictor. COES volume must be
    verified as reservoir storage and its Hm3 semantics checked.
-6. ANA/SNIRH/ONRH observations, SENAMHI station observations, COES SICOES
+7. ANA/SNIRH/ONRH observations, SENAMHI station observations, COES SICOES
    measurements, PISCOp precipitation and ERA5-Land reanalysis remain distinct
    product classes. PISCO-ARNOVIC is modelled hydrology, not gauged discharge.
-7. Each eventual model feature still requires event time, available-at time,
+8. Each eventual model feature still requires event time, available-at time,
    units, quality control, coverage, rights/reuse terms and forecast-origin
    availability. A historical observation on or after the prediction origin
    cannot be silently used as a forecast covariate.
