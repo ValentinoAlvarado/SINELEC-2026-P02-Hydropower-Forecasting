@@ -68,35 +68,55 @@ def audit_readiness() -> dict[str, Any]:
     raw_assets = discover_bronze_assets(ROOT)
 
     silver_assets: list[dict[str, Any]] = []
-    silver_root = ROOT / "data" / "interim" / "multisource"
+    silver_root = ROOT / "data" / "interim"
     if silver_root.exists():
-        for sidecar_path in silver_root.rglob("*.manifest.json"):
+        for sidecar_path in sorted(silver_root.rglob("*.manifest.json")):
             sidecar = _load_json(sidecar_path)
             if not sidecar or not sidecar.get("source_id"):
                 continue
-            relative_output = sidecar.get("output")
-            output_path = Path(relative_output) if relative_output else sidecar_path.with_name(
+            output_record = sidecar.get("output")
+            if isinstance(output_record, dict):
+                relative_output = output_record.get("path")
+                expected_output_sha = output_record.get("sha256")
+            else:
+                relative_output = output_record
+                expected_output_sha = sidecar.get("output_sha256")
+            output_path = Path(str(relative_output)) if relative_output else sidecar_path.with_name(
                 sidecar_path.name.removesuffix(".manifest.json") + ".csv"
             )
             if not output_path.is_absolute():
                 output_path = ROOT / output_path
+            recipe_inputs = ((sidecar.get("recipe") or {}).get("inputs") or [])
+            expected_raw_hashes = {
+                str(item.get("raw_sha256") or "").lower()
+                for item in recipe_inputs if isinstance(item, dict)
+            }
+            if sidecar.get("raw_sha256"):
+                expected_raw_hashes.add(str(sidecar["raw_sha256"]).lower())
             raw_hash_exists = any(
                 item["status"] == "ACQUIRED"
-                and item["source_id"] == sidecar["source_id"]
-                and item["sha256"] == sidecar.get("raw_sha256")
+                and item["sha256"] in expected_raw_hashes
                 and item["sha256_pass"]
                 for item in raw_assets
             )
             exists = output_path.is_file()
-            status = "NORMALIZED" if exists and raw_hash_exists else "HOLD"
+            output_sha_ok = (
+                not expected_output_sha
+                or (exists and _sha256(output_path) == str(expected_output_sha).lower())
+            )
+            status = "NORMALIZED" if exists and output_sha_ok and raw_hash_exists else "HOLD"
             silver_assets.append({
                 "asset_type": "SILVER",
                 "source_id": sidecar["source_id"],
+                "dataset_id": sidecar.get("dataset_id"),
                 "sidecar": sidecar_path.resolve().relative_to(ROOT).as_posix(),
-                "output": output_path.resolve().relative_to(ROOT).as_posix() if output_path.is_relative_to(ROOT) else str(output_path),
+                "output": output_path.resolve().relative_to(ROOT).as_posix()
+                    if output_path.is_relative_to(ROOT) else str(output_path),
                 "output_present": exists,
+                "output_sha256_pass": bool(output_sha_ok),
                 "bronze_hash_verified": raw_hash_exists,
-                "quality_status": sidecar.get("quality_status", "NOT_REPORTED"),
+                "quality_status": sidecar.get("quality_status")
+                    or sidecar.get("scientific_gate", "NOT_REPORTED"),
                 "status": status,
             })
 
@@ -175,7 +195,10 @@ def audit_readiness() -> dict[str, Any]:
             for token in tokens
         )]
         source_silver = [item for item in silver_assets if any(
-            token in item["source_id"].casefold() for token in tokens
+            token == str(item.get("source_id") or "").casefold()
+            or token == str(item.get("dataset_id") or "").casefold()
+            or token in str(item.get("source_id") or "").casefold()
+            for token in tokens
         )]
         if source_raw and all(item["status"] == "ACQUIRED" for item in source_raw):
             acquisition_status = "ACQUIRED"
