@@ -947,7 +947,6 @@ class ProgressReporter:
     def emit(
         self,
         event: str,
-        *,
         phase: str,
         message: str,
         current: int | None = None,
