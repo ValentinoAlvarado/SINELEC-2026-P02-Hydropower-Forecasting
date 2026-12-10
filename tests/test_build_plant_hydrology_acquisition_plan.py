@@ -156,6 +156,7 @@ def run(tmp_path: Path, crosswalk=None):
         hydro_dir=hydro,
         ana_dir=ana,
         senamhi_dir=senamhi,
+        ana_basin_catalog_path=ana / "hydrographic_units/ana_hydrographic_units_idep_candidate_catalog.csv",
         crosswalk_path=crosswalk_path,
         sicoes_profiles_path=sicoes_path,
         sicoes_profiles_manifest_path=sicoes_manifest,

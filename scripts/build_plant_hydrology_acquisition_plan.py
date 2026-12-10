@@ -1035,7 +1035,7 @@ def build_plan(
             ),
             ("streamflow_daily", "REQUIRED", "ANA + COES SICOES", "CANDIDATE_FOUND" if caudal_candidates or streamflow_station_candidates else "HOLD_NO_CENTRAL_SPECIFIC_CANDIDATE"),
             ("reservoir_volume_daily", "CONDITIONAL" if reservoir_required else "UNRESOLVED" if reservoir_unknown else "NOT_INDICATED_BY_CURRENT_TECHNICAL_FICHA", "COES SICOES + ANA/OPERATOR", "CANDIDATE_FOUND" if volume_candidates else "HOLD_NO_CENTRAL_SPECIFIC_CANDIDATE"),
-            ("reservoir_level_daily", "CONDITIONAL" if reservoir_required else "UNRESOLVED" if reservoir_unknown else "NOT_INDICATED_BY_CURRENT_TECHNICAL_FICHA", "ANA/SNIRH + OPERATOR", "STATION_TYPE_CANDIDATE_ONLY" if river_level_station_candidates else "HOLD_NO_CENTRAL_SPECIFIC_CANDIDATE"),
+            ("reservoir_level_daily", "CONDITIONAL" if reservoir_required else "UNRESOLVED" if reservoir_unknown else "NOT_INDICATED_BY_CURRENT_TECHNICAL_FICHA", "ANA/SNIRH + OPERATOR", "RESERVOIR_LEVEL_STATION_TYPE_CANDIDATE_SERIES_NOT_ACQUIRED" if reservoir_level_station_candidates else "HOLD_NO_CENTRAL_SPECIFIC_CANDIDATE"),
             ("precipitation_daily", "REQUIRED", "SENAMHI + PISCOp", "PLUVIOMETRIC_STATION_TYPE_CANDIDATE_SERIES_NOT_ACQUIRED" if pluviometric_candidates else "HOLD_BASIN_OR_STATION_LINK_REQUIRED"),
             ("temperature_daily", "REQUIRED", "SENAMHI + ERA5-Land", "STATION_TYPE_CANDIDATE_FOUND_SERIES_NOT_ACQUIRED" if meteorological_candidates else "HOLD_BASIN_OR_STATION_LINK_REQUIRED"),
         ]
