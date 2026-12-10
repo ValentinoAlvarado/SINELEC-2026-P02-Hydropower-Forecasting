@@ -22,7 +22,7 @@ acquisition = [
   "cdsapi>=0.7.7",
   "netCDF4>=1.7.2",
 ]
-excel-ingestion = ["python-calamine>=0.10.0"]
+excel-ingestion = ["python-calamine>=0.9.1,<1"]
 hydromet = [
   "xarray>=2025.1",
   "netCDF4>=1.7.2",
