@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pandas as pd
@@ -110,3 +112,20 @@ def test_rebuild_rejects_lineage_for_different_original_profile(tmp_path: Path):
         rebuild_profiles_from_lineage(
             profiles_path, lineage_path, report_path, tmp_path / "rebuilt"
         )
+
+
+
+def test_rebuild_cli_imports_when_executed_directly(tmp_path: Path):
+    repository_root = Path(__file__).resolve().parents[1]
+    script = repository_root / "scripts" / "rebuild_sicoes_profiles_from_preserved_html.py"
+    result = subprocess.run(
+        [sys.executable, str(script), "--help"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "Rebuild SICOES source-native daily profiles" in result.stdout
