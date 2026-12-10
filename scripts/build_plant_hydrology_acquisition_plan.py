@@ -403,31 +403,45 @@ def find_coes_candidates(
     return deduped
 
 
-def station_match_text(row: dict[str, str], system: str) -> str:
-    if system == "ANA":
-        return " ".join(clean(row.get(k)) for k in (
-            "station_name_candidate", "river_candidate", "basin_candidate", "source_properties_json"
-        ))
+def station_hydrographic_metadata_text(row: dict[str, str], system: str) -> str:
+    """Only use explicit basin/river fields; station name similarity is not basin evidence."""
+    values = [clean(row.get("river_candidate")), clean(row.get("basin_candidate"))]
     props = parse_json(row.get("source_properties_json"))
-    return " ".join([
-        clean(row.get("station_name_candidate")),
-        clean(row.get("station_code_candidate")),
-        " ".join(clean(v) for v in props.values() if isinstance(v, (str, int, float))),
-    ])
+    hydro_keys = (
+        "rio", "river", "cuenca", "basin", "subcuenca", "coduh",
+        "unidad hidrografica", "unidad hidrogeografica", "hydrographic unit",
+    )
+    for key, value in props.items():
+        key_normalized = fold(key)
+        if any(term in key_normalized for term in hydro_keys) and isinstance(value, (str, int, float)):
+            values.append(clean(value))
+    return " ".join(value for value in values if value)
 
 
 def classify_station_candidate(row: dict[str, str], system: str) -> str:
     props = parse_json(row.get("source_properties_json"))
+    typed_properties = [
+        clean(value)
+        for key, value in props.items()
+        if any(token in fold(key) for token in (
+            "tipo", "type", "subtipo", "subtype", "clase", "class",
+            "variable", "parametro", "elemento",
+        )) or fold(key).startswith("tip ")
+        if isinstance(value, (str, int, float))
+    ]
     raw = " ".join([
         clean(row.get("station_class_candidate")),
         clean(row.get("source_station_type")),
         clean(row.get("source_station_subtype")),
-        clean(row.get("station_name_candidate")),
-        " ".join(clean(value) for value in props.values() if isinstance(value, (str, int, float))),
+        " ".join(typed_properties),
     ])
     value = fold(raw)
-    if any(term in value for term in ("hydrometric", "hidrometric", "limnimetric", "limnigrafic", "aforo")):
-        return "hydrometric"
+    if any(term in value for term in ("limnimetric", "limnimetrica", "limnigrafic", "limnigrafica")):
+        return "river_level_station_type_candidate"
+    if any(term in value for term in ("aforo", "gauging discharge", "discharge gauging")):
+        return "streamflow_station_type_candidate"
+    if any(term in value for term in ("hydrometric", "hidrometric", "hidrometrica", "hidrologic", "hidrologica")):
+        return "hydrometric_station_type_unresolved"
     if any(term in value for term in ("pluviometric", "pluviometr", "pluviografic", "rain gauge", "precipitation station")):
         return "pluviometric"
     if any(term in value for term in ("meteorological", "meteorologica", "climatic", "climatica")):
@@ -449,7 +463,7 @@ def find_station_candidates(
     river_keys = {fold(value) for value in river_names if fold(value)}
     for system, stations in (("ANA", ana), ("SENAMHI", senamhi)):
         for row in stations:
-            text = station_match_text(row, system)
+            text = station_hydrographic_metadata_text(row, system)
             hits = [value for value in basin_names if fold(value) and contains_exact_phrase(text, fold(value))]
             hits += [value for value in river_names if fold(value) and contains_exact_phrase(text, fold(value))]
             # Also support exact structured ANA fields (which may not be phrase-delimited).
@@ -569,9 +583,10 @@ def build_plan(
         volume_candidates = [row for row in coes if row["variable_candidate"] == "volumen"]
         ana_candidates = [row for row in stations if row["source_system"] == "ANA"]
         senamhi_candidates = [row for row in stations if row["source_system"] == "SENAMHI"]
-        ana_hydrometric = [row for row in ana_candidates if row["variable_candidate"] == "hydrometric"]
-        senamhi_hydrometric = [row for row in senamhi_candidates if row["variable_candidate"] == "hydrometric"]
-        pluviometric_candidates = [row for row in stations if row["variable_candidate"] in {"pluviometric", "meteorological_station_type_candidate"}]
+        hydrometric_unresolved = [row for row in stations if row["variable_candidate"] == "hydrometric_station_type_unresolved"]
+        streamflow_station_candidates = [row for row in stations if row["variable_candidate"] == "streamflow_station_type_candidate"]
+        river_level_station_candidates = [row for row in stations if row["variable_candidate"] == "river_level_station_type_candidate"]
+        pluviometric_candidates = [row for row in stations if row["variable_candidate"] == "pluviometric"]
         meteorological_candidates = [row for row in stations if row["variable_candidate"] == "meteorological_station_type_candidate"]
         approved_any = sum(row["candidate_status"] == "VALIDATED_CROSSWALK" for row in candidates)
         profile_name = profile["hydraulic_profile"]
@@ -596,8 +611,9 @@ def build_plan(
             "coes_volumen_point_candidates": len(volume_candidates),
             "ana_station_candidates": len(ana_candidates),
             "senamhi_station_candidates": len(senamhi_candidates),
-            "ana_hydrometric_station_candidates": len(ana_hydrometric),
-            "senamhi_hydrometric_station_candidates": len(senamhi_hydrometric),
+            "hydrometric_station_type_unresolved_candidates": len(hydrometric_unresolved),
+            "streamflow_station_type_candidates": len(streamflow_station_candidates),
+            "river_level_station_type_candidates": len(river_level_station_candidates),
             "meteorological_station_type_candidates": len(meteorological_candidates),
             "pluviometric_station_type_candidates": len(pluviometric_candidates),
             "validated_crosswalk_links_in_candidates": approved_any,
@@ -618,10 +634,10 @@ def build_plan(
 
         requirement_specs = [
             ("target_daily_generation_mwh", "REQUIRED", "COES", "HOLD_COHORT_AND_GENERATION_IDENTITY_CROSSWALK"),
-            ("streamflow_daily", "REQUIRED", "ANA + COES SICOES", "CANDIDATE_FOUND" if caudal_candidates or ana_hydrometric or senamhi_hydrometric else "HOLD_NO_CENTRAL_SPECIFIC_CANDIDATE"),
+            ("streamflow_daily", "REQUIRED", "ANA + COES SICOES", "CANDIDATE_FOUND" if caudal_candidates or streamflow_station_candidates else "HOLD_NO_CENTRAL_SPECIFIC_CANDIDATE"),
             ("reservoir_volume_daily", "CONDITIONAL" if reservoir_required else "UNRESOLVED" if reservoir_unknown else "NOT_INDICATED_BY_CURRENT_TECHNICAL_FICHA", "COES SICOES + ANA/OPERATOR", "CANDIDATE_FOUND" if volume_candidates else "HOLD_NO_CENTRAL_SPECIFIC_CANDIDATE"),
-            ("reservoir_level_daily", "CONDITIONAL" if reservoir_required else "UNRESOLVED" if reservoir_unknown else "NOT_INDICATED_BY_CURRENT_TECHNICAL_FICHA", "ANA/SNIRH + OPERATOR", "CANDIDATE_FOUND" if ana_hydrometric or senamhi_hydrometric else "HOLD_NO_CENTRAL_SPECIFIC_CANDIDATE"),
-            ("precipitation_daily", "REQUIRED", "SENAMHI + PISCOp", "STATION_TYPE_CANDIDATE_FOUND_SERIES_NOT_ACQUIRED" if pluviometric_candidates else "HOLD_BASIN_OR_STATION_LINK_REQUIRED"),
+            ("reservoir_level_daily", "CONDITIONAL" if reservoir_required else "UNRESOLVED" if reservoir_unknown else "NOT_INDICATED_BY_CURRENT_TECHNICAL_FICHA", "ANA/SNIRH + OPERATOR", "STATION_TYPE_CANDIDATE_ONLY" if river_level_station_candidates else "HOLD_NO_CENTRAL_SPECIFIC_CANDIDATE"),
+            ("precipitation_daily", "REQUIRED", "SENAMHI + PISCOp", "PLUVIOMETRIC_STATION_TYPE_CANDIDATE_SERIES_NOT_ACQUIRED" if pluviometric_candidates else "HOLD_BASIN_OR_STATION_LINK_REQUIRED"),
             ("temperature_daily", "REQUIRED", "SENAMHI + ERA5-Land", "STATION_TYPE_CANDIDATE_FOUND_SERIES_NOT_ACQUIRED" if meteorological_candidates else "HOLD_BASIN_OR_STATION_LINK_REQUIRED"),
         ]
         for variable, necessity, priority, status in requirement_specs:
@@ -637,9 +653,9 @@ def build_plan(
                 "alternative_sources": spec["alternatives"],
                 "central_specific_status": status,
                 "candidate_count": (
-                    len(caudal_candidates) + len(ana_hydrometric) + len(senamhi_hydrometric) if variable == "streamflow_daily" else
+                    len(caudal_candidates) + len(streamflow_station_candidates) if variable == "streamflow_daily" else
                     len(volume_candidates) if variable == "reservoir_volume_daily" else
-                    len(ana_hydrometric) + len(senamhi_hydrometric) if variable == "reservoir_level_daily" else
+                    len(river_level_station_candidates) if variable == "reservoir_level_daily" else
                     len(pluviometric_candidates) if variable == "precipitation_daily" else
                     len(meteorological_candidates) if variable == "temperature_daily" else 0
                 ),
