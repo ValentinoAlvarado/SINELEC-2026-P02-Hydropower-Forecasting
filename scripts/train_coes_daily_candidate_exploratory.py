@@ -200,17 +200,27 @@ def chronological_split(
 ) -> tuple[pd.DataFrame, pd.DataFrame, str]:
     if not 0.05 <= test_fraction <= 0.4:
         raise ValueError("test_fraction must be between 0.05 and 0.40.")
-    dates = pd.DatetimeIndex(sorted(examples["target_date"].dropna().unique()))
-    if len(dates) < 30:
-        raise ValueError("At least 30 distinct target dates are required for temporal holdout.")
-    split_index = max(1, int(np.floor(len(dates) * (1 - test_fraction))))
-    cutoff = pd.Timestamp(dates[split_index])
-    train = examples.loc[examples["target_date"] < cutoff].copy()
-    test = examples.loc[examples["target_date"] >= cutoff].copy()
+    origins = pd.DatetimeIndex(
+        sorted(examples["forecast_origin_date"].dropna().unique())
+    )
+    if len(origins) < 30:
+        raise ValueError("At least 30 distinct forecast origins are required for temporal holdout.")
+    split_index = max(1, int(np.floor(len(origins) * (1 - test_fraction))))
+    cutoff = pd.Timestamp(origins[split_index])
+
+    # At fit cutoff, only labels whose target dates are already before the
+    # cutoff may enter training. Holdout forecasts are issued at or after it.
+    train = examples.loc[
+        (examples["forecast_origin_date"] < cutoff)
+        & (examples["target_date"] < cutoff)
+    ].copy()
+    test = examples.loc[examples["forecast_origin_date"] >= cutoff].copy()
     if train.empty or test.empty:
         raise ValueError("Chronological split produced an empty train or test partition.")
-    if train["target_date"].max() >= test["target_date"].min():
-        raise ValueError("Chronological target-date separation failed.")
+    if train["target_date"].max() >= cutoff:
+        raise ValueError("Training labels were not fully available before model-fit cutoff.")
+    if test["forecast_origin_date"].min() < cutoff:
+        raise ValueError("Test forecast origins precede the model-fit cutoff.")
     if (train["forecast_origin_date"] >= train["target_date"]).any():
         raise ValueError("Training examples contain an invalid forecast origin.")
     if (test["forecast_origin_date"] >= test["target_date"]).any():
