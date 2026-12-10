@@ -88,3 +88,25 @@ parameter/filter used to export the CSV. It must explicitly state:
 Until all five are evidenced for the actual export configuration, keep
 target_semantics=UNVERIFIED_SOURCE_NATIVE_VALUES,
 daily_mwh_aggregation=NOT_AUTHORIZED and training_authorized=false.
+
+## Follow-up residual check from the 2026-11 operator audit
+
+The operator evaluated all 3,879 profiles with positive portal-reported totals
+using the absolute residual R = abs(sum(H1..H96) - 4 * reported_total).
+All 3,879 were at or below 0.05; the largest observed residual was 0.027.
+No positive-total profile exceeded 0.05.
+
+This result changes the interpretation of the 114 ratio outliers: they are
+outliers only under the narrow ratio tolerance (4 ± 0.001), not under the
+provisional absolute-residual screen. Their observed residuals are compatible
+with a hypothetical three-decimal rounding envelope:
+96 * 0.0005 + 4 * 0.0005 = 0.05.
+
+That envelope is not an approved metrological tolerance. The source export's
+actual decimal resolution and number-format convention still need documentary
+confirmation. Do not mark these profiles as physically validated.
+
+Related result: docs/SICOES_DAILY_TARGET_AVAILABILITY_AUDIT.md.
+Next task: run scripts/audit_sicoes_daily_target_availability.py against the
+already-acquired daily profiles to quantify total-field coverage by exact
+measurement-point/company/central/unit series.
