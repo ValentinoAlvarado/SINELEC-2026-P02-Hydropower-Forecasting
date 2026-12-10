@@ -9,14 +9,22 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import sys
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+# Direct execution (python scripts/<name>.py) puts only the scripts directory
+# at sys.path[0]. Add the repository and src roots before project imports so
+# both the scripts namespace and hydropower_forecasting package resolve.
+for import_root in (ROOT, ROOT / "src"):
+    resolved_import_root = str(import_root)
+    if resolved_import_root not in sys.path:
+        sys.path.insert(0, resolved_import_root)
 
 import pandas as pd
 
 from hydropower_forecasting.sources.coes_sicoes_html import parse_sicoes_meter_html
 from scripts.build_sicoes_hydro_daily_profiles import IDENTITY, build_daily_profiles
-
-ROOT = Path(__file__).resolve().parents[1]
 PROFILE_TOTAL = "reported_total_energy_active_mwh"
 LINEAGE_ALLOWED = {
     "SOURCE_HTML_TOTAL_PRESENT",
