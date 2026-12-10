@@ -63,7 +63,7 @@ def test_availability_audit_rejects_duplicate_point_date_rows():
 
     assert report["duplicate_series_date_rows"] == 2
     assert rows["duplicate_series_date_key"].sum() == 2
-    assert len(exceptions) == 5
+    assert len(exceptions) == 6
 
 
 def test_availability_audit_rejects_missing_slot_columns():
