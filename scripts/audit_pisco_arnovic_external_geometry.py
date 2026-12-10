@@ -47,7 +47,7 @@ def geometry_endpoints(blob: bytes) -> list[tuple[float, float]]:
     except ImportError as exc:
         raise RuntimeError(
             "Shapely is required for geometry validation. Install the hydromet extra: "
-            "python -m pip install -e ".[hydromet]""
+            'python -m pip install -e ".[hydromet]"'
         ) from exc
     geometry = wkb.loads(blob[gpkg_wkb_offset(blob):])
     lines = list(geometry.geoms) if hasattr(geometry, "geoms") else [geometry]
