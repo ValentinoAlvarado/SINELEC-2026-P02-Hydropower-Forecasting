@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from hydropower_forecasting.models.timeseries_trainer import (  # noqa: E402
     TimeSeriesExperimentError,
+    aggregate_required_horizon_statuses,
     is_common_horizon_support_error,
     load_config,
     predeclared_horizons,
@@ -140,12 +141,7 @@ def main() -> int:
                     else:
                         optional_results.append(run_result)
 
-            required_statuses = [item.get("status") for item in horizon_results]
-            overall_status = (
-                "COMPLETED" if all(status == "COMPLETED" for status in required_statuses)
-                else "HOLD" if any(status == "HOLD" for status in required_statuses)
-                else "FAIL"
-            )
+            overall_status = aggregate_required_horizon_statuses(horizon_results)
             optional_complete = all(
                 item.get("status") == "COMPLETED" for item in optional_results
             ) if optional_results else True

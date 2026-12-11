@@ -14,6 +14,7 @@ from hydropower_forecasting.models.timeseries_trainer import (
     _select_common_origin_holdout,
     _require_cuda,
     _resolve_model_hyperparameters,
+    aggregate_required_horizon_statuses,
     is_common_horizon_support_error,
     predeclared_horizons,
     quality_control_panel,
@@ -238,6 +239,28 @@ def test_cuda_preflight_accepts_one_visible_cuda_device():
             return 1
 
     _require_cuda(_TorchRuntime(_CudaReady()), "Chronos2")
+
+
+@pytest.mark.parametrize(
+    ("statuses", "expected"),
+    [
+        (["COMPLETED", "COMPLETED"], "COMPLETED"),
+        (["HOLD", "HOLD"], "HOLD"),
+        (["BLOCKED", "BLOCKED"], "BLOCKED"),
+        (["COMPLETED", "BLOCKED"], "BLOCKED"),
+        (["FAIL", "BLOCKED"], "FAIL"),
+    ],
+)
+def test_required_horizon_status_aggregation_preserves_hold_blocked_and_fail(
+    statuses, expected
+):
+    results = [{"status": status} for status in statuses]
+    assert aggregate_required_horizon_statuses(results) == expected
+
+
+def test_required_horizon_status_aggregation_rejects_empty_results():
+    with pytest.raises(TimeSeriesExperimentError, match="At least one required horizon"):
+        aggregate_required_horizon_statuses([])
 
 
 def test_15min_autogluon_profile_uses_chronos_candidates_and_weighted_ensemble():

@@ -1064,6 +1064,22 @@ OPTIONAL_HORIZON_SUPPORT_ERROR_TOKENS = (
 )
 
 
+def aggregate_required_horizon_statuses(results: list[dict[str, Any]]) -> str:
+    """Aggregate required-horizon outcomes without hiding scientific or runtime blockers."""
+    if not results:
+        raise TimeSeriesExperimentError("At least one required horizon result is required.")
+    statuses = [str(item.get("status", "BLOCKED")).upper() for item in results]
+    if all(status == "COMPLETED" for status in statuses):
+        return "COMPLETED"
+    if any(status == "FAIL" for status in statuses):
+        return "FAIL"
+    if any(status == "BLOCKED" for status in statuses):
+        return "BLOCKED"
+    if any(status == "HOLD" for status in statuses):
+        return "HOLD"
+    return "BLOCKED"
+
+
 def is_common_horizon_support_error(error: BaseException) -> bool:
     """Return whether a longer common evaluation window is unsupported by the panel."""
     message = str(error)
