@@ -210,6 +210,12 @@ def run_coes_interval_workflow(
                     "--config", str(silver_config_path),
                     "--root", str(root),
                 ], root)
+                silver_result["status"] = (
+                    "BUILT"
+                    if int(silver_result.get("duplicate_timestamp_count", -1)) == 0
+                    and int(silver_result.get("cadence_error_count", -1)) == 0
+                    else "REVIEW"
+                )
     else:
         raw_hashes = {}
         if run_bronze:
