@@ -1,0 +1,483 @@
+"""Run the P02 local data-preparation pipeline from restored source artifacts.
+
+This command restores the latest successful GitHub Actions artifacts (unless
+--skip-restore), builds candidate basin/station relations, processes large
+NetCDFs into year-partitioned Parquet, audits SICOES and network topology, and
+writes a machine-readable list of genuinely missing external observations.
+
+It never trains models, reconstructs untyped SICOES intervals, fabricates
+station observations, or upgrades candidate crosswalks to VALIDATED.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+REPOSITORY = "ValentinoAlvarado/SINELEC-2026-P02-Hydropower-Forecasting"
+BRANCH = "feature/coes-meter-export-ingestion-gate"
+OUTPUT = ROOT / "outputs" / "p02_local_data_pipeline"
+PROFILE = ROOT / "data/interim/coes/sicoes_probe/coes_sicoes_daily_source_profiles.csv"
+REGISTER = ROOT / "data/reference/required_external_data_register.csv"
+
+
+def _json_write(path: Path, payload: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def _last_lines(path: Path, count: int = 30) -> list[str]:
+    if not path.is_file():
+        return []
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    return lines[-count:]
+
+
+def run_stage(
+    name: str,
+    command: list[str],
+    *,
+    timeout_seconds: int = 21_600,
+    environment: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    log_path = OUTPUT / "logs" / f"{name}.log"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    started = time.monotonic()
+    stage: dict[str, Any] = {
+        "name": name,
+        "command": command,
+        "started_at_utc": datetime.now(UTC).isoformat(),
+        "log": str(log_path.relative_to(ROOT)),
+    }
+    env = os.environ.copy()
+    env["PYTHONUTF8"] = "1"
+    if environment:
+        env.update(environment)
+    try:
+        with log_path.open("w", encoding="utf-8") as log:
+            process = subprocess.run(
+                command,
+                cwd=ROOT,
+                env=env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                check=False,
+                text=True,
+                timeout=timeout_seconds,
+            )
+        stage["return_code"] = process.returncode
+        stage["status"] = "SUCCESS" if process.returncode == 0 else "FAILED"
+    except subprocess.TimeoutExpired:
+        stage["return_code"] = 124
+        stage["status"] = "TIMEOUT"
+    except OSError as exc:
+        stage["return_code"] = 127
+        stage["status"] = "FAILED_TO_START"
+        stage["error"] = f"{type(exc).__name__}: {exc}"
+    stage["elapsed_seconds"] = round(time.monotonic() - started, 3)
+    stage["finished_at_utc"] = datetime.now(UTC).isoformat()
+    stage["log_tail"] = _last_lines(log_path)
+    print(
+        f"[{stage['status']}] {name} ({stage['elapsed_seconds']:.1f}s) "
+        f"-> {stage['log']}",
+        flush=True,
+    )
+    return stage
+
+
+def skipped_stage(name: str, reason: str) -> dict[str, Any]:
+    print(f"[SKIPPED] {name}: {reason}", flush=True)
+    return {"name": name, "status": "SKIPPED", "reason": reason}
+
+
+def _latest(pattern: str, directory: Path) -> Path | None:
+    if not directory.is_dir():
+        return None
+    matches = sorted(
+        directory.glob(pattern),
+        key=lambda path: path.stat().st_mtime,
+        reverse=True,
+    )
+    return matches[0] if matches else None
+
+
+def assess_missing_data() -> dict[str, Any]:
+    with REGISTER.open("r", encoding="utf-8-sig", newline="") as stream:
+        requirements = list(csv.DictReader(stream))
+
+    ana_root = ROOT / "data/raw/external/ana_snirh"
+    sen_root = ROOT / "data/raw/external/senamhi_hydrometeorology"
+    ana_obs = list(ana_root.glob("**/*.csv")) if ana_root.exists() else []
+    senamhi_obs = list(sen_root.glob("**/*.csv")) if sen_root.exists() else []
+    coes_hydro_root = ROOT / "data/interim/coes/hydrology_daily"
+    coes_hydro = [
+        path for path in coes_hydro_root.glob("**/*")
+        if path.is_file()
+    ] if coes_hydro_root.exists() else []
+    ana_inventory = _latest("ana_station_candidates_*.csv", ROOT / "data/interim/ana")
+    sen_inventory = _latest("senamhi_station_candidates_*.csv", ROOT / "data/interim/senamhi")
+    profile_exists = PROFILE.is_file()
+    crosswalk = ROOT / "data/interim/institutional_crosswalk/institutional_crosswalk.csv"
+    validated_crosswalks = 0
+    if crosswalk.is_file():
+        try:
+            with crosswalk.open("r", encoding="utf-8-sig", newline="") as stream:
+                validated_crosswalks = sum(
+                    str(row.get("status", "")).strip().upper() == "VALIDATED"
+                    for row in csv.DictReader(stream)
+                )
+        except (OSError, csv.Error):
+            validated_crosswalks = 0
+
+    coes_cookie = bool(os.getenv("COES_COOKIE", "").strip())
+    coes_companies = bool(os.getenv("COES_COMPANIES", "").strip())
+    cds_credentials = bool(
+        os.getenv("CDSAPI_URL", "").strip() and os.getenv("CDSAPI_KEY", "").strip()
+    )
+    status_overrides = {
+        "REQ-001": (
+            "SICOES_PROFILE_CANDIDATES_PRESENT_TARGET_SEMANTICS_UNVERIFIED"
+            if profile_exists else "MISSING"
+        ),
+        "REQ-002": "OBSERVED_EXPORT_PRESENT_REQUIRES_VALIDATION" if ana_obs else (
+            "STATION_INVENTORY_ONLY_NO_OBSERVED_SERIES"
+        ),
+        "REQ-003": "OBSERVED_EXPORT_PRESENT_REQUIRES_VALIDATION" if ana_obs else (
+            "STATION_INVENTORY_ONLY_NO_LEVEL_SERIES"
+        ),
+        "REQ-004": "HYDROLOGY_EXPORT_FILES_PRESENT_REQUIRES_RECONCILIATION" if coes_hydro else (
+            "NO_HISTORICAL_HYDROLOGY_EXPORT"
+        ),
+        "REQ-005": "OBSERVED_EXPORT_PRESENT_REQUIRES_VALIDATION" if senamhi_obs else (
+            "STATION_INVENTORY_ONLY_NO_OBSERVED_SERIES"
+        ),
+        "REQ-006": "OBSERVED_EXPORT_PRESENT_REQUIRES_VALIDATION" if senamhi_obs else (
+            "STATION_INVENTORY_ONLY_NO_TEMPERATURE_SERIES"
+        ),
+        "REQ-007": "VALIDATED_CROSSWALK_ROWS_PRESENT_REVIEW_REQUIRED" if validated_crosswalks else (
+            "CANDIDATE_IDENTITIES_ONLY_NO_VALIDATED_CROSSWALK"
+        ),
+        "REQ-008": "VALIDATED_CROSSWALK_ROWS_PRESENT_REVIEW_REQUIRED" if validated_crosswalks else (
+            "OFFICIAL_BASIN_POLYGONS_ONLY_NO_PLANT_LINK"
+        ),
+        "REQ-009": "COMID_CROSSWALK_REVIEW_REQUIRED" if (
+            OUTPUT / "pisco_arnovic_network/network_topology_audit.json"
+        ).is_file() else "NETWORK_AUDIT_NOT_BUILT_NO_COMID_CROSSWALK",
+        "REQ-011": "PISCO_RAW_ACQUIRED_LICENCE_AND_VINTAGE_HOLD" if (
+            ROOT / "data/manifests/pisco/piscop_v3_daily.json"
+        ).is_file() else "PISCO_RAW_MISSING",
+        "REQ-012": "CDS_CREDENTIALS_AVAILABLE_TERMS_AND_AOI_REVIEW_REQUIRED" if cds_credentials else (
+            "CDS_TOKEN_AND_TERMS_REQUIRED"
+        ),
+        "REQ-014": "OPERATIONAL_EXPORT_FILES_PRESENT_REQUIRES_VALIDATION" if (
+            (ROOT / "data/raw/coes/operational").exists()
+            and any((ROOT / "data/raw/coes/operational").rglob("*"))
+        ) else "NO_HISTORICAL_OPERATIONAL_EXPORT",
+        "REQ-015": "RESERVOIR_SCHEDULE_FILES_PRESENT_REQUIRES_VALIDATION" if (
+            (ROOT / "data/raw/coes/reservoir_schedules").exists()
+            and any((ROOT / "data/raw/coes/reservoir_schedules").rglob("*"))
+        ) else "NO_ARCHIVED_RESERVOIR_SCHEDULE",
+    }
+    if not coes_cookie:
+        status_overrides["REQ-001"] = (
+            "SICOES_PROFILE_CANDIDATES_PRESENT_REFRESH_REQUIRES_COES_COOKIE"
+            if profile_exists else "COES_COOKIE_REQUIRED"
+        )
+    elif not coes_companies:
+        status_overrides["REQ-001"] = "COES_COOKIE_PRESENT_NUMERIC_COMPANY_FILTER_STILL_REQUIRED"
+    if not coes_companies:
+        status_overrides["REQ-007"] = "COES_NUMERIC_COMPANY_ID_MAPPING_REQUIRED"
+
+    for row in requirements:
+        row["local_status"] = status_overrides.get(row["requirement_id"], "REVIEW_REQUIRED")
+        row["local_evidence"] = json.dumps({
+            "ANA_station_inventory": str(ana_inventory) if ana_inventory else None,
+            "SENAMHI_station_inventory": str(sen_inventory) if sen_inventory else None,
+            "COES_SICOES_profile_file": str(PROFILE) if profile_exists else None,
+            "validated_crosswalk_rows": validated_crosswalks,
+            "ANA_observation_csv_count": len(ana_obs),
+            "SENAMHI_observation_csv_count": len(senamhi_obs),
+            "COES_hydrology_export_file_count": len(coes_hydro),
+        }, ensure_ascii=False)
+    return {
+        "created_at_utc": datetime.now(UTC).isoformat(),
+        "requirements": requirements,
+        "ana_observation_export_count": len(ana_obs),
+        "senamhi_observation_export_count": len(senamhi_obs),
+        "coes_hydrology_export_count": len(coes_hydro),
+        "ana_station_inventory_present": ana_inventory is not None,
+        "senamhi_station_inventory_present": sen_inventory is not None,
+        "sicoes_profiles_present": profile_exists,
+        "validated_crosswalk_rows": validated_crosswalks,
+        "coes_cookie_configured": coes_cookie,
+        "coes_company_filter_configured": coes_companies,
+        "cds_credentials_configured": cds_credentials,
+        "gold_authorized": False,
+        "training_authorized": False,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--skip-restore", action="store_true")
+    parser.add_argument("--skip-heavy", action="store_true", help="Skip full-resolution PISCO/ARNOVIC Parquet materialization.")
+    parser.add_argument("--skip-network", action="store_true")
+    parser.add_argument("--skip-sicoes-audits", action="store_true")
+    parser.add_argument("--keep-artifact-archives", action="store_true")
+    parser.add_argument("--overwrite-conflicting-raw", action="store_true")
+    parser.add_argument("--chunk-days", type=int, default=64)
+    parser.add_argument("--minimum-free-gb", type=float, default=10.0)
+    parser.add_argument("--allow-low-disk", action="store_true")
+    parser.add_argument("--timeout-seconds", type=int, default=21600)
+    args = parser.parse_args(argv)
+
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    disk = shutil.disk_usage(ROOT)
+    free_gb = disk.free / (1024 ** 3)
+    report: dict[str, Any] = {
+        "schema_version": "1.0.0",
+        "repository": REPOSITORY,
+        "branch": BRANCH,
+        "generated_at_utc": datetime.now(UTC).isoformat(),
+        "python_executable": sys.executable,
+        "python_version": sys.version,
+        "disk": {
+            "free_gb_at_start": round(free_gb, 2),
+            "minimum_recommended_gb": args.minimum_free_gb,
+        },
+        "stages": [],
+        "gold_authorized": False,
+        "training_authorized": False,
+    }
+    if free_gb < args.minimum_free_gb:
+        warning = (
+            f"Only {free_gb:.2f} GB free; {args.minimum_free_gb:.2f} GB recommended for artifact "
+            "restore plus full Parquet materialization."
+        )
+        report["disk"]["warning"] = warning
+        print(f"[WARNING] {warning}", file=sys.stderr)
+        if not args.allow_low_disk:
+            report["stages"].append(skipped_stage(
+                "preflight_low_disk",
+                "Use --allow-low-disk only after ensuring sufficient scratch and output storage.",
+            ))
+            report["status"] = "BLOCKED_LOW_DISK"
+            _json_write(OUTPUT / "pipeline_report.json", report)
+            return 2
+
+    python = sys.executable
+    common_timeout = args.timeout_seconds
+    if not args.skip_restore:
+        restore_cmd = [
+            python, "scripts/restore_p02_action_artifacts.py",
+            "--repository", REPOSITORY, "--branch", BRANCH, "--root", str(ROOT),
+            "--timeout", "180",
+        ]
+        if args.keep_artifact_archives:
+            restore_cmd.append("--keep-archives")
+        if args.overwrite_conflicting_raw:
+            restore_cmd.append("--overwrite")
+        report["stages"].append(run_stage(
+            "restore_github_action_artifacts", restore_cmd, timeout_seconds=3600
+        ))
+    else:
+        report["stages"].append(skipped_stage("restore_github_action_artifacts", "--skip-restore"))
+
+    def stage_if(
+        name: str,
+        script: str,
+        *,
+        prerequisites: list[Path] | None = None,
+        extra_args: list[str] | None = None,
+        timeout: int | None = None,
+    ) -> None:
+        missing = [str(path.relative_to(ROOT)) for path in (prerequisites or []) if not path.exists()]
+        if missing:
+            report["stages"].append(skipped_stage(name, f"missing prerequisites: {missing}"))
+            return
+        command = [python, script, *(extra_args or [])]
+        report["stages"].append(run_stage(
+            name, command, timeout_seconds=timeout or common_timeout
+        ))
+
+    layer8_source = ROOT / "data/interim/ana/hydrographic_units/ana_hydrographic_units_idep_candidate_aois.geojson"
+    ana_manifest = ROOT / "data/manifests/ana/ana_hydrographic_units_manifest.json"
+    stage_if(
+        "prepare_ana_layer8_basin_aois",
+        "scripts/build_ana_pfafstetter_basin_aois.py",
+        prerequisites=[layer8_source, ana_manifest],
+    )
+    basin_aois = ROOT / "data/interim/ana/hydrographic_units/ana_pfafstetter_layer8_basin_aois.geojson"
+    ana_station_csv = _latest("ana_station_candidates_*.csv", ROOT / "data/interim/ana")
+    sen_station_csv = _latest("senamhi_station_candidates_*.csv", ROOT / "data/interim/senamhi")
+    candidate_prerequisites = [
+        basin_aois,
+        ana_station_csv or ROOT / "__missing_ana__.csv",
+        sen_station_csv or ROOT / "__missing_senamhi__.csv",
+    ]
+    stage_if(
+        "build_ana_senamhi_station_basin_candidates",
+        "scripts/build_station_basin_candidates.py",
+        prerequisites=candidate_prerequisites,
+    )
+
+    if args.skip_heavy:
+        report["stages"].append(skipped_stage("build_piscop_basin_silver", "--skip-heavy"))
+        report["stages"].append(skipped_stage("build_pisco_arnovic_silver", "--skip-heavy"))
+    else:
+        stage_if(
+            "build_piscop_basin_silver",
+            "scripts/build_piscop_basin_silver_parquet.py",
+            prerequisites=[
+                ROOT / "data/raw/pisco/PISCOp_d_v3.0_1981-2025.nc",
+                ROOT / "data/manifests/pisco/piscop_v3_daily.json",
+                basin_aois,
+            ],
+            extra_args=["--root", str(ROOT), "--chunk-days", str(args.chunk_days)],
+        )
+        stage_if(
+            "build_pisco_arnovic_silver",
+            "scripts/build_pisco_arnovic_silver.py",
+            prerequisites=[
+                ROOT / "data/raw/pisco_arnovic_v1_1/PISCO_ARNOVIC_v1.1.nc",
+                ROOT / "data/manifests/pisco_arnovic/pisco_arnovic_daily.json",
+            ],
+            extra_args=["--root", str(ROOT), "--chunk-days", str(args.chunk_days)],
+        )
+
+    if args.skip_network:
+        report["stages"].append(skipped_stage("audit_pisco_arnovic_network", "--skip-network"))
+    else:
+        stage_if(
+            "audit_pisco_arnovic_network",
+            "scripts/audit_pisco_arnovic_network.py",
+            prerequisites=[
+                ROOT / "data/raw/pisco_arnovic_v1_1/riv_pisco_arnovic_v1.1.gpkg",
+                ROOT / "data/raw/pisco_arnovic_v1_1/cat_pisco_arnovic_v1.1.gpkg",
+            ],
+        )
+
+    stage_if(
+        "audit_coes_static_fichas",
+        "scripts/run_coes_static_ficha_audit.py",
+        prerequisites=[ROOT / "data/raw/coes/technical_sheets"],
+    )
+
+    if args.skip_sicoes_audits:
+        for name in ("audit_sicoes_availability", "audit_sicoes_interval_semantics", "audit_sicoes_missingness"):
+            report["stages"].append(skipped_stage(name, "--skip-sicoes-audits"))
+    elif not PROFILE.is_file():
+        for name in ("audit_sicoes_availability", "audit_sicoes_interval_semantics", "audit_sicoes_missingness"):
+            report["stages"].append(skipped_stage(name, f"missing SICOES profile: {PROFILE}"))
+    else:
+        row_audit = OUTPUT / "sicoes_daily_target_availability"
+        report["stages"].append(run_stage(
+            "audit_sicoes_availability",
+            [
+                python, "scripts/audit_sicoes_daily_target_availability.py",
+                "--input", str(PROFILE), "--output-dir", str(row_audit),
+            ],
+        ))
+        report["stages"].append(run_stage(
+            "audit_sicoes_interval_semantics",
+            [
+                python, "scripts/audit_sicoes_interval_semantics.py",
+                "--input", str(PROFILE),
+                "--output-dir", str(OUTPUT / "sicoes_interval_semantics"),
+            ],
+        ))
+        row_file = row_audit / "sicoes_daily_target_row_audit.csv"
+        stage_if(
+            "audit_sicoes_missingness",
+            "scripts/audit_sicoes_daily_target_missingness.py",
+            prerequisites=[row_file],
+            extra_args=[
+                "--input", str(row_file),
+                "--output-dir", str(OUTPUT / "sicoes_missingness"),
+            ],
+        )
+
+    report["stages"].append(run_stage(
+        "summarize_hydromet_acquisition",
+        [
+            python, "scripts/summarize_hydromet_acquisition.py",
+            "--root", str(ROOT),
+            "--output", str(ROOT / "data/manifests/external/hydromet_acquisition_summary.json"),
+        ],
+    ))
+    report["stages"].append(run_stage(
+        "inventory_local_hydromet_assets",
+        [
+            python, "scripts/inventory_local_hydromet_assets.py",
+            "--root", str(ROOT / "data"),
+            "--root", str(ROOT / "outputs/p02_local_data_pipeline"),
+            "--output", str(OUTPUT / "local_asset_inventory.json"),
+        ],
+    ))
+
+    requirements = assess_missing_data()
+    _json_write(OUTPUT / "missing_data_requirements.json", requirements)
+    with (OUTPUT / "missing_data_requirements.csv").open(
+        "w", newline="", encoding="utf-8-sig"
+    ) as stream:
+        writer = csv.DictWriter(
+            stream,
+            fieldnames=[
+                "requirement_id", "priority", "variable_family", "required_dataset",
+                "source_owner", "expected_grain", "expected_unit", "temporal_resolution",
+                "required_period", "minimum_native_fields", "current_evidence",
+                "status_when_missing", "access_dependency", "hard_rule", "local_status",
+                "local_evidence",
+            ],
+        )
+        writer.writeheader()
+        writer.writerows(requirements["requirements"])
+
+    succeeded = sum(stage["status"] == "SUCCESS" for stage in report["stages"])
+    failed = [stage for stage in report["stages"] if stage["status"] in {
+        "FAILED", "TIMEOUT", "FAILED_TO_START"
+    }]
+    skipped = [stage for stage in report["stages"] if stage["status"] == "SKIPPED"]
+    report["summary"] = {
+        "stage_count": len(report["stages"]),
+        "successful_stages": succeeded,
+        "failed_stages": len(failed),
+        "skipped_stages": len(skipped),
+        "observation_requirements": len(requirements["requirements"]),
+        "validated_crosswalk_rows": requirements["validated_crosswalk_rows"],
+        "ana_observation_exports": requirements["ana_observation_export_count"],
+        "senamhi_observation_exports": requirements["senamhi_observation_export_count"],
+        "coes_hydrology_exports": requirements["coes_hydrology_export_count"],
+    }
+    report["status"] = (
+        "PROCESSING_COMPLETED_EXTERNAL_DATA_REQUIRED"
+        if not failed else "PROCESSING_PARTIAL_CHECK_STAGE_LOGS"
+    )
+    report["next_actions"] = [
+        "Review missing_data_requirements.csv and obtain source-native ANA/SENAMHI/COES observations where access is available.",
+        "Complete source-specific unit, event_time, available_at and revision metadata before building predictor panels.",
+        "Review station-basin candidates and confirm hydraulic links with official catchment, river, reservoir or engineering evidence.",
+        "Do not run Gold panel construction or model training until the official daily target and the required scientific gates are approved.",
+    ]
+    _json_write(OUTPUT / "pipeline_report.json", report)
+    print(json.dumps({
+        "status": report["status"],
+        "report": str((OUTPUT / "pipeline_report.json").relative_to(ROOT)),
+        "summary": report["summary"],
+        "gold_authorized": False,
+        "training_authorized": False,
+    }, ensure_ascii=False, indent=2))
+    return 0 if not failed else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
