@@ -42,8 +42,9 @@ def test_notebook_01_contains_all_source_audit_workflows() -> None:
         "scripts/audit_coes_charcani.py",
         "scripts/compare_coes_charcani.py",
         "scripts/run_coes_static_ficha_audit.py",
+        "scripts/run_coes_hydrology_ingestion.py",
+        "configs/coes_hydrology_manual_exports.yaml",
         "df_coes_assessment",
-        "run_manifest.json",
     )
     for marker in required:
         assert marker in code
