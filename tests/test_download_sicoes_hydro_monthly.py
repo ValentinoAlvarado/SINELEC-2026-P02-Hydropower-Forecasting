@@ -206,7 +206,7 @@ def test_corrupted_month_cache_fails_closed_without_replacing_raw(tmp_path, monk
     first_session = FakeSession([raw, terminal])
     monkeypatch.setattr(downloader, "_new_session", lambda: first_session)
     downloader.run(date(2026, 9, 1), date(2026, 9, 30))
-    page_path = next(tmp_path.glob("*_p0001_*.html"))
+    page_path = next(tmp_path.glob("*_p0001.html"))
     page_path.write_bytes(b"tampered")
 
     def unexpected_http():
