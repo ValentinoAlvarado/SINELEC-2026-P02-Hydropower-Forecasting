@@ -275,6 +275,8 @@ def _spatial_weights(
     latitude: np.ndarray,
     longitude: np.ndarray,
     geometry: Any,
+    *,
+    allow_no_intersection: bool = False,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, float, float]:
     try:
         from pyproj import Geod
@@ -316,6 +318,14 @@ def _spatial_weights(
                 x_indices.append(int(original_x))
                 weights.append(area)
     if not weights:
+        if allow_no_intersection:
+            return (
+                np.asarray([], dtype=int),
+                np.asarray([], dtype=int),
+                np.asarray([], dtype=np.float64),
+                basin_area,
+                0.0,
+            )
         raise GriddedHydrometError(
             "AOI does not intersect the NetCDF grid. Check longitude convention, AOI CRS, and dataset coverage."
         )
