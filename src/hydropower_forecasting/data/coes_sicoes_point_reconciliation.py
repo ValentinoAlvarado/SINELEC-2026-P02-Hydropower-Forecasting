@@ -19,10 +19,12 @@ from typing import Any
 import pandas as pd
 
 POINT_CATALOG_ENDPOINT = "https://appserver.coes.org.pe/waMediciones/api/Mediciones"
+SLOT_COLUMNS = ["source_slot_01", "source_slot_02", "source_slot_03", "source_slot_04", "source_slot_05", "source_slot_06", "source_slot_07", "source_slot_08", "source_slot_09", "source_slot_10", "source_slot_11", "source_slot_12", "source_slot_13", "source_slot_14", "source_slot_15", "source_slot_16", "source_slot_17", "source_slot_18", "source_slot_19", "source_slot_20", "source_slot_21", "source_slot_22", "source_slot_23", "source_slot_24", "source_slot_25", "source_slot_26", "source_slot_27", "source_slot_28", "source_slot_29", "source_slot_30", "source_slot_31", "source_slot_32", "source_slot_33", "source_slot_34", "source_slot_35", "source_slot_36", "source_slot_37", "source_slot_38", "source_slot_39", "source_slot_40", "source_slot_41", "source_slot_42", "source_slot_43", "source_slot_44", "source_slot_45", "source_slot_46", "source_slot_47", "source_slot_48", "source_slot_49", "source_slot_50", "source_slot_51", "source_slot_52", "source_slot_53", "source_slot_54", "source_slot_55", "source_slot_56", "source_slot_57", "source_slot_58", "source_slot_59", "source_slot_60", "source_slot_61", "source_slot_62", "source_slot_63", "source_slot_64", "source_slot_65", "source_slot_66", "source_slot_67", "source_slot_68", "source_slot_69", "source_slot_70", "source_slot_71", "source_slot_72", "source_slot_73", "source_slot_74", "source_slot_75", "source_slot_76", "source_slot_77", "source_slot_78", "source_slot_79", "source_slot_80", "source_slot_81", "source_slot_82", "source_slot_83", "source_slot_84", "source_slot_85", "source_slot_86", "source_slot_87", "source_slot_88", "source_slot_89", "source_slot_90", "source_slot_91", "source_slot_92", "source_slot_93", "source_slot_94", "source_slot_95", "source_slot_96"]
 PROFILE_REQUIRED = {
     "measurement_date", "measurement_point", "company", "central", "unit",
     "interval_count", "valid_interval_count", "missing_interval_count",
     "missing_value_count", "profile_complete", "reported_total_energy_active_mwh",
+    *SLOT_COLUMNS,
 }
 SILVER_REQUIRED = {"source_series_id", "source_series_label_candidate"}
 
@@ -232,6 +234,71 @@ def audit_sicoes_point_catalogue(
     profile_duplicates = int(
         profiles.duplicated(["measurement_point_id", "date_key"]).sum()
     )
+
+    # Arithmetic corroboration only: compare 0.25 x sum(source slots) with
+    # the portal-labelled daily total. This does not assign units to source slots.
+    slot_values = profiles[SLOT_COLUMNS].apply(pd.to_numeric, errors="coerce")
+    slot_numeric_counts = slot_values.notna().sum(axis=1)
+    slot_sum = slot_values.sum(axis=1, min_count=96)
+    slot_integral_candidate = slot_sum * 0.25
+    reported_total_numeric = pd.to_numeric(
+        profiles["reported_total_energy_active_mwh"], errors="coerce"
+    )
+    slot_total_comparable = (
+        (slot_numeric_counts == 96) & reported_total_numeric.notna()
+    )
+    slot_total_abs_difference = (
+        slot_integral_candidate - reported_total_numeric
+    ).abs().where(slot_total_comparable)
+    slot_total_audit_frame = pd.DataFrame({
+        "measurement_date": profiles["measurement_date"],
+        "measurement_point_id": profiles["measurement_point_id"],
+        "company": profiles["company"],
+        "central": profiles["central"],
+        "unit": profiles["unit"],
+        "reported_total_energy_active_mwh_source_label": reported_total_numeric,
+        "numeric_source_slot_count": slot_numeric_counts,
+        "source_slot_sum_raw": slot_sum,
+        "quarter_hour_integral_candidate_0_25_times_sum": slot_integral_candidate,
+        "absolute_difference_in_reported_total_numeric_units": slot_total_abs_difference,
+        "comparison_available": slot_total_comparable,
+        "slot_unit_semantics_verified": False,
+    })
+    comparable_differences = slot_total_abs_difference.dropna()
+    slot_total_comparison_summary = {
+        "status": (
+            "COMPUTED_CANDIDATE_ARITHMETIC_COMPARISON"
+            if len(comparable_differences) else "HOLD_NO_COMPARABLE_REPORTED_TOTALS"
+        ),
+        "profile_rows": int(len(profiles)),
+        "rows_with_96_numeric_slots": int((slot_numeric_counts == 96).sum()),
+        "rows_with_incomplete_numeric_slots": int((slot_numeric_counts != 96).sum()),
+        "reported_total_rows_present": int(reported_total_numeric.notna().sum()),
+        "reported_total_rows_missing": int(reported_total_numeric.isna().sum()),
+        "comparable_rows": int(len(comparable_differences)),
+        "absolute_difference_median": (
+            float(comparable_differences.median()) if len(comparable_differences) else None
+        ),
+        "absolute_difference_mean": (
+            float(comparable_differences.mean()) if len(comparable_differences) else None
+        ),
+        "absolute_difference_p95": (
+            float(comparable_differences.quantile(0.95)) if len(comparable_differences) else None
+        ),
+        "absolute_difference_max": (
+            float(comparable_differences.max()) if len(comparable_differences) else None
+        ),
+        "rows_with_abs_difference_le_0_001": int((comparable_differences <= 0.001).sum()),
+        "rows_with_abs_difference_le_0_005": int((comparable_differences <= 0.005).sum()),
+        "rows_with_abs_difference_le_0_01": int((comparable_differences <= 0.01).sum()),
+        "candidate_integral_factor_hours": 0.25,
+        "slot_unit_semantics_verified": False,
+        "daily_total_semantics_verified": False,
+        "interpretation": (
+            "This is an arithmetic comparison against the portal-labelled daily total only. "
+            "It does not identify source-slot units, interval statistic or measurement boundary."
+        ),
+    }
 
     daily_report = probe.get("daily_profile") or {}
     expected_rows = int(daily_report.get("rows") or 0)
@@ -459,12 +526,14 @@ def audit_sicoes_point_catalogue(
     point_profile_path = output / "sicoes_point_current_catalog_reconciliation.csv"
     profile_quality_path = output / "sicoes_point_profile_quality.csv"
     candidate_path = output / "sicoes_wide_exact_label_alias_candidates.csv"
+    slot_total_path = output / "sicoes_daily_total_vs_slot_sum.csv"
     point_profile_frame.to_csv(point_profile_path, index=False, encoding="utf-8-sig")
     profile_quality_frame.to_csv(profile_quality_path, index=False, encoding="utf-8-sig")
     candidate_frame.to_csv(candidate_path, index=False, encoding="utf-8-sig")
+    slot_total_audit_frame.to_csv(slot_total_path, index=False, encoding="utf-8-sig")
 
     input_paths = [profiles_file, probe_file, catalogue_file, silver_file]
-    output_paths = [point_profile_path, profile_quality_path, candidate_path]
+    output_paths = [point_profile_path, profile_quality_path, candidate_path, slot_total_path]
     report = {
         "dataset_id": "P02_COES_SICOES_NOV2026_POINT_CATALOGUE_RECONCILIATION",
         "status": status,
@@ -486,8 +555,9 @@ def audit_sicoes_point_catalogue(
         "profile_points_with_complete_96_slot_rows": complete_profile_points,
         "profile_points_with_stable_company_central_unit_labels": stable_profile_points,
         "reported_daily_total_missing_rows": int(
-            pd.to_numeric(profiles["reported_total_energy_active_mwh"], errors="coerce").isna().sum()
+            reported_total_numeric.isna().sum()
         ),
+        "sicoes_daily_total_vs_slot_sum": slot_total_comparison_summary,
         "current_point_catalogue_records": int(len(catalogue)),
         "current_point_catalogue_unique_ptomedicodi": int(catalogue["measurement_point_id"].nunique()),
         "sicoes_points_found_in_current_catalogue": unique_relation_points,

@@ -21,6 +21,8 @@ def _write_inputs(tmp_path):
         (100, "ALFA POWER S.A.", "C.H. ALFA", "G1", "12.500", ""),
         (200, "BETA GENERACION", "C.H. BETA", "G2", "22.000", "22.100"),
     ]:
+        slot_value_day1 = float(total1) / 24.0
+        slot_value_day2 = (float(total2) if total2 else 12.0) / 24.0
         profiles.extend([
             {
                 "measurement_date": "01/11/2026",
@@ -34,6 +36,7 @@ def _write_inputs(tmp_path):
                 "missing_value_count": 0,
                 "profile_complete": True,
                 "reported_total_energy_active_mwh": total1,
+                **{f"source_slot_{i:02d}": slot_value_day1 for i in range(1, 97)},
             },
             {
                 "measurement_date": "02/11/2026",
@@ -47,6 +50,7 @@ def _write_inputs(tmp_path):
                 "missing_value_count": 0,
                 "profile_complete": True,
                 "reported_total_energy_active_mwh": total2,
+                **{f"source_slot_{i:02d}": slot_value_day2 for i in range(1, 97)},
             },
         ])
     pd.DataFrame(profiles).to_csv(profiles_path, index=False)
@@ -114,6 +118,16 @@ def test_sicoes_point_reconciliation_uses_exact_ptomedicodi_and_aliases_stay_can
     assert report["actual_measurement_points"] == 2
     assert report["sicoes_points_found_in_current_catalogue"] == 2
     assert report["reported_daily_total_missing_rows"] == 1
+    assert report["sicoes_daily_total_vs_slot_sum"]["comparable_rows"] == 3
+    assert report["sicoes_daily_total_vs_slot_sum"]["absolute_difference_median"] == 0.0
+    assert abs(report["sicoes_daily_total_vs_slot_sum"]["absolute_difference_max"] - 0.1) < 1e-9
+    assert report["sicoes_daily_total_vs_slot_sum"]["slot_unit_semantics_verified"] is False
+    slot_audit = pd.read_csv(
+        tmp_path / "output/sicoes_daily_total_vs_slot_sum.csv",
+        dtype=str,
+        keep_default_na=False,
+    )
+    assert len(slot_audit) == 4
     assert report["candidate_series_with_exact_composite_alias_match"] == 1
     assert report["candidate_series_without_exact_composite_alias_match"] == 1
     assert report["historical_point_equipment_validity"] == "NOT_ESTABLISHED"
