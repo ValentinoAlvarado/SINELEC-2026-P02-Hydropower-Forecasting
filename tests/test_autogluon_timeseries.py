@@ -1039,3 +1039,59 @@ def test_native_static_registry_rejects_missing_required_features():
 
     with pytest.raises(TimeSeriesExperimentError, match="contains missing values"):
         _build_native_static_feature_table(data, spec)
+
+
+def _daily_external_per_feature_provenance(frame: pd.DataFrame) -> pd.DataFrame:
+    """Adapt the source-prefix fixture to daily_external_panel's per-feature output."""
+    result = frame.copy()
+    feature = DAILY_PAST[0]
+    result[f"{feature}__observed_at"] = result["ana_hydrology_daily__event_time"]
+    result[f"{feature}__available_at"] = result["ana_hydrology_daily__available_at"]
+    return result.drop(columns=[
+        "ana_hydrology_daily__event_time",
+        "ana_hydrology_daily__available_at",
+    ])
+
+
+def test_accepts_daily_external_panel_per_feature_observed_and_available_at():
+    data = _daily_external_per_feature_provenance(frame_daily())
+    result, past, _ = validate_experiment_frame(data, config_daily())
+
+    assert past == DAILY_PAST
+    assert len(result) == len(data)
+    assert result[f"{DAILY_PAST[0]}__observed_at"].notna().all()
+    assert result[f"{DAILY_PAST[0]}__available_at"].notna().all()
+
+
+def test_blocks_daily_external_feature_published_after_its_row_origin():
+    data = _daily_external_per_feature_provenance(frame_daily())
+    feature_available = f"{DAILY_PAST[0]}__available_at"
+    data.loc[2, feature_available] = data.loc[2, "forecast_origin"] + pd.Timedelta(minutes=1)
+
+    with pytest.raises(TimeSeriesExperimentError, match="published after"):
+        validate_experiment_frame(data, config_daily())
+
+
+def test_quality_control_audits_daily_external_per_feature_provenance():
+    data = _daily_external_per_feature_provenance(frame_daily())
+    report, _, _ = quality_control_panel(data, config_daily())
+
+    feature = DAILY_PAST[0]
+    assert report["checks"]["source_provenance_and_causality"]["status"] == "PASS"
+    assert report["source_provenance_quality"][feature]["rows_with_values"] == len(data)
+    assert report["source_provenance_quality"][feature]["event_time_column"] == (
+        f"{feature}__observed_at"
+    )
+    assert report["status"] == "PASS"
+
+
+def test_quality_control_fails_when_daily_external_feature_provenance_is_missing():
+    data = _daily_external_per_feature_provenance(frame_daily())
+    data = data.drop(columns=[f"{DAILY_PAST[0]}__available_at"])
+    report, _, _ = quality_control_panel(data, config_daily())
+
+    assert report["status"] == "FAIL"
+    assert any(
+        issue.startswith(f"missing_source_provenance_columns:{DAILY_PAST[0]}")
+        for issue in report["blocking_issues"]
+    )
