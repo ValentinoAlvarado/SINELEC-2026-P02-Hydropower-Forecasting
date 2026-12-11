@@ -35,6 +35,12 @@ def _run(
             f"Command failed with code {process.returncode}: {' '.join(command)}\n"
             f"stdout: {process.stdout[-3000:]}\nstderr: {process.stderr[-3000:]}"
         )
+    if not parse_json:
+        return {
+            "status": "COMMAND_COMPLETED",
+            "stdout_tail": process.stdout[-2000:],
+            "stderr_tail": process.stderr[-2000:],
+        }
     try:
         payload = json.loads(process.stdout) if process.stdout.strip() else {}
     except json.JSONDecodeError as exc:
