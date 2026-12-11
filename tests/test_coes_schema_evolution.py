@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import json
 
 import pandas as pd
@@ -77,6 +78,44 @@ def test_schema_evolution_reports_duplicate_physical_positions_and_encoding_sugg
     encoding = pd.read_csv(output / "header_encoding_suspects.csv", encoding="utf-8-sig")
     assert encoding.loc[0, "repair_candidate_only"] == "HIDROMARAñON G1"
     assert bool(encoding.loc[0, "automatic_repair_applied"]) is False
+
+
+def test_schema_evolution_compares_duplicate_raw_columns_without_merging(tmp_path):
+    bronze_path, silver_path = _write_inputs(tmp_path)
+    raw_path = tmp_path / "p1.csv"
+    with raw_path.open("w", encoding="utf-8-sig", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(["fechahora", "PLANT G1", "PLANT G1", "HIDROMARAÃ±ON G1"])
+        writer.writerow(["2026-01-01 00:15", "1.0", "1.0", "2.0"])
+        writer.writerow(["2026-01-01 00:30", "2.0", "2.5", "3.0"])
+        writer.writerow(["2026-01-01 00:45", "", "", "4.0"])
+
+    report = audit_coes_schema_evolution(
+        bronze_path, silver_path, ["p1.csv", "p2.csv"], tmp_path / "audit",
+        raw_files=[raw_path],
+    )
+
+    assert report["duplicate_header_value_comparison_status"] == "COMPLETED"
+    assert report["duplicate_header_value_pairs_compared"] == 1
+    assert report["duplicate_header_pairs_identical_raw_values"] == 0
+    assert report["duplicate_header_pairs_with_different_values"] == 1
+
+    compared = pd.read_csv(
+        tmp_path / "audit/duplicate_header_value_comparison.csv",
+        encoding="utf-8-sig",
+    )
+    pair = compared.iloc[0]
+    assert pair["rows_compared"] == 3
+    assert pair["exact_raw_value_equal_rows"] == 2
+    assert pair["both_missing_rows"] == 1
+    assert pair["different_nonempty_rows"] == 1
+
+    samples = pd.read_csv(
+        tmp_path / "audit/duplicate_header_value_difference_samples.csv",
+        encoding="utf-8-sig",
+    )
+    assert samples.iloc[0]["left_value_raw"] == "2.0"
+    assert samples.iloc[0]["right_value_raw"] == "2.5"
 
 
 def test_schema_evolution_holds_when_expected_partition_is_absent_from_bronze_catalogue(tmp_path):

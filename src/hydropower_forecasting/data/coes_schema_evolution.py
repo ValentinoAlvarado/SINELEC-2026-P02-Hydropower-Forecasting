@@ -10,7 +10,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import csv
 from collections import Counter, defaultdict
+from itertools import combinations
 from pathlib import Path
 import re
 import sys
@@ -72,11 +74,140 @@ def _write_csv(frame: pd.DataFrame, path: Path, columns: list[str]) -> None:
     frame.to_csv(path, index=False, encoding="utf-8-sig", lineterminator="\n")
 
 
+def _compare_duplicate_header_values(
+    duplicate_rows: list[dict[str, Any]],
+    raw_files: list[str | Path] | None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str, list[str]]:
+    """Compare raw physical columns that share a normalized header."""
+    if not duplicate_rows:
+        return [], [], "NO_DUPLICATE_HEADER_GROUPS", []
+    if not raw_files:
+        return [], [], "SKIPPED_RAW_FILES_NOT_PROVIDED", []
+
+    raw_by_name = {Path(path).name: Path(path).expanduser().resolve() for path in raw_files}
+    results: list[dict[str, Any]] = []
+    difference_samples: list[dict[str, Any]] = []
+    missing_raw_files: set[str] = set()
+
+    for group in duplicate_rows:
+        filename = str(group["source_file"])
+        raw_path = raw_by_name.get(filename)
+        positions = [int(value) for value in str(group["source_column_positions"]).split(";") if value]
+        if raw_path is None or not raw_path.is_file():
+            missing_raw_files.add(filename)
+            for left_position, right_position in combinations(positions, 2):
+                results.append({
+                    "source_file": filename,
+                    "normalised_header": group["normalised_header"],
+                    "left_column_position": left_position,
+                    "right_column_position": right_position,
+                    "rows_compared": 0,
+                    "exact_raw_value_equal_rows": 0,
+                    "both_missing_rows": 0,
+                    "left_only_missing_rows": 0,
+                    "right_only_missing_rows": 0,
+                    "different_nonempty_rows": 0,
+                    "exact_raw_value_equal_ratio": None,
+                    "all_raw_values_identical": False,
+                    "comparison_status": "RAW_FILE_MISSING",
+                })
+            continue
+
+        try:
+            with raw_path.open("r", encoding="utf-8-sig", newline="") as stream:
+                sample = stream.read(32768)
+                try:
+                    delimiter = csv.Sniffer().sniff(sample, delimiters=",;\t|").delimiter
+                except csv.Error:
+                    delimiter = ","
+                stream.seek(0)
+                for left_position, right_position in combinations(positions, 2):
+                    stream.seek(0)
+                    reader = csv.reader(stream, delimiter=delimiter)
+                    header = next(reader)
+                    if min(left_position, right_position) < 1 or max(left_position, right_position) > len(header):
+                        raise ValueError(
+                            f"{filename}: duplicate column position is outside the raw header: "
+                            f"{left_position}, {right_position}"
+                        )
+                    counts = Counter()
+                    sample_count = 0
+                    for line_number, row in enumerate(reader, start=2):
+                        if not row or all(not cell.strip() for cell in row):
+                            continue
+                        if len(row) != len(header):
+                            raise ValueError(
+                                f"{filename}:{line_number}: {len(row)} fields; expected {len(header)}"
+                            )
+                        left_value = str(row[left_position - 1]).strip()
+                        right_value = str(row[right_position - 1]).strip()
+                        counts["rows_compared"] += 1
+                        if left_value == right_value:
+                            counts["exact_raw_value_equal_rows"] += 1
+                        if not left_value and not right_value:
+                            counts["both_missing_rows"] += 1
+                        elif not left_value:
+                            counts["left_only_missing_rows"] += 1
+                        elif not right_value:
+                            counts["right_only_missing_rows"] += 1
+                        elif left_value != right_value:
+                            counts["different_nonempty_rows"] += 1
+                            if sample_count < 25:
+                                difference_samples.append({
+                                    "source_file": filename,
+                                    "normalised_header": group["normalised_header"],
+                                    "left_column_position": left_position,
+                                    "right_column_position": right_position,
+                                    "source_row_number": line_number,
+                                    "timestamp_raw": row[0] if row else "",
+                                    "left_value_raw": left_value,
+                                    "right_value_raw": right_value,
+                                })
+                                sample_count += 1
+                    # Rewind between pairs because csv.reader is a streaming iterator.
+                    results.append({
+                        "source_file": filename,
+                        "normalised_header": group["normalised_header"],
+                        "left_column_position": left_position,
+                        "right_column_position": right_position,
+                        "rows_compared": counts["rows_compared"],
+                        "exact_raw_value_equal_rows": counts["exact_raw_value_equal_rows"],
+                        "both_missing_rows": counts["both_missing_rows"],
+                        "left_only_missing_rows": counts["left_only_missing_rows"],
+                        "right_only_missing_rows": counts["right_only_missing_rows"],
+                        "different_nonempty_rows": counts["different_nonempty_rows"],
+                        "exact_raw_value_equal_ratio": (
+                            counts["exact_raw_value_equal_rows"] / counts["rows_compared"]
+                            if counts["rows_compared"] else None
+                        ),
+                        "all_raw_values_identical": (
+                            counts["rows_compared"] > 0
+                            and counts["exact_raw_value_equal_rows"] == counts["rows_compared"]
+                        ),
+                        "comparison_status": (
+                            "IDENTICAL_RAW_VALUE_STREAMS"
+                            if counts["rows_compared"] > 0
+                            and counts["exact_raw_value_equal_rows"] == counts["rows_compared"]
+                            else "DUPLICATE_HEADER_VALUES_DIFFER"
+                        ),
+                    })
+        except (OSError, UnicodeError, csv.Error, StopIteration) as exc:
+            raise ValueError(f"Cannot compare duplicate source columns in {raw_path}: {exc}") from exc
+
+    status = (
+        "HOLD_DUPLICATE_RAW_FILES_MISSING"
+        if missing_raw_files else "COMPLETED"
+    )
+    return results, difference_samples, status, sorted(missing_raw_files)
+
+
 def audit_coes_schema_evolution(
     bronze_catalog_path: str | Path,
     silver_catalog_path: str | Path,
     partition_order: list[str],
     output_dir: str | Path,
+    *,
+    raw_files: list[str | Path] | None = None,
 ) -> dict[str, Any]:
     bronze_path = Path(bronze_catalog_path).expanduser().resolve()
     silver_path = Path(silver_catalog_path).expanduser().resolve()
@@ -386,6 +517,33 @@ def audit_coes_schema_evolution(
     transition_frame = pd.DataFrame(transitions, columns=transition_columns)
     duplicate_frame = pd.DataFrame(duplicate_rows, columns=duplicate_columns)
     encoding_frame = pd.DataFrame(list(encoding_rows.values()), columns=encoding_columns)
+    duplicate_value_rows, duplicate_value_samples, duplicate_value_status, missing_duplicate_raw_files = (
+        _compare_duplicate_header_values(duplicate_rows, raw_files)
+    )
+    duplicate_value_columns = [
+        "source_file", "normalised_header", "left_column_position", "right_column_position",
+        "rows_compared", "exact_raw_value_equal_rows", "both_missing_rows",
+        "left_only_missing_rows", "right_only_missing_rows", "different_nonempty_rows",
+        "exact_raw_value_equal_ratio", "all_raw_values_identical", "comparison_status",
+    ]
+    duplicate_value_sample_columns = [
+        "source_file", "normalised_header", "left_column_position", "right_column_position",
+        "source_row_number", "timestamp_raw", "left_value_raw", "right_value_raw",
+    ]
+    duplicate_value_frame = pd.DataFrame(duplicate_value_rows, columns=duplicate_value_columns)
+    duplicate_value_sample_frame = pd.DataFrame(
+        duplicate_value_samples, columns=duplicate_value_sample_columns
+    )
+    _write_csv(
+        duplicate_value_frame,
+        output / "duplicate_header_value_comparison.csv",
+        duplicate_value_columns,
+    )
+    _write_csv(
+        duplicate_value_sample_frame,
+        output / "duplicate_header_value_difference_samples.csv",
+        duplicate_value_sample_columns,
+    )
     _write_csv(partition_frame, output / "schema_partition_summary.csv", list(partition_frame.columns))
     _write_csv(transition_frame, output / "schema_transition_events.csv", transition_columns)
     _write_csv(duplicate_frame, output / "duplicate_header_positions.csv", duplicate_columns)
@@ -399,6 +557,8 @@ def audit_coes_schema_evolution(
         output / "duplicate_header_positions.csv",
         output / "header_encoding_suspects.csv",
         output / "candidate_series_partition_presence.csv",
+        output / "duplicate_header_value_comparison.csv",
+        output / "duplicate_header_value_difference_samples.csv",
     ]
     report = {
         "dataset_id": "P02_COES_HEADER_SCHEMA_EVOLUTION_AUDIT",
@@ -426,6 +586,19 @@ def audit_coes_schema_evolution(
         "malformed_silver_mappings": len(malformed_mappings),
         "schema_transition_events": len(transitions),
         "duplicate_header_groups": len(duplicate_rows),
+        "duplicate_header_value_comparison_status": duplicate_value_status,
+        "duplicate_header_value_pairs_compared": len([
+            row for row in duplicate_value_rows
+            if row["comparison_status"] != "RAW_FILE_MISSING"
+        ]),
+        "duplicate_header_pairs_identical_raw_values": int(sum(
+            bool(row["all_raw_values_identical"]) for row in duplicate_value_rows
+        )),
+        "duplicate_header_pairs_with_different_values": int(sum(
+            row["comparison_status"] == "DUPLICATE_HEADER_VALUES_DIFFER"
+            for row in duplicate_value_rows
+        )),
+        "duplicate_header_raw_files_missing": missing_duplicate_raw_files,
         "mojibake_suspect_columns": len(encoding_rows),
         "automatic_header_repairs_applied": 0,
         "series_with_presence_in_all_partitions": int(

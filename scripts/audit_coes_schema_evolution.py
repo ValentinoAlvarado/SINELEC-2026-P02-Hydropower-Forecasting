@@ -29,8 +29,10 @@ def main(argv: list[str] | None = None) -> int:
     silver_catalog = root / silver_config["output_dir"] / "silver_coes_series_catalog.csv"
     partition_order = [Path(item).name for item in bronze_config["inputs"]]
     output_dir = root / args.output_dir
+    raw_files = [root / item for item in bronze_config["inputs"]]
     report = audit_coes_schema_evolution(
-        bronze_catalog, silver_catalog, partition_order, output_dir
+        bronze_catalog, silver_catalog, partition_order, output_dir,
+        raw_files=raw_files,
     )
     print(json.dumps({
         "status": report["status"],
@@ -48,6 +50,9 @@ def main(argv: list[str] | None = None) -> int:
         "exact_bronze_silver_source_columns": report["exact_bronze_silver_source_columns"],
         "schema_transition_events": report["schema_transition_events"],
         "duplicate_header_groups": report["duplicate_header_groups"],
+        "duplicate_header_value_comparison_status": report["duplicate_header_value_comparison_status"],
+        "duplicate_header_pairs_identical_raw_values": report["duplicate_header_pairs_identical_raw_values"],
+        "duplicate_header_pairs_with_different_values": report["duplicate_header_pairs_with_different_values"],
         "mojibake_suspect_columns": report["mojibake_suspect_columns"],
         "automatic_header_repairs_applied": 0,
         "gold_authorized": False,
