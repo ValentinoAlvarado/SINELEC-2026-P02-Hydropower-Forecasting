@@ -296,14 +296,52 @@ def join_static_dimension(
         raise CovariateAssemblyError(
             f"{dimension_name}: static dimension missing entities: {sorted(unknown)}."
         )
-    output = panel.merge(
-        table[[entity_column, *value_columns]],
+    if set(value_columns) & set(panel.columns):
+        raise CovariateAssemblyError(
+            f"{dimension_name}: static feature columns collide with panel columns."
+        )
+    temporal_fields = {"metadata_available_at", "metadata_valid_from", "metadata_valid_to"}
+    present_temporal = temporal_fields & set(table.columns)
+    joined = panel.merge(
+        table[[entity_column, *value_columns, *(
+            sorted(temporal_fields) if present_temporal else []
+        )]],
         on=entity_column,
         how="left",
         validate="many_to_one",
-        suffixes=("", f"__{dimension_name}"),
+        indicator=True,
     )
-    return output, {
+    if not joined["_merge"].eq("both").all():
+        raise CovariateAssemblyError(
+            f"{dimension_name}: static dimension join failed for one or more panel rows."
+        )
+    joined = joined.drop(columns="_merge")
+    if present_temporal:
+        missing_temporal = temporal_fields - set(table.columns)
+        if missing_temporal:
+            raise CovariateAssemblyError(
+                f"{dimension_name}: incomplete static vintage fields {sorted(missing_temporal)}."
+            )
+        if "forecast_origin" not in joined or "timestamp" not in joined:
+            raise CovariateAssemblyError(
+                f"{dimension_name}: vintage-aware dimension requires forecast_origin and timestamp."
+            )
+        available = _utc(joined, "metadata_available_at")
+        origin = _utc(joined, "forecast_origin")
+        if (available > origin).any():
+            raise CovariateAssemblyError(
+                f"{dimension_name}: static metadata was published after forecast_origin."
+            )
+        target_dates = pd.to_datetime(joined["timestamp"], utc=True, errors="coerce").dt.date
+        valid_from = pd.to_datetime(joined["metadata_valid_from"], errors="coerce").dt.date
+        valid_to = pd.to_datetime(joined["metadata_valid_to"], errors="coerce").dt.date
+        if target_dates.isna().any() or valid_from.isna().any() or valid_to.isna().any():
+            raise CovariateAssemblyError(f"{dimension_name}: invalid static validity date.")
+        if ((target_dates < valid_from) | (target_dates > valid_to)).any():
+            raise CovariateAssemblyError(
+                f"{dimension_name}: static metadata validity does not cover a panel timestamp."
+            )
+    return joined, {
         "dimension": dimension_name,
         "grain": f"one_row_per_{entity_column}",
         "entities": int(len(table)),
