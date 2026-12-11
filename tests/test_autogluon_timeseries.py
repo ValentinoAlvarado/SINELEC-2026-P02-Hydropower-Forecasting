@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 import yaml
 
-from scripts.audit_autogluon_runtime import runtime_blockers
+from scripts.audit_autogluon_runtime import experiment_metadata, runtime_blockers
 
 from hydropower_forecasting.models.timeseries_trainer import (
     TimeSeriesExperimentError,
@@ -399,6 +399,19 @@ def _runtime_contract_fixture():
         "required_gpu_count": 1,
         "python_version": "3.13.2",
     }
+
+
+def test_runtime_report_horizons_are_frequency_neutral_for_15min_profile():
+    project_root = Path(__file__).resolve().parents[1]
+    config = yaml.safe_load(
+        (project_root / "configs" / "experiment_15min_multisource.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    metadata = experiment_metadata(config)
+    assert metadata["frequency"] == "15min"
+    assert metadata["forecast_horizon_steps"] == [1, 4, 8, 24, 96]
+    assert metadata["optional_forecast_horizon_steps"] == []
 
 
 def test_runtime_preflight_accepts_exact_pinned_cuda_stack():

@@ -78,6 +78,18 @@ def package_version(distribution: str) -> str | None:
         return None
 
 
+def experiment_metadata(config: dict[str, Any]) -> dict[str, Any]:
+    """Return frequency-neutral target and horizon metadata for runtime reports."""
+    project = config.get("project", {})
+    return {
+        "frequency": project.get("target_frequency"),
+        "forecast_horizon_steps": list(project.get("forecast_horizon_steps", [])),
+        "optional_forecast_horizon_steps": list(
+            project.get("optional_forecast_horizon_steps", [])
+        ),
+    }
+
+
 def runtime_blockers(
     *,
     expected_autogluon: str,
@@ -282,11 +294,8 @@ def audit(config_path: Path, output_dir: Path) -> dict[str, Any]:
             "expected_cuda_runtime_version": expected_cuda,
             "required_gpu_count": required_gpu_count,
             "model": model_cfg.get("model"),
-            "frequency": config.get("project", {}).get("target_frequency"),
-            "horizons_days": (
-                config.get("project", {}).get("forecast_horizon_steps", [])
-                + config.get("project", {}).get("optional_forecast_horizon_steps", [])
-            ),
+            "target": config.get("target", {}).get("variable"),
+            **experiment_metadata(config),
             "require_cuda": require_cuda,
         },
         "runtime": {
