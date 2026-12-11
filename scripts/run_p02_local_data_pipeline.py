@@ -139,28 +139,34 @@ def assess_missing_data() -> dict[str, Any]:
             validated_crosswalks = 0
 
     coes_cookie = bool(os.getenv("COES_COOKIE", "").strip())
-    coes_companies = bool(os.getenv("COES_COMPANIES", "").strip())
+    company_tokens = [
+        token.strip()
+        for token in os.getenv("COES_COMPANIES", "").replace(";", ",").split(",")
+        if token.strip()
+    ]
+    coes_companies = bool(company_tokens) and all(token.isdigit() for token in company_tokens)
     cds_credentials = bool(
-        os.getenv("CDSAPI_URL", "").strip() and os.getenv("CDSAPI_KEY", "").strip()
+        (os.getenv("CDSAPI_URL", "").strip() and os.getenv("CDSAPI_KEY", "").strip())
+        or (Path.home() / ".cdsapirc").is_file()
     )
     status_overrides = {
         "REQ-001": (
             "SICOES_PROFILE_CANDIDATES_PRESENT_TARGET_SEMANTICS_UNVERIFIED"
             if profile_exists else "MISSING"
         ),
-        "REQ-002": "OBSERVED_EXPORT_PRESENT_REQUIRES_VALIDATION" if ana_obs else (
+        "REQ-002": "ANA_EXPORT_FILES_PRESENT_VARIABLE_AND_STATION_REVIEW_REQUIRED" if ana_obs else (
             "STATION_INVENTORY_ONLY_NO_OBSERVED_SERIES"
         ),
-        "REQ-003": "OBSERVED_EXPORT_PRESENT_REQUIRES_VALIDATION" if ana_obs else (
+        "REQ-003": "ANA_EXPORT_FILES_PRESENT_VARIABLE_AND_DATUM_REVIEW_REQUIRED" if ana_obs else (
             "STATION_INVENTORY_ONLY_NO_LEVEL_SERIES"
         ),
         "REQ-004": "HYDROLOGY_EXPORT_FILES_PRESENT_REQUIRES_RECONCILIATION" if coes_hydro else (
             "NO_HISTORICAL_HYDROLOGY_EXPORT"
         ),
-        "REQ-005": "OBSERVED_EXPORT_PRESENT_REQUIRES_VALIDATION" if senamhi_obs else (
+        "REQ-005": "SENAMHI_EXPORT_FILES_PRESENT_VARIABLE_AND_STATION_REVIEW_REQUIRED" if senamhi_obs else (
             "STATION_INVENTORY_ONLY_NO_OBSERVED_SERIES"
         ),
-        "REQ-006": "OBSERVED_EXPORT_PRESENT_REQUIRES_VALIDATION" if senamhi_obs else (
+        "REQ-006": "SENAMHI_EXPORT_FILES_PRESENT_VARIABLE_AND_STATION_REVIEW_REQUIRED" if senamhi_obs else (
             "STATION_INVENTORY_ONLY_NO_TEMPERATURE_SERIES"
         ),
         "REQ-007": "VALIDATED_CROSSWALK_ROWS_PRESENT_REVIEW_REQUIRED" if validated_crosswalks else (
