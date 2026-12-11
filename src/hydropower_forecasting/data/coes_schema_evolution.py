@@ -520,6 +520,8 @@ def audit_coes_schema_evolution(
     duplicate_value_rows, duplicate_value_samples, duplicate_value_status, missing_duplicate_raw_files = (
         _compare_duplicate_header_values(duplicate_rows, raw_files)
     )
+    if duplicate_value_status == "HOLD_DUPLICATE_RAW_FILES_MISSING":
+        status = "HOLD_DUPLICATE_RAW_FILES_MISSING"
     duplicate_value_columns = [
         "source_file", "normalised_header", "left_column_position", "right_column_position",
         "rows_compared", "exact_raw_value_equal_rows", "both_missing_rows",
@@ -551,6 +553,12 @@ def audit_coes_schema_evolution(
     _write_csv(presence_frame, output / "candidate_series_partition_presence.csv", list(presence_frame.columns))
 
     input_paths = [bronze_path, silver_path]
+    if raw_files:
+        input_paths.extend(
+            path.expanduser().resolve()
+            for path in (Path(item) for item in raw_files)
+            if path.expanduser().is_file()
+        )
     output_paths = [
         output / "schema_partition_summary.csv",
         output / "schema_transition_events.csv",

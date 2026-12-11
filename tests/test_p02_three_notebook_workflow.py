@@ -145,6 +145,8 @@ def test_notebook_01_runs_sicoes_point_catalogue_reconciliation() -> None:
     markdown = notebook_source(NOTEBOOK_01, "markdown")
     assert "scripts/audit_coes_sicoes_point_reconciliation.py" in code
     assert "SICOES_POINT_RECONCILIATION_PATH" in code
+    assert "sicoes_daily_total_vs_slot_sum.csv" in code
+    assert "slot_total_abs_difference_median" in code
     assert "Ptomedicodi" in markdown
     assert "solo priorizan revisión" in markdown
     assert "no validan una serie" in markdown
@@ -159,6 +161,8 @@ def test_notebook_01_runs_schema_evolution_audit_from_existing_catalogues() -> N
     assert "duplicate_header_positions.csv" in code
     assert "header_encoding_suspects.csv" in code
     assert "candidate_series_partition_presence.csv" in code
+    assert "duplicate_header_value_comparison.csv" in code
+    assert "duplicate_header_value_difference_samples.csv" in code
     assert "nunca se aplican automáticamente" in markdown.lower()
     assert "no demuestra entrada/salida de servicio" in markdown.lower()
 

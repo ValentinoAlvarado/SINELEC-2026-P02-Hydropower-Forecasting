@@ -137,13 +137,15 @@ Después del PASS Bronze/Silver, ejecuta la auditoría de esquema sobre los cat�
 uv run python scripts/audit_coes_schema_evolution.py
 ~~~
 
-El script no reconstruye Bronze/Silver ni lee/modifica observaciones RAW. Genera:
+El script no reconstruye Bronze/Silver ni modifica observaciones RAW. Lee los CSV originales únicamente para comparar, por posición física, las columnas que comparten encabezados duplicados; calcula coincidencias, faltantes y diferencias y conserva hasta 25 muestras por pareja. Esta lectura es solo auditoría y no modifica valores ni archivos RAW. Genera:
 
 - `outputs/coes_schema_evolution_2018_2026/schema_partition_summary.csv`
 - `outputs/coes_schema_evolution_2018_2026/schema_transition_events.csv`
 - `outputs/coes_schema_evolution_2018_2026/duplicate_header_positions.csv`
 - `outputs/coes_schema_evolution_2018_2026/header_encoding_suspects.csv`
 - `outputs/coes_schema_evolution_2018_2026/candidate_series_partition_presence.csv`
+- `outputs/coes_schema_evolution_2018_2026/duplicate_header_value_comparison.csv`
+- `outputs/coes_schema_evolution_2018_2026/duplicate_header_value_difference_samples.csv`
 - `outputs/coes_schema_evolution_2018_2026/schema_evolution_audit.json`
 
 Los cambios ADDED/REMOVED significan presencia o ausencia de una clave de encabezado en particiones consecutivas; no prueban puesta en servicio, retiro, transferencia de empresa ni sustitución de medidor. Los duplicados incluyen posiciones físicas separadas. Los posibles mojibake llevan `repair_candidate_only`; el script nunca modifica el encabezado original. El diagnóstico vuelve a exigir mapeo uno-a-uno Bronze/Silver por archivo y posición. Si falta o sobra un mapping, el estado es `HOLD_BRONZE_SILVER_COLUMN_MAPPING_INCONSISTENCY`; si la trazabilidad pasa pero existen cambios/duplicados/codificación a revisar, el estado es `REVIEW_REQUIRED_SCHEMA_DRIFT_DUPLICATES_OR_ENCODING`.
@@ -165,6 +167,9 @@ Salidas:
 - `outputs/coes_sicoes_point_reconciliation_2026_11/sicoes_point_current_catalog_reconciliation.csv`
 - `outputs/coes_sicoes_point_reconciliation_2026_11/sicoes_point_profile_quality.csv`
 - `outputs/coes_sicoes_point_reconciliation_2026_11/sicoes_wide_exact_label_alias_candidates.csv`
+- `outputs/coes_sicoes_point_reconciliation_2026_11/sicoes_daily_total_vs_slot_sum.csv`
+
+La tabla `sicoes_daily_total_vs_slot_sum.csv` compara, sin asignar unidades, el valor del campo total diario informado por el portal contra `0.25 × suma(source_slot_01 … source_slot_96)`. El resumen informa mediana, p95 y máxima discrepancia entre filas comparables. Los totales ausentes no se imputan. Esta es una comprobación aritmética del campo mostrado, no una prueba independiente de unidad, estadístico de intervalo, frontera de medición ni semántica MWh; el manifiesto mantiene ambas verificaciones en false.
 
 Los alias de texto usan igualdad exacta de combinaciones empresa/central/unidad normalizadas; no hay similitud difusa ni promoción automática. El catálogo de puntos es una fotografía actual; `Lastdate` no acredita la vigencia de la relación en 2018–2026. Un PASS de esta etapa significa únicamente que la captura SICOES encuentra relaciones únicas actuales Ptomedicodi–Equicodi. No autoriza el crosswalk histórico, Gold ni entrenamiento.
 
@@ -173,3 +178,6 @@ Para actualizar explícitamente la fotografía del catálogo (conservando la ant
 ~~~powershell
 uv run python scripts/audit_coes_sicoes_point_reconciliation.py --refresh-catalog
 ~~~
+
+
+La comparación `duplicate_header_value_comparison.csv` identifica si las posiciones físicas con el mismo encabezado contienen exactamente los mismos textos RAW. Las diferencias se muestrean en `duplicate_header_value_difference_samples.csv`. Una pareja idéntica en todas las filas sigue siendo una hipótesis de redundancia, no autorización para eliminar una columna; una pareja con diferencias confirma que no se debe colapsar.

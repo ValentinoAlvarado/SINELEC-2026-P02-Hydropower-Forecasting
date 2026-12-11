@@ -119,7 +119,7 @@ def test_sicoes_point_reconciliation_uses_exact_ptomedicodi_and_aliases_stay_can
     assert report["sicoes_points_found_in_current_catalogue"] == 2
     assert report["reported_daily_total_missing_rows"] == 1
     assert report["sicoes_daily_total_vs_slot_sum"]["comparable_rows"] == 3
-    assert report["sicoes_daily_total_vs_slot_sum"]["absolute_difference_median"] == 0.0
+    assert abs(report["sicoes_daily_total_vs_slot_sum"]["absolute_difference_median"]) < 1e-12
     assert abs(report["sicoes_daily_total_vs_slot_sum"]["absolute_difference_max"] - 0.1) < 1e-9
     assert report["sicoes_daily_total_vs_slot_sum"]["slot_unit_semantics_verified"] is False
     slot_audit = pd.read_csv(

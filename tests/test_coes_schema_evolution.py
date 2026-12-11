@@ -112,6 +112,8 @@ def test_schema_evolution_compares_duplicate_raw_columns_without_merging(tmp_pat
 
     samples = pd.read_csv(
         tmp_path / "audit/duplicate_header_value_difference_samples.csv",
+        dtype=str,
+        keep_default_na=False,
         encoding="utf-8-sig",
     )
     assert samples.iloc[0]["left_value_raw"] == "2.0"
