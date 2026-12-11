@@ -143,21 +143,27 @@ def runtime_blockers(
             )
 
         available_ram = ram.get("ram_available_gib")
-        if available_ram is not None and available_ram < minimum_ram:
+        if available_ram is None:
+            blockers.append("SYSTEM_RAM_AVAILABILITY_NOT_MEASURABLE")
+        elif available_ram < minimum_ram:
             blockers.append(
                 f"INSUFFICIENT_FREE_RAM_{available_ram:.2f}_GIB_BELOW_{minimum_ram:.2f}_GIB"
             )
 
         # The trainer selects cuda:0, so preflight must check that exact device.
         if devices:
-            free_vram = float(devices[0]["free_vram_gib"])
-            if free_vram < minimum_vram:
+            free_vram = devices[0].get("free_vram_gib")
+            if free_vram is None:
+                blockers.append("CUDA_ZERO_VRAM_AVAILABILITY_NOT_MEASURABLE")
+            elif float(free_vram) < minimum_vram:
                 blockers.append(
-                    f"INSUFFICIENT_FREE_VRAM_{free_vram:.2f}_GIB_BELOW_{minimum_vram:.2f}_GIB"
+                    f"INSUFFICIENT_FREE_VRAM_{float(free_vram):.2f}_GIB_BELOW_{minimum_vram:.2f}_GIB"
                 )
     else:
         available_ram = ram.get("ram_available_gib")
-        if available_ram is not None and available_ram < minimum_ram:
+        if available_ram is None:
+            blockers.append("SYSTEM_RAM_AVAILABILITY_NOT_MEASURABLE")
+        elif available_ram < minimum_ram:
             blockers.append(
                 f"INSUFFICIENT_FREE_RAM_{available_ram:.2f}_GIB_BELOW_{minimum_ram:.2f}_GIB"
             )

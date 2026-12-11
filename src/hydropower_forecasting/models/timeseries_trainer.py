@@ -35,9 +35,17 @@ class TimeSeriesExperimentError(ValueError):
 
 
 def _require_cuda(torch_module: Any, model_name: str) -> None:
-    """Fail closed with a model-specific diagnostic when CUDA is unavailable."""
-    cuda = getattr(torch_module, "cuda", None)
-    if cuda is None or not cuda.is_available() or int(cuda.device_count()) < 1:
+    """Fail closed with a model-specific diagnostic when CUDA cannot be queried."""
+    try:
+        cuda = getattr(torch_module, "cuda", None)
+        available = bool(cuda is not None and cuda.is_available())
+        device_count = int(cuda.device_count()) if cuda is not None else 0
+    except (AttributeError, OSError, RuntimeError, TypeError, ValueError) as exc:
+        raise TimeSeriesExperimentError(
+            f"CUDA-only AutoGluon TimeSeries experiment ({model_name}) "
+            f"blocked: CUDA device query failed ({type(exc).__name__}: {exc})."
+        ) from exc
+    if not available or device_count < 1:
         raise TimeSeriesExperimentError(
             f"CUDA-only AutoGluon TimeSeries experiment ({model_name}) "
             "blocked: no CUDA GPU is visible."
@@ -1794,14 +1802,24 @@ def run_experiment(
     runtime_config = config.get("runtime", {})
     minimum_free_ram = float(runtime_config.get("minimum_free_ram_gib", 2.5))
     available_ram = _available_physical_ram_bytes()
-    if available_ram is not None and available_ram < minimum_free_ram * 1024**3:
+    if available_ram is None:
+        raise TimeSeriesExperimentError(
+            "AutoGluon training blocked before fit: available system RAM could not be measured."
+        )
+    if available_ram < minimum_free_ram * 1024**3:
         raise TimeSeriesExperimentError(
             "AutoGluon training blocked before fit: only "
             f"{available_ram / 1024**3:.2f} GiB RAM is free; "
             f"minimum configured is {minimum_free_ram:.2f} GiB."
         )
     minimum_free_vram = float(runtime_config.get("minimum_free_vram_gib", 1.5))
-    free_vram_bytes, total_vram_bytes = torch.cuda.mem_get_info(0)
+    try:
+        free_vram_bytes, total_vram_bytes = torch.cuda.mem_get_info(0)
+    except (OSError, RuntimeError) as exc:
+        raise TimeSeriesExperimentError(
+            "AutoGluon training blocked before fit: CUDA VRAM availability query failed "
+            f"({type(exc).__name__}: {exc})."
+        ) from exc
     if free_vram_bytes < minimum_free_vram * 1024**3:
         raise TimeSeriesExperimentError(
             "AutoGluon training blocked before fit: only "

@@ -207,6 +207,16 @@ class _CudaUnavailable:
         return 0
 
 
+class _CudaQueryRaises:
+    @staticmethod
+    def is_available() -> bool:
+        raise RuntimeError("driver query failed")
+
+    @staticmethod
+    def device_count() -> int:
+        return 0
+
+
 class _CudaDeviceNotEnumerated:
     @staticmethod
     def is_available() -> bool:
@@ -231,6 +241,14 @@ def test_cuda_preflight_fails_closed_with_model_specific_diagnostic(cuda_runtime
         _require_cuda(_TorchRuntime(cuda_runtime), "TemporalFusionTransformer")
 
 
+def test_cuda_preflight_converts_driver_query_errors_to_controlled_block():
+    with pytest.raises(
+        TimeSeriesExperimentError,
+        match=r"CUDA device query failed \(RuntimeError: driver query failed\)",
+    ):
+        _require_cuda(_TorchRuntime(_CudaQueryRaises()), "Chronos2")
+
+
 def test_cuda_preflight_accepts_one_visible_cuda_device():
     class _CudaReady:
         @staticmethod
@@ -244,16 +262,6 @@ def test_cuda_preflight_accepts_one_visible_cuda_device():
     _require_cuda(_TorchRuntime(_CudaReady()), "Chronos2")
 
 
-@pytest.mark.parametrize(
-    ("statuses", "expected"),
-    [
-        (["COMPLETED", "COMPLETED"], "COMPLETED"),
-        (["HOLD", "HOLD"], "HOLD"),
-        (["BLOCKED", "BLOCKED"], "BLOCKED"),
-        (["COMPLETED", "BLOCKED"], "BLOCKED"),
-        (["FAIL", "BLOCKED"], "FAIL"),
-    ],
-)
 def _eligibility_frame(series_count: int, history_steps: int) -> pd.DataFrame:
     return pd.DataFrame({
         "entity_id": [
@@ -411,6 +419,20 @@ def test_runtime_preflight_blocks_mismatched_cuda_stack(field, value, expected_b
     contract[field] = value
     blockers = runtime_blockers(**contract)
     assert any(expected_blocker in item for item in blockers)
+
+
+def test_runtime_preflight_blocks_when_ram_cannot_be_measured():
+    contract = _runtime_contract_fixture()
+    contract["ram"] = {"ram_available_gib": None}
+    blockers = runtime_blockers(**contract)
+    assert "SYSTEM_RAM_AVAILABILITY_NOT_MEASURABLE" in blockers
+
+
+def test_runtime_preflight_blocks_when_cuda_zero_vram_cannot_be_measured():
+    contract = _runtime_contract_fixture()
+    contract["torch_info"]["devices"][0]["free_vram_gib"] = None
+    blockers = runtime_blockers(**contract)
+    assert "CUDA_ZERO_VRAM_AVAILABILITY_NOT_MEASURABLE" in blockers
 
 
 def test_runtime_preflight_checks_cuda_zero_vram_not_other_devices():
