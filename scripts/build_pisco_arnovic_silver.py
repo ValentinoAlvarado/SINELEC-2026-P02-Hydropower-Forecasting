@@ -79,7 +79,12 @@ def _load_manifest(manifest_path: Path, raw_dir: Path) -> tuple[dict[str, Any], 
     return manifest, candidate
 
 
-def _decode_daily_times(time_variable: Any) -> pd.DatetimeIndex:
+def _decode_daily_times(
+    time_variable: Any,
+    *,
+    expected_start: str = "1981-01-01",
+    expected_end: str = "2025-12-31",
+) -> pd.DatetimeIndex:
     try:
         from netCDF4 import num2date
     except ImportError as exc:
@@ -106,9 +111,13 @@ def _decode_daily_times(time_variable: Any) -> pd.DatetimeIndex:
         raise PiscoArnovicSilverError("PISCO-ARNOVIC time axis is invalid or not strictly increasing.")
     if len(result) > 1 and not np.all(np.diff(result.asi8) == pd.Timedelta(days=1).value):
         raise PiscoArnovicSilverError("PISCO-ARNOVIC time axis is not daily and continuous.")
-    if result[0] != pd.Timestamp("1981-01-01", tz="UTC") or result[-1] != pd.Timestamp("2025-12-31", tz="UTC"):
+    if (
+        result[0] != pd.Timestamp(expected_start, tz="UTC")
+        or result[-1] != pd.Timestamp(expected_end, tz="UTC")
+    ):
         raise PiscoArnovicSilverError(
-            f"Unexpected PISCO-ARNOVIC period {result[0]}..{result[-1]}."
+            f"Unexpected PISCO-ARNOVIC period {result[0]}..{result[-1]}; "
+            f"expected {expected_start}..{expected_end}."
         )
     return result
 
@@ -121,6 +130,8 @@ def build_silver(
     chunk_days: int = 64,
     expected_time_count: int = EXPECTED_TIME_COUNT,
     expected_comid_count: int = EXPECTED_COMID_COUNT,
+    expected_start: str = "1981-01-01",
+    expected_end: str = "2025-12-31",
 ) -> dict[str, Any]:
     if chunk_days < 1 or chunk_days > 366:
         raise ValueError("chunk_days must be between 1 and 366.")
@@ -142,7 +153,9 @@ def build_silver(
         time_variable = dataset.variables["time"]
         comid_variable = dataset.variables["comid"]
         flow_variable = dataset.variables["flow"]
-        times = _decode_daily_times(time_variable)
+        times = _decode_daily_times(
+            time_variable, expected_start=expected_start, expected_end=expected_end
+        )
         comids_raw = np.asarray(comid_variable[:])
         comids = np.asarray([
             str(value.item() if hasattr(value, "item") else value) for value in comids_raw
