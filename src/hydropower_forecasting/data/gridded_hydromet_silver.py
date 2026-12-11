@@ -309,7 +309,13 @@ def _coordinate_names(
     latitude_coordinate: str | None,
     longitude_coordinate: str | None,
 ) -> tuple[str, str, str, str, str, str]:
-    def resolve(explicit: str | None, candidates: tuple[str, ...], label: str) -> tuple[str, str]:
+    def resolve(
+        explicit: str | None,
+        candidates: tuple[str, ...],
+        label: str,
+        *,
+        allow_dimension_only: bool = False,
+    ) -> tuple[str, str]:
         name = explicit
         if name is None:
             matches = [item for item in candidates if item in dataset.variables]
@@ -320,18 +326,87 @@ def _coordinate_names(
                 )
             name = matches[0]
         if name not in dataset.variables:
+            if allow_dimension_only and name in dataset.dims:
+                return name, name
             raise GriddedHydrometError(f"Coordinate {name!r} not found for {label}.")
         coordinate = dataset[name]
         if coordinate.ndim != 1 or len(coordinate.dims) != 1:
             raise GriddedHydrometError(f"{label} coordinate {name!r} must be one-dimensional.")
         return name, coordinate.dims[0]
 
-    time_name, time_dim = resolve(time_coordinate, ("time", "valid_time"), "time")
+    time_name, time_dim = resolve(
+        time_coordinate, ("time", "valid_time"), "time", allow_dimension_only=True
+    )
     lat_name, lat_dim = resolve(latitude_coordinate, ("latitude", "lat"), "latitude")
     lon_name, lon_dim = resolve(longitude_coordinate, ("longitude", "lon"), "longitude")
     if len({time_dim, lat_dim, lon_dim}) != 3:
         raise GriddedHydrometError("Time, latitude, and longitude must use three distinct dimensions.")
     return time_name, lat_name, lon_name, time_dim, lat_dim, lon_dim
+
+
+def _resolve_time_axis(
+    dataset: Any,
+    input_record: dict[str, Any],
+    time_name: str,
+    *,
+    allow_manifest_daily_fallback: bool,
+) -> tuple[pd.DatetimeIndex, str]:
+    """Resolve source time without silently treating integer coordinate indices as dates."""
+    coordinate = dataset[time_name] if time_name in dataset.variables else None
+    units = str((coordinate.attrs or {}).get("units") or "").strip() if coordinate is not None else ""
+    calendar = str((coordinate.attrs or {}).get("calendar") or "").strip() if coordinate is not None else ""
+    if coordinate is not None and (np.issubdtype(np.asarray(coordinate.values).dtype, np.datetime64) or units):
+        values = np.asarray(coordinate.values)
+        times = pd.DatetimeIndex(pd.to_datetime(values, utc=True, errors="coerce"))
+        if times.isna().any():
+            raise GriddedHydrometError(
+                f"CF time coordinate {time_name!r} contains invalid values in {input_record['raw_path'].name}."
+            )
+        if times.has_duplicates or not times.is_monotonic_increasing:
+            raise GriddedHydrometError(
+                f"CF time coordinate {time_name!r} is duplicate or non-monotonic."
+            )
+        return times, "CF_COORDINATE"
+
+    if not allow_manifest_daily_fallback:
+        raise GriddedHydrometError(
+            f"Time coordinate {time_name!r} has no CF units/datetime values. "
+            "For a source with an independently validated daily manifest axis, pass "
+            "--use-manifest-daily-time-fallback explicitly."
+        )
+    if input_record.get("manifest", {}).get("dataset_id") != "senamhi_piscop_v3_daily_precipitation":
+        raise GriddedHydrometError(
+            "Manifest daily-time fallback is restricted to the acquired PISCOp v3 product."
+        )
+    coverage = input_record["manifest"].get("coverage") or {}
+    start_text = coverage.get("received_start")
+    end_text = coverage.get("received_end")
+    declared_count = coverage.get("time_count")
+    if not start_text or not end_text or declared_count is None:
+        raise GriddedHydrometError(
+            "PISCOp manifest lacks received_start, received_end, or time_count for daily-axis fallback."
+        )
+    start = pd.Timestamp(start_text)
+    end = pd.Timestamp(end_text)
+    if start.tzinfo is None:
+        start = start.tz_localize("UTC")
+    else:
+        start = start.tz_convert("UTC")
+    if end.tzinfo is None:
+        end = end.tz_localize("UTC")
+    else:
+        end = end.tz_convert("UTC")
+    if start != start.normalize() or end != end.normalize() or end < start:
+        raise GriddedHydrometError("PISCOp manifest start/end are not ordered UTC-midnight dates.")
+    expected_count = int((end - start) / pd.Timedelta(days=1)) + 1
+    actual_count = int(dataset.sizes[time_name] if time_name in dataset.sizes else dataset.sizes.get(time_name, -1))
+    if expected_count != int(declared_count) or expected_count != actual_count:
+        raise GriddedHydrometError(
+            "PISCOp manifest daily-axis contract does not match NetCDF dimension: "
+            f"date_count={expected_count}, manifest_time_count={declared_count}, netcdf_time_count={actual_count}."
+        )
+    times = pd.date_range(start, periods=actual_count, freq="D")
+    return pd.DatetimeIndex(times), "MANIFEST_DAILY_AXIS_FALLBACK_HOLD"
 
 
 def _weighted_grid_series(
@@ -382,6 +457,11 @@ def _aggregate_file(
     variable: str,
     temporal_mode: str,
     minimum_coverage: float,
+    *,
+    time_coordinate: str | None = None,
+    latitude_coordinate: str | None = None,
+    longitude_coordinate: str | None = None,
+    allow_manifest_daily_time_fallback: bool = False,
 ) -> list[dict[str, Any]]:
     try:
         import xarray as xr
@@ -401,7 +481,7 @@ def _aggregate_file(
                 f"Variable {variable!r} is absent in {raw_path.name}; available data variables: {available}"
             )
         time_name, lat_name, lon_name, time_dim, lat_dim, lon_dim = _coordinate_names(
-            dataset, None, None, None
+            dataset, time_coordinate, latitude_coordinate, longitude_coordinate
         )
         data_array = dataset[variable]
         extra_dims = [
@@ -435,9 +515,14 @@ def _aggregate_file(
         if len(source_grid_cell_ids) != len(set(source_grid_cell_ids)):
             raise GriddedHydrometError("Grid-cell identifiers are not unique within the AOI.")
         source_spatial_ids_json = json.dumps(source_grid_cell_ids, separators=(",", ":"))
-        times = pd.DatetimeIndex(pd.to_datetime(dataset[time_name].values, utc=True, errors="coerce"))
-        if times.isna().any() or times.has_duplicates or not times.is_monotonic_increasing:
-            raise GriddedHydrometError(f"Invalid, duplicate, or non-monotonic time axis in {raw_path.name}.")
+        times, time_axis_status = _resolve_time_axis(
+            dataset,
+            input_record,
+            time_name,
+            allow_manifest_daily_fallback=allow_manifest_daily_time_fallback,
+        )
+        if len(times) != int(data_array.sizes[time_dim]):
+            raise GriddedHydrometError("Resolved time-axis length differs from the NetCDF data dimension.")
         means, coverage, valid_cells = _weighted_grid_series(
             data_array, time_dim, lat_dim, lon_dim,
             y_indices, x_indices, weights, basin_area, minimum_coverage,
@@ -458,10 +543,13 @@ def _aggregate_file(
         ) -> None:
             valid_value = value is not None and np.isfinite(value)
             spatial_ok = spatial_coverage >= minimum_coverage
+            temporal_value_eligible = temporal_flag in {"PASS", "PASS_MANIFEST_TIME_FALLBACK"}
             flag = (
                 "PASS_SCREENING_NOT_CAUSAL"
                 if valid_value and spatial_ok and temporal_flag == "PASS"
-                else temporal_flag if temporal_flag != "PASS"
+                else "HOLD_TIME_AXIS_MANIFEST_FALLBACK"
+                if valid_value and spatial_ok and temporal_flag == "PASS_MANIFEST_TIME_FALLBACK"
+                else temporal_flag if temporal_flag not in {"PASS", "PASS_MANIFEST_TIME_FALLBACK"}
                 else "HOLD_LOW_SPATIAL_COVERAGE"
             )
             record_key = "|".join([
@@ -495,7 +583,7 @@ def _aggregate_file(
                 "basin_id": aoi["basin_id"],
                 "product_source_id": input_record["source_id"],
                 "variable": variable,
-                "value": float(value) if valid_value and spatial_ok and temporal_flag == "PASS" else np.nan,
+                "value": float(value) if valid_value and spatial_ok and temporal_value_eligible else np.nan,
                 "unit": units,
                 "observed_at": event_time.isoformat(),
                 "available_at": "",
@@ -511,6 +599,9 @@ def _aggregate_file(
                 "source_file": raw_path.name,
                 "source_sha256": input_record["raw_sha256"],
                 "source_vintage_status": vintage_status,
+                "time_axis_status": time_axis_status,
+                "source_license_status": input_record.get("license_status") or "NOT_DECLARED",
+                "source_license_eligible": bool(input_record.get("license_eligible")),
                 "quality_flag": flag,
                 "training_authorized": False,
             })
@@ -527,7 +618,8 @@ def _aggregate_file(
             for index, stamp in enumerate(times):
                 value = means[index] if np.isfinite(means[index]) else None
                 append_row(
-                    stamp.normalize(), stamp, value, coverage[index], valid_cells[index], 1, "PASS"
+                    stamp.normalize(), stamp, value, coverage[index], valid_cells[index], 1,
+                    "PASS_MANIFEST_TIME_FALLBACK" if time_axis_status == "MANIFEST_DAILY_AXIS_FALLBACK_HOLD" else "PASS"
                 )
         elif temporal_mode == "hourly_mean":
             normalized_days = times.normalize()
@@ -573,6 +665,10 @@ def inspect_gridded_inputs(
     manifest_paths: list[str | Path] | None = None,
     manifest_dirs: list[str | Path] | None = None,
     repo_root: str | Path | None = None,
+    *,
+    time_coordinate: str | None = None,
+    latitude_coordinate: str | None = None,
+    longitude_coordinate: str | None = None,
 ) -> list[dict[str, Any]]:
     try:
         import xarray as xr
@@ -595,6 +691,11 @@ def inspect_gridded_inputs(
                 "license_status": item.get("license_status"),
                 "silver_license_gate": "PASS" if item.get("license_eligible") else "HOLD",
                 "dimensions": {name: int(size) for name, size in dataset.sizes.items()},
+                "requested_coordinate_overrides": {
+                    "time": time_coordinate,
+                    "latitude": latitude_coordinate,
+                    "longitude": longitude_coordinate,
+                },
                 "coordinates": {
                     name: {"dimensions": list(dataset[name].dims), "units": dataset[name].attrs.get("units")}
                     for name in dataset.coords
@@ -624,6 +725,11 @@ def build_gridded_hydromet_silver(
     output_dir: str | Path | None = None,
     repo_root: str | Path | None = None,
     minimum_spatial_coverage: float = 0.95,
+    time_coordinate: str | None = None,
+    latitude_coordinate: str | None = None,
+    longitude_coordinate: str | None = None,
+    allow_manifest_daily_time_fallback: bool = False,
+    allow_unverified_license_candidate_silver: bool = False,
 ) -> dict[str, Any]:
     if source_type == "piscop_v3" and temporal_mode != "daily_value":
         raise GriddedHydrometError("PISCOp v3 daily data must use temporal_mode=daily_value.")
@@ -640,7 +746,12 @@ def build_gridded_hydromet_silver(
     }[source_type]
     source_id = source_type
     manifests = _manifest_paths(manifest_paths, manifest_dirs)
-    inputs = _load_verified_inputs(manifests, source_type, root)
+    inputs = _load_verified_inputs(
+        manifests,
+        source_type,
+        root,
+        require_verified_license=not allow_unverified_license_candidate_silver,
+    )
     aoi_file = Path(aoi_path).expanduser().resolve()
     if not aoi_file.is_file():
         raise FileNotFoundError(f"AOI GeoJSON does not exist: {aoi_file}")
@@ -651,6 +762,11 @@ def build_gridded_hydromet_silver(
         "source_type": source_type,
         "variable": variable,
         "temporal_mode": temporal_mode,
+        "time_coordinate": time_coordinate,
+        "latitude_coordinate": latitude_coordinate,
+        "longitude_coordinate": longitude_coordinate,
+        "allow_manifest_daily_time_fallback": allow_manifest_daily_time_fallback,
+        "allow_unverified_license_candidate_silver": allow_unverified_license_candidate_silver,
         "aoi_sha256": aoi_sha,
         "minimum_spatial_coverage": minimum_spatial_coverage,
         "inputs": [
@@ -701,7 +817,11 @@ def build_gridded_hydromet_silver(
     for item in inputs:
         for aoi in aois:
             rows.extend(_aggregate_file(
-                item, aoi, source_type, variable, temporal_mode, minimum_spatial_coverage
+                item, aoi, source_type, variable, temporal_mode, minimum_spatial_coverage,
+                time_coordinate=time_coordinate,
+                latitude_coordinate=latitude_coordinate,
+                longitude_coordinate=longitude_coordinate,
+                allow_manifest_daily_time_fallback=allow_manifest_daily_time_fallback,
             ))
     if not rows:
         raise GriddedHydrometError("No Silver records were produced.")
@@ -755,6 +875,11 @@ def build_gridded_hydromet_silver(
         ],
         "availability_status": "NOT_ESTABLISHED",
         "available_at_populated": False,
+        "time_axis_statuses": sorted(frame["time_axis_status"].dropna().astype(str).unique().tolist()),
+        "source_license_statuses": sorted(frame["source_license_status"].dropna().astype(str).unique().tolist()),
+        "source_license_eligible": bool(frame["source_license_eligible"].all()),
+        "candidate_silver_only": bool(allow_unverified_license_candidate_silver),
+        "source_license_approval_required": not bool(frame["source_license_eligible"].all()),
         "plant_crosswalk_status": "NOT_PROVIDED",
         "unit_conversion_applied": False,
         "imputation_applied": False,
@@ -776,4 +901,6 @@ def build_gridded_hydromet_silver(
         "quality_counts": summary["quality_counts"],
         "recipe_signature": signature,
         "training_authorized": False,
+        "gold_authorized": False,
+        "source_license_eligible": bool(frame["source_license_eligible"].all()),
     }
