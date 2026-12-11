@@ -181,6 +181,7 @@ def test_notebook_02_runs_manual_identity_crosswalk_validation_against_exact_poi
     assert '"--point-bridge"' in code
     assert "COES_IDENTITY_CROSSWALK_PATH" in code
     assert "COES_IDENTITY_VALIDATION_PATH" in code
+    assert '"candidate_series_count"' in code
     assert "IDENTITY_CROSSWALK_VALIDATED" in markdown
     assert "nacen con todas las filas" in markdown.lower()
 
