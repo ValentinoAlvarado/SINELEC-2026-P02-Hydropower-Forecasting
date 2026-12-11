@@ -103,20 +103,38 @@ def write_sheet_csv(sheet: Any, destination: Path, force: bool) -> dict[str, Any
 
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_suffix(destination.suffix + ".tmp")
-    if destination.exists() and not force:
-        raise FileExistsError(
-            f"Ya existe el CSV {destination}. Para regenerarlo deliberadamente usa --force."
-        )
-
     with temporary.open("w", encoding="utf-8-sig", newline="") as stream:
-        writer = csv.writer(stream, delimiter=",", quotechar='"', quoting=csv.QUOTE_MINIMAL,
-                            lineterminator="\n")
+        writer = csv.writer(
+            stream,
+            delimiter=",",
+            quotechar='"',
+            quoting=csv.QUOTE_MINIMAL,
+            lineterminator="\n",
+        )
         for row in rows:
             normalized = [csv_value(value) for value in row]
             normalized.extend([""] * (width - len(normalized)))
             writer.writerow(normalized)
 
-    temporary.replace(destination)
+    generated_hash = sha256_file(temporary)
+    execution_status = "BUILT"
+    if destination.exists():
+        existing_hash = sha256_file(destination)
+        if existing_hash == generated_hash:
+            temporary.unlink(missing_ok=True)
+            execution_status = "REUSED_IDENTICAL_CSV"
+        elif not force:
+            temporary.unlink(missing_ok=True)
+            raise FileExistsError(
+                f"El CSV existente tiene contenido distinto y se preservó: {destination}. "
+                "Inspecciona sus hashes; usa --force sólo si deseas regenerarlo expresamente."
+            )
+        else:
+            temporary.replace(destination)
+            execution_status = "REBUILT_WITH_EXPLICIT_FORCE"
+    else:
+        temporary.replace(destination)
+
     return {
         "sheet_name": sheet.name,
         "csv_path": str(destination),
@@ -126,6 +144,7 @@ def write_sheet_csv(sheet: Any, destination: Path, force: bool) -> dict[str, Any
         "csv_sha256": sha256_file(destination),
         "encoding": "UTF-8 with BOM",
         "delimiter": ",",
+        "execution_status": execution_status,
     }
 
 
