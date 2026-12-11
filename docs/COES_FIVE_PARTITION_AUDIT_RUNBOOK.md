@@ -147,3 +147,29 @@ El script no reconstruye Bronze/Silver ni lee/modifica observaciones RAW. Genera
 - `outputs/coes_schema_evolution_2018_2026/schema_evolution_audit.json`
 
 Los cambios ADDED/REMOVED significan presencia o ausencia de una clave de encabezado en particiones consecutivas; no prueban puesta en servicio, retiro, transferencia de empresa ni sustitución de medidor. Los duplicados incluyen posiciones físicas separadas. Los posibles mojibake llevan `repair_candidate_only`; el script nunca modifica el encabezado original. El diagnóstico vuelve a exigir mapeo uno-a-uno Bronze/Silver por archivo y posición. Si falta o sobra un mapping, el estado es `HOLD_BRONZE_SILVER_COLUMN_MAPPING_INCONSISTENCY`; si la trazabilidad pasa pero existen cambios/duplicados/codificación a revisar, el estado es `REVIEW_REQUIRED_SCHEMA_DRIFT_DUPLICATES_OR_ENCODING`.
+
+
+## Reconciliación SICOES de noviembre de 2026 con el catálogo oficial de puntos
+
+Después de ejecutar el perfil SICOES local, ejecuta:
+
+~~~powershell
+uv run python scripts/audit_coes_sicoes_point_reconciliation.py
+~~~
+
+El script consulta/reutiliza `GET https://appserver.coes.org.pe/waMediciones/api/Mediciones`, preserva el JSON de respuesta y su manifiesto SHA-256 en `data/raw/coes/measurement_point_catalogue/`. El join usa la igualdad entera exacta entre `measurement_point` de los perfiles SICOES y `Ptomedicodi` del catálogo. El catálogo oficial publica además `Equicodi`, nombre/descripción del punto y `Lastdate`.
+
+Salidas:
+
+- `outputs/coes_sicoes_point_reconciliation_2026_11/sicoes_point_catalogue_reconciliation.json`
+- `outputs/coes_sicoes_point_reconciliation_2026_11/sicoes_point_current_catalog_reconciliation.csv`
+- `outputs/coes_sicoes_point_reconciliation_2026_11/sicoes_point_profile_quality.csv`
+- `outputs/coes_sicoes_point_reconciliation_2026_11/sicoes_wide_exact_label_alias_candidates.csv`
+
+Los alias de texto usan igualdad exacta de combinaciones empresa/central/unidad normalizadas; no hay similitud difusa ni promoción automática. El catálogo de puntos es una fotografía actual; `Lastdate` no acredita la vigencia de la relación en 2018–2026. Un PASS de esta etapa significa únicamente que la captura SICOES encuentra relaciones únicas actuales Ptomedicodi–Equicodi. No autoriza el crosswalk histórico, Gold ni entrenamiento.
+
+Para actualizar explícitamente la fotografía del catálogo (conservando la anterior):
+
+~~~powershell
+uv run python scripts/audit_coes_sicoes_point_reconciliation.py --refresh-catalog
+~~~

@@ -140,6 +140,16 @@ def test_notebook_01_runs_five_partition_identity_audit_without_rebuilding_silve
     assert "encabezados sean ids físicos" in markdown.lower()
 
 
+def test_notebook_01_runs_sicoes_point_catalogue_reconciliation() -> None:
+    code = notebook_source(NOTEBOOK_01, "code")
+    markdown = notebook_source(NOTEBOOK_01, "markdown")
+    assert "scripts/audit_coes_sicoes_point_reconciliation.py" in code
+    assert "SICOES_POINT_RECONCILIATION_PATH" in code
+    assert "Ptomedicodi" in markdown
+    assert "solo priorizan revisión" in markdown
+    assert "no validan una serie" in markdown
+
+
 def test_notebook_01_runs_schema_evolution_audit_from_existing_catalogues() -> None:
     code = notebook_source(NOTEBOOK_01, "code")
     markdown = notebook_source(NOTEBOOK_01, "markdown")
