@@ -237,6 +237,7 @@ def parse_sheet(
 
 
 def build_daily_long(manifest_path: Path, output_dir: Path, root: Path = ROOT) -> dict[str, Any]:
+    manifest_sha256 = sha256_file(manifest_path)
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if not isinstance(manifest.get("files"), list):
         raise ValueError("Conversion manifest must contain a files array.")
@@ -305,14 +306,45 @@ def build_daily_long(manifest_path: Path, output_dir: Path, root: Path = ROOT) -
                 seen[key] = row["value_source"]
 
         output = output_dir / f"coes_hydrology_{category}_daily_long.csv.gz"
-        with gzip.open(output, "wt", encoding="utf-8", newline="") as stream:
+        temporary = output.with_suffix(output.suffix + ".tmp")
+        with gzip.open(
+            temporary,
+            "wt",
+            encoding="utf-8",
+            newline="",
+            mtime=0,
+        ) as stream:
             writer = csv.DictWriter(stream, fieldnames=FIELDS)
             writer.writeheader()
             writer.writerows(records)
+        generated_sha = sha256_file(temporary)
+        execution_status = "BUILT"
+        if output.is_file():
+            existing_sha = sha256_file(output)
+            if existing_sha == generated_sha:
+                temporary.unlink(missing_ok=True)
+                execution_status = "REUSED_IDENTICAL_DAILY_LONG"
+            else:
+                temporary.unlink(missing_ok=True)
+                raise FileExistsError(
+                    f"Refusing to overwrite different COES daily-long candidate: {output}"
+                )
+        else:
+            temporary.replace(output)
+        duplicate_holds = duplicate_keys > 0 or conflicting_duplicates > 0
+        status = (
+            "BUILT_WITH_INTEGRITY_HOLD"
+            if integrity_errors
+            else "BUILT_WITH_DUPLICATE_RECONCILIATION_HOLD"
+            if duplicate_holds
+            else "BUILT_CANDIDATE"
+        )
         datasets.append({
             "dataset_id": f"COES_SICOES_HYDRO_{category.upper()}_DAILY",
             "variable": category,
-            "status": "BUILT_WITH_INTEGRITY_HOLD" if integrity_errors else "BUILT_CANDIDATE",
+            "status": status,
+            "execution_status": execution_status,
+            "source_conversion_manifest_sha256": manifest_sha256,
             "rows": len(records),
             "source_files": sorted({r["source_filename"] for r in records}),
             "date_min": min(r["observation_date"] for r in records),
@@ -349,8 +381,22 @@ def build_daily_long(manifest_path: Path, output_dir: Path, root: Path = ROOT) -
         "schema_version": "1.0",
         "dataset_id": "COES_SICOES_HISTORICAL_HYDROLOGY_DAILY_LONG_CANDIDATES",
         "created_at_utc": datetime.now(UTC).isoformat(),
+        "conversion_manifest_path": str(manifest_path.resolve()),
+        "conversion_manifest_sha256": manifest_sha256,
         "source_system": "COES SICOES - Reporte Ejecutado Historico - Diario",
-        "status": "BUILT_WITH_INTEGRITY_HOLDS" if integrity_errors else "BUILT_CANDIDATE",
+        "status": (
+            "BUILT_WITH_INTEGRITY_HOLDS"
+            if integrity_errors
+            else "BUILT_WITH_DATA_RECONCILIATION_HOLDS"
+            if any(
+                item.get("duplicate_date_point_keys", 0) > 0
+                or item.get("conflicting_duplicate_date_point_keys", 0) > 0
+                for item in datasets
+            )
+            else "BUILT_WITH_PERIOD_RECONCILIATION_HOLDS"
+            if warnings
+            else "BUILT_CANDIDATE"
+        ),
         "source_reports": source_reports,
         "sheets": sheet_reports,
         "datasets": datasets,
@@ -387,7 +433,7 @@ def main() -> int:
         "gold_authorized": False,
         "training_authorized": False,
     }, ensure_ascii=False, indent=2))
-    return 1 if report["integrity_errors"] else 0
+    return 1 if report["status"] != "BUILT_CANDIDATE" else 0
 
 
 if __name__ == "__main__":
