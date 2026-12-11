@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 import os
 import shutil
@@ -627,9 +628,15 @@ def main(argv: list[str] | None = None) -> int:
             ),
         ))
 
+    coes_filter_fingerprint = hashlib.sha256(
+        ",".join(company_tokens).encode("utf-8")
+    ).hexdigest()[:10] if company_tokens else "no_company_filter"
     historical_staging = (
         ROOT / "data/interim/coes/sicoes_historical"
-        / f"sicoes_meter_intervals_{coes_start:%Y%m%d}_{coes_end:%Y%m%d}.csv"
+        / (
+            f"sicoes_meter_intervals_{coes_start:%Y%m%d}_{coes_end:%Y%m%d}_"
+            f"{coes_filter_fingerprint}_p{args.coes_max_pages}.csv"
+        )
     )
     historical_profile = historical_staging.with_name(
         f"{historical_staging.stem}_daily_profiles.csv"
