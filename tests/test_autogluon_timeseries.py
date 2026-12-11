@@ -1177,3 +1177,16 @@ def test_feature_selection_contract_excludes_formula_derived_and_redundant_varia
     assert rows.loc[rows["variable_id"] == "capacity_factor", "selection_decision"].iloc[0] == "EXCLUDE"
     assert rows.loc[rows["variable_id"] == "hydraulic_efficiency", "selection_decision"].iloc[0] == "EXCLUDE_FROM_FIRST_MODEL"
     assert rows.loc[rows["variable_id"] == "specific_generation", "selection_decision"].iloc[0] == "EXCLUDE"
+
+
+def test_chronos_daily_profile_is_not_blocked_by_unverified_static_ficha_metadata():
+    project_root = Path(__file__).resolve().parents[1]
+    config = yaml.safe_load(
+        (project_root / "configs" / "experiment_daily_mwh_autogluon.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+
+    assert config["model"]["model"] == "Chronos2"
+    assert config["covariates"]["past"]["selected"] == []
+    assert config["covariates"]["known"]["static_metadata"] == {}
