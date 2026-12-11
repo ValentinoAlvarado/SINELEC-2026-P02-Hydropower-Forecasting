@@ -218,7 +218,10 @@ def build_silver(
             weights_by_aoi = []
             for aoi in aois:
                 y, x, weights, basin_area, grid_coverage = _spatial_weights(
-                    latitude, longitude, aoi["geometry"]
+                    latitude,
+                    longitude,
+                    aoi["geometry"],
+                    allow_no_intersection=True,
                 )
                 weights_by_aoi.append({
                     "aoi": aoi,
@@ -240,6 +243,7 @@ def build_silver(
                 pa.field("grid_coverage_fraction", pa.float32(), nullable=False),
                 pa.field("n_grid_cells_intersecting_aoi", pa.uint16(), nullable=False),
                 pa.field("n_valid_grid_cells", pa.uint16(), nullable=False),
+                pa.field("n_negative_grid_cells", pa.uint16(), nullable=False),
                 pa.field("quality_flag", pa.string(), nullable=False),
                 pa.field("time_axis_status", pa.string(), nullable=False),
                 pa.field("source_license_status", pa.string(), nullable=False),
@@ -268,7 +272,9 @@ def build_silver(
 
                 for entry in weights_by_aoi:
                     cells = block[:, entry["y"], entry["x"]]
-                    valid = np.isfinite(cells)
+                    finite = np.isfinite(cells)
+                    negative = finite & (cells < 0)
+                    valid = finite & ~negative
                     valid_area = valid.astype(np.float64) @ entry["weights"]
                     weighted_sum = np.where(valid, cells, 0.0) @ entry["weights"]
                     values = np.divide(
@@ -281,6 +287,7 @@ def build_silver(
                         valid_area / float(entry["basin_area"]), 0.0, 1.0
                     )
                     valid_cell_count = valid.sum(axis=1).astype(np.uint16)
+                    negative_cell_count = negative.sum(axis=1).astype(np.uint16)
                     grid_coverage = float(entry["grid_coverage"])
                     aoi = entry["aoi"]
                     for year in np.unique(years):
@@ -288,8 +295,12 @@ def build_silver(
                         year_records = records_by_year.setdefault(int(year), [])
                         for pos in positions:
                             coverage_value = float(spatial_coverage[pos])
-                            if coverage_value < minimum_spatial_coverage:
+                            if len(entry["weights"]) == 0:
+                                quality = "HOLD_NO_GRID_INTERSECTION"
+                            elif coverage_value < minimum_spatial_coverage:
                                 quality = "HOLD_LOW_SPATIAL_COVERAGE"
+                            elif int(negative_cell_count[pos]) > 0:
+                                quality = "HOLD_NEGATIVE_SOURCE_PRECIPITATION"
                             elif not license_eligible and time_axis_status != "CF_COORDINATE":
                                 quality = "HOLD_TIME_AXIS_FALLBACK_AND_INFERRED_LICENSE"
                             elif not license_eligible:
@@ -307,12 +318,15 @@ def build_silver(
                                 "precipitation_mm": float(values[pos]) if (
                                     np.isfinite(values[pos])
                                     and coverage_value >= minimum_spatial_coverage
+                                    and int(negative_cell_count[pos]) == 0
+                                    and len(entry["weights"]) > 0
                                 ) else None,
                                 "unit": units,
                                 "spatial_coverage_fraction": coverage_value,
                                 "grid_coverage_fraction": grid_coverage,
                                 "n_grid_cells_intersecting_aoi": len(entry["weights"]),
                                 "n_valid_grid_cells": int(valid_cell_count[pos]),
+                                "n_negative_grid_cells": int(negative_cell_count[pos]),
                                 "quality_flag": quality,
                                 "time_axis_status": time_axis_status,
                                 "source_license_status": license_status,
@@ -397,6 +411,15 @@ def build_silver(
             "minimum_spatial_coverage": minimum_spatial_coverage,
             "rows": total_rows,
             "quality_counts": quality_counts,
+            "basins_with_grid_intersection": sum(
+                len(item["weights"]) > 0 for item in weights_by_aoi
+            ),
+            "basins_without_grid_intersection": sum(
+                len(item["weights"]) == 0 for item in weights_by_aoi
+            ),
+            "basin_days_with_negative_precipitation_cells": quality_counts.get(
+                "HOLD_NEGATIVE_SOURCE_PRECIPITATION", 0
+            ),
             "license_status": license_status,
             "license_eligible": license_eligible,
             "available_at": "NOT_ESTABLISHED",
@@ -410,6 +433,8 @@ def build_silver(
                 "PISCOp is a gridded retrospective precipitation analysis, not station observations or an archived NWP forecast.",
                 "Time was reconstructed from the source manifest's verified daily start/end/count because the Z1 dimension has no CF time units.",
                 "The dataset-level file licence is inferred from Figshare platform default policy, not explicit metadata in the file record.",
+                "Finite negative source-grid precipitation values are excluded from basin aggregates and explicitly held; source NetCDF bytes remain unchanged.",
+                "Basins outside the gridded spatial domain are retained as null rows with HOLD_NO_GRID_INTERSECTION.",
                 "The Silver is an internal candidate pending licence clarification, historical release availability and plant-to-basin crosswalk.",
             ],
         }
