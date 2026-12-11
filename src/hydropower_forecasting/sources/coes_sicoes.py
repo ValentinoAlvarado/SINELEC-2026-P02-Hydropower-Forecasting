@@ -73,14 +73,15 @@ class COESSICOESSource(DataSource):
     def acquire_history(self, window: AcquisitionWindow) -> dict[str, Any]:
         downloader = self._downloader()
         windows = self.monthly_windows(window)
-        cache_results = [
-            downloader.load_cached_summary(
-                part.start,
-                part.end,
-                max_pages=self.max_pages,
-            )
-            for part in windows
-        ]
+        cache_probe = getattr(downloader, "load_cached_summary", None)
+        cache_results = (
+            [
+                cache_probe(part.start, part.end, max_pages=self.max_pages)
+                for part in windows
+            ]
+            if callable(cache_probe)
+            else [None] * len(windows)
+        )
         needs_network = any(
             result is None or result.get("execution_status") == "RESUME_REQUIRED"
             for result in cache_results
