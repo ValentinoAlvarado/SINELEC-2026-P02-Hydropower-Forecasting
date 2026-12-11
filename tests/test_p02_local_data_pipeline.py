@@ -79,7 +79,7 @@ def test_latest_historical_sicoes_profile_is_preferred_without_overwriting_snaps
     snapshot = root / "data/interim/coes/sicoes_probe/coes_sicoes_daily_source_profiles.csv"
     historical_dir = root / "data/interim/coes/sicoes_historical"
     historical_dir.mkdir(parents=True)
-    historical = historical_dir / "sicoes_hydro_daily_profiles_2026.csv"
+    historical = historical_dir / "sicoes_meter_intervals_20180101_20261130_a1b2c3d4_p500_daily_profiles.csv"
     snapshot.parent.mkdir(parents=True)
     snapshot.write_text("snapshot", encoding="utf-8")
     historical.write_text("historical", encoding="utf-8")
