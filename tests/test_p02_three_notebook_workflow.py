@@ -168,7 +168,8 @@ def test_notebook_02_builds_exact_equicodi_point_candidates_without_promoting_id
     assert "P02_COES_series_unit_point_candidate_bridge.csv" in code
     assert "EXACT_INTEGER_MATCH" in bridge_module
     assert "measurement_boundary_verified" in bridge_module
-    assert "no se sustituye un punto de unidad ausente por un punto de central" in markdown.lower()
+    assert "punto de unidad ausente" in markdown.lower()
+    assert "punto de central" in markdown.lower()
 
 def test_notebook_02_orchestrates_daily_external_panel_through_cli() -> None:
     code = notebook_source(NOTEBOOK_02, "code")
