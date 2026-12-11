@@ -9,10 +9,10 @@
 
 | Profile | AutoGluon model | Past covariates | Known future | Static features | Role |
 |---|---|---|---|---|---|
-| `configs/experiment_daily_mwh_autogluon.yaml` | Chronos-2 | Yes | Yes | Time-expanded verified static metadata only | Pretrained reference model; zero-shot by default |
-| `configs/experiment_daily_mwh_autogluon_tft.yaml` | TemporalFusionTransformer | Yes | Yes | Native `TimeSeriesDataFrame.static_features` | Multivariate deep-learning challenger with plant metadata |
+| `configs/experiment_daily_mwh_autogluon.yaml` | Chronos-2 | Yes | Yes | Time-expanded verified static metadata only | Zero-shot and LoRA fine-tuned candidates; AutoGluon selects the best/ensemble |
+| `configs/experiment_daily_mwh_autogluon_tft.yaml` | TemporalFusionTransformer | Yes | Yes | Native `TimeSeriesDataFrame.static_features` | Two CUDA TFT configurations; AutoGluon selects the best/ensemble |
 
-Both profiles consume the same target panel and scientific gates. They are separate fitted predictors; do not pool their outputs before scoring. Their configurations may differ in architecture-specific parameters, but the evaluation origin, target, cohort and horizon window must match.
+Both profiles consume the same target panel and scientific gates. They are separate fitted predictors; do not pool their outputs before scoring. Within each profile, the trainer registers named hyperparameter variants and enables AutoGluon's weighted ensemble. Prediction omits the `model` override so `predictor.model_best` is honored; the run manifest records the selected model and any weighted-ensemble model. The profiles use one chronological validation window by default to limit fit cost; the terminal holdout remains external and is never passed to AutoGluon `fit`. Their configurations may differ in architecture-specific parameters, but the evaluation origin, target, cohort and horizon window must match.
 
 The AutoGluon model zoo distinguishes these capabilities. Chronos-2 supports past and known covariates but not native static features; TemporalFusionTransformer supports past, known and static features. References:
 - https://auto.gluon.ai/1.6/tutorials/timeseries/forecasting-model-zoo.html
@@ -70,8 +70,21 @@ Training defaults to OFF in Notebook 03. Set `RUN_AUTOGLOUON_TIME_SERIES=True` o
 
 ## 5. Runtime guardrails
 
-The runtime audit and trainer check a minimum of 2.5 GiB available system RAM and 1.5 GiB free GPU VRAM by default. These are conservative startup guards, not claims that a given architecture will always fit or finish within its time limit. The model profiles are configured to train sequentially, with bounded per-fit time limits and no AutoGluon ensemble of multiple heavyweight models. A low-memory or CUDA failure must stop before `fit`; do not retry with all CPU cores or launch both architectures concurrently.
+The runtime audit and trainer check a minimum of 2.5 GiB available system RAM and 1.5 GiB free GPU VRAM by default. These are conservative startup guards, not claims that a given architecture will always fit or finish within its time limit. The model profiles are configured to train sequentially, with bounded per-fit time limits. Each profile fits a small, named candidate set and may add AutoGluon's WeightedEnsemble; it does not launch both architectures concurrently. Chronos-2's adaptation candidate uses LoRA rather than full fine-tuning to limit GPU memory. A low-memory or CUDA failure must stop before `fit`; do not retry with CPU.
 
 ## 6. Current authorization
 
 The profiles and CLIs are executable, but profile configuration is not training authorization. The target registry, official measurement boundary, source-series-to-unit/plant identity, target publication availability, and hydrological station/basin crosswalk must pass their evidence gates. At the current recorded project state, canonical daily Gold and official training remain HOLD. A blocked run is an intended governance outcome, not a model failure and not a reason to relax the contract.
+
+
+## 7. AutoGluon candidate selection
+
+Chronos-2 compares a zero-shot candidate against a LoRA fine-tuned candidate (300 update steps, batch size 8). TFT compares a compact baseline configuration against a wider, more regularized configuration. All variants must explicitly satisfy the CUDA contract; candidate suffixes are unique so that AutoGluon stores distinguishable model artifacts.
+
+`num_val_windows: 1` preserves one internal chronological validation window for AutoGluon's candidate scoring and weighted ensemble. The final terminal holdout used for P02 metrics remains outside `fit`. The runner calls `predict` without a model override and persists `predictor.model_best`, so it does not silently discard the WeightedEnsemble when that model wins validation.
+
+This is model selection within each architecture profile, not a claim that Chronos-2 and TFT were jointly ensembled. Cross-profile comparisons remain separate and must use identical target, cohort, forecast origin, and horizon. The additional LoRA/TFT variants increase fit work, which is bounded by the configured per-fit `time_limit_seconds`.
+
+Provider API references:
+- Hyperparameter variants, validation windows, and weighted ensembles: https://auto.gluon.ai/stable/api/autogluon.timeseries.TimeSeriesPredictor.fit.html
+- Chronos-2 zero-shot and LoRA variants: https://auto.gluon.ai/stable/tutorials/timeseries/forecasting-chronos.html

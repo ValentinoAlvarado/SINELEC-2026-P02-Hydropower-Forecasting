@@ -106,6 +106,101 @@ def _frequency_delta(frequency: str) -> pd.Timedelta:
     return pd.Timedelta(nanos, unit="ns")
 
 
+def _resolve_model_hyperparameters(
+    model_config: dict[str, Any],
+    model_name: str,
+) -> dict[str, list[dict[str, Any]]]:
+    """Validate explicit AutoGluon candidate variants for one model family.
+
+    AutoGluon accepts either one hyperparameter mapping or a list of mappings
+    per model family. Candidate variants are intentionally explicit and named;
+    uncontrolled search spaces are not enabled in this CUDA-only experiment.
+    """
+    raw = model_config.get("hyperparameters", {})
+    if not isinstance(raw, dict):
+        raise TimeSeriesExperimentError("model.hyperparameters must be a mapping.")
+    if raw and set(raw) != {model_name}:
+        raise TimeSeriesExperimentError(
+            "Each P02 profile must configure exactly the model named in model.model."
+        )
+
+    candidate_spec = raw.get(model_name, {})
+    if isinstance(candidate_spec, dict):
+        candidates = [dict(candidate_spec)]
+    elif (
+        isinstance(candidate_spec, list)
+        and candidate_spec
+        and all(isinstance(item, dict) for item in candidate_spec)
+    ):
+        candidates = [dict(item) for item in candidate_spec]
+    else:
+        raise TimeSeriesExperimentError(
+            f"Hyperparameters for {model_name} must be a mapping or a non-empty list "
+            "of mappings."
+        )
+
+    suffixes: list[str] = []
+    for index, candidate in enumerate(candidates, start=1):
+        ag_args = candidate.get("ag_args", {})
+        if not isinstance(ag_args, dict):
+            raise TimeSeriesExperimentError(
+                f"{model_name} candidate {index} ag_args must be a mapping."
+            )
+        suffix = str(ag_args.get("name_suffix", "")).strip()
+        if len(candidates) > 1 and not suffix:
+            raise TimeSeriesExperimentError(
+                f"{model_name} candidate {index} requires a unique ag_args.name_suffix."
+            )
+        if suffix:
+            suffixes.append(suffix.casefold())
+
+        if model_name == "Chronos2":
+            if candidate.get("device") != "cuda":
+                raise TimeSeriesExperimentError(
+                    f"Chronos2 candidate {index} must explicitly use device=cuda."
+                )
+            if candidate.get("fine_tune", False):
+                mode = str(candidate.get("fine_tune_mode", "lora")).casefold()
+                if mode not in {"lora", "full"}:
+                    raise TimeSeriesExperimentError(
+                        f"Chronos2 candidate {index} has unsupported fine_tune_mode={mode!r}."
+                    )
+                for parameter in ("fine_tune_steps", "fine_tune_batch_size"):
+                    value = candidate.get(parameter, 1000 if parameter.endswith("steps") else 32)
+                    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+                        raise TimeSeriesExperimentError(
+                            f"Chronos2 candidate {index} {parameter} must be a positive integer."
+                        )
+        elif model_name == "TemporalFusionTransformer":
+            trainer_kwargs = candidate.get("trainer_kwargs")
+            if not isinstance(trainer_kwargs, dict):
+                raise TimeSeriesExperimentError(
+                    f"TemporalFusionTransformer candidate {index} must configure "
+                    "trainer_kwargs for CUDA."
+                )
+            if (
+                trainer_kwargs.get("accelerator") != "gpu"
+                or int(trainer_kwargs.get("devices", 0)) != 1
+            ):
+                raise TimeSeriesExperimentError(
+                    f"TemporalFusionTransformer candidate {index} must use exactly one CUDA GPU."
+                )
+            for parameter in ("max_epochs", "batch_size", "num_heads", "hidden_dim"):
+                if parameter in candidate:
+                    value = candidate[parameter]
+                    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+                        raise TimeSeriesExperimentError(
+                            f"TemporalFusionTransformer candidate {index} "
+                            f"{parameter} must be a positive integer."
+                        )
+
+    if len(suffixes) != len(set(suffixes)):
+        raise TimeSeriesExperimentError(
+            f"{model_name} candidate ag_args.name_suffix values must be unique."
+        )
+    return {model_name: candidates}
+
+
 def _require_aware_timestamps(frame: pd.DataFrame, columns: list[str]) -> None:
     for column in columns:
         if column not in frame:
@@ -1610,26 +1705,24 @@ def run_experiment(
     model_path = output / "predictor"
     output.mkdir(parents=True, exist_ok=False)
 
-    hyperparameters = config["model"].get("hyperparameters", {})
-    if not isinstance(hyperparameters, dict):
-        raise TimeSeriesExperimentError("model.hyperparameters must be a mapping.")
-    if hyperparameters and set(hyperparameters) != {model_name}:
+    model_config = config["model"]
+    hyperparameters = _resolve_model_hyperparameters(model_config, model_name)
+    enable_ensemble = model_config.get("enable_ensemble", True)
+    if not isinstance(enable_ensemble, bool):
+        raise TimeSeriesExperimentError("model.enable_ensemble must be boolean.")
+    num_val_windows = model_config.get("num_val_windows", 1)
+    if (
+        not isinstance(num_val_windows, int)
+        or isinstance(num_val_windows, bool)
+        or num_val_windows < 1
+    ):
+        raise TimeSeriesExperimentError("model.num_val_windows must be a positive integer.")
+    prediction_model = str(model_config.get("prediction_model", "best")).casefold()
+    if prediction_model != "best":
         raise TimeSeriesExperimentError(
-            "Each P02 model profile must configure exactly the model named in model.model."
+            "P02 profiles must use prediction_model=best so AutoGluon can select "
+            "the best candidate or WeightedEnsemble."
         )
-    if not hyperparameters:
-        hyperparameters = {model_name: {}}
-    if model_name == "Chronos2" and hyperparameters["Chronos2"].get("device") != "cuda":
-        raise TimeSeriesExperimentError("Chronos2 must be explicitly configured with device=cuda.")
-    if model_name == "TemporalFusionTransformer":
-        trainer_kwargs = hyperparameters["TemporalFusionTransformer"].get("trainer_kwargs", {})
-        if trainer_kwargs and (
-            trainer_kwargs.get("accelerator") != "gpu"
-            or int(trainer_kwargs.get("devices", 0)) != 1
-        ):
-            raise TimeSeriesExperimentError(
-                "TemporalFusionTransformer P02 profile must use exactly one CUDA GPU."
-            )
 
     predictor = TimeSeriesPredictor(
         target=target,
@@ -1650,7 +1743,8 @@ def run_experiment(
         presets=config["model"].get("presets", "medium_quality"),
         time_limit=int(config["model"].get("time_limit_seconds", 1800)),
         hyperparameters=hyperparameters,
-        enable_ensemble=False,
+        enable_ensemble=enable_ensemble,
+        num_val_windows=num_val_windows,
         random_seed=int(config.get("seed", 20261205)),
     )
     fitted_models = list(predictor.model_names())
@@ -1746,10 +1840,12 @@ def run_experiment(
         id_column=AG_ID_COLUMN,
         timestamp_column=AG_TIME_COLUMN,
     )
+    # Omit the model argument intentionally: AutoGluon then uses predictor.model_best,
+    # which may be a weighted ensemble or the best named candidate variant.
+    best_model_name = str(predictor.model_best)
     forecasts = predictor.predict(
         train_ts,
         known_covariates=known_ts,
-        model=model_name,
     ).reset_index()
     forecasts = forecasts.rename(columns={
         AG_ID_COLUMN: ID_COLUMN,
@@ -1831,6 +1927,13 @@ def run_experiment(
         "future_observation_covariates_used": False,
         "model": model_name,
         "models": fitted_models,
+        "best_model": best_model_name,
+        "model_hyperparameter_variant_count": len(hyperparameters[model_name]),
+        "enable_ensemble": enable_ensemble,
+        "num_val_windows": num_val_windows,
+        "weighted_ensemble_models": [
+            name for name in fitted_models if "weightedensemble" in name.casefold()
+        ],
         "static_feature_delivery": static_delivery_mode,
         "native_static_feature_columns": (
             list(native_static_features.attrs.get("static_feature_columns", []))

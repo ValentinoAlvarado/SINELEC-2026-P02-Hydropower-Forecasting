@@ -13,6 +13,7 @@ from hydropower_forecasting.models.timeseries_trainer import (
     _build_native_static_feature_table,
     _select_common_origin_holdout,
     _require_cuda,
+    _resolve_model_hyperparameters,
     is_common_horizon_support_error,
     predeclared_horizons,
     quality_control_panel,
@@ -686,12 +687,79 @@ def test_tft_profile_yaml_matches_autogluon_16_model_contract():
     )
     assert config["model"]["model"] == "TemporalFusionTransformer"
     assert config["covariates"]["known"]["static_metadata"]["delivery_mode"] == "native_static"
-    params = config["model"]["hyperparameters"]["TemporalFusionTransformer"]
-    assert params["max_epochs"] == 30
-    assert params["lr"] == pytest.approx(0.0005)
-    assert "epochs" not in params
-    assert "learning_rate" not in params
+    variants = config["model"]["hyperparameters"]["TemporalFusionTransformer"]
+    assert len(variants) == 2
+    assert variants[0]["max_epochs"] == 30
+    assert variants[0]["lr"] == pytest.approx(0.0005)
+    assert variants[1]["max_epochs"] == 40
+    assert variants[1]["trainer_kwargs"] == {"accelerator": "gpu", "devices": 1}
+    assert config["model"]["enable_ensemble"] is True
+    assert config["model"]["num_val_windows"] == 1
+    assert config["model"]["prediction_model"] == "best"
+    assert all("epochs" not in params for params in variants)
+    assert all("learning_rate" not in params for params in variants)
 
+
+
+def test_autogluon_accepts_named_chronos_variants_and_enforces_cuda_per_candidate():
+    config = {
+        "hyperparameters": {
+            "Chronos2": [
+                {
+                    "device": "cuda",
+                    "fine_tune": False,
+                    "ag_args": {"name_suffix": "ZeroShot"},
+                },
+                {
+                    "device": "cuda",
+                    "fine_tune": True,
+                    "fine_tune_mode": "lora",
+                    "fine_tune_steps": 300,
+                    "fine_tune_batch_size": 8,
+                    "ag_args": {"name_suffix": "LoRA"},
+                },
+            ]
+        }
+    }
+    resolved = _resolve_model_hyperparameters(config, "Chronos2")
+    assert len(resolved["Chronos2"]) == 2
+    assert resolved["Chronos2"][1]["fine_tune_mode"] == "lora"
+
+    config["hyperparameters"]["Chronos2"][1]["device"] = "cpu"
+    with pytest.raises(TimeSeriesExperimentError, match="device=cuda"):
+        _resolve_model_hyperparameters(config, "Chronos2")
+
+
+def test_autogluon_requires_unique_variant_names():
+    config = {
+        "hyperparameters": {
+            "Chronos2": [
+                {"device": "cuda", "ag_args": {"name_suffix": "Variant"}},
+                {"device": "cuda", "ag_args": {"name_suffix": "variant"}},
+            ]
+        }
+    }
+    with pytest.raises(TimeSeriesExperimentError, match="must be unique"):
+        _resolve_model_hyperparameters(config, "Chronos2")
+
+
+def test_autogluon_tft_candidates_must_explicitly_use_one_cuda_gpu():
+    config = {
+        "hyperparameters": {
+            "TemporalFusionTransformer": [
+                {
+                    "trainer_kwargs": {"accelerator": "gpu", "devices": 1},
+                    "max_epochs": 10,
+                },
+                {
+                    "trainer_kwargs": {"accelerator": "cpu", "devices": 1},
+                    "max_epochs": 10,
+                },
+            ]
+        }
+    }
+    with pytest.raises(TimeSeriesExperimentError, match="exactly one CUDA GPU"):
+        _resolve_model_hyperparameters(config, "TemporalFusionTransformer")
 
 
 def test_native_static_quality_control_validates_but_does_not_expand_static_columns():
