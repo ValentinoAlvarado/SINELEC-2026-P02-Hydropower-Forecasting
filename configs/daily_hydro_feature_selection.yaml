@@ -1,0 +1,225 @@
+schema_version: "1.0"
+project_id: SINELEC-2026-P02
+target:
+  variable: generation_energy_mwh
+  unit: MWh/day
+  temporal_granularity: 1D
+  entity_grain: match_verified_gold_unit_or_plant
+  training_authorized: false
+
+baseline:
+  model_input:
+    target_history: native_autoregressive_context
+    explicit_target_lag_covariates: []
+    external_past_covariates: []
+    deterministic_known_covariates:
+      - calendar__day_of_week_sin
+      - calendar__day_of_week_cos
+      - calendar__day_of_year_sin
+      - calendar__day_of_year_cos
+  rationale:
+    - AutoGluon already receives target history as the time-series item.
+    - No source-level exogenous feature is currently cleared for the daily panel.
+    - Target identity, meter boundary, publication availability and scientific gates remain HOLD.
+
+selection_policy:
+  prefer_independently_measured_physical_variables: true
+  require_same_entity_grain_as_target: true
+  require_unit_and_measurement_point: true
+  require_source_ref_and_checksum: true
+  require_event_or_valid_time: true
+  require_available_at_not_after_forecast_origin: true
+  require_versioned_crosswalk: true
+  require_documented_spatial_aggregation: true
+  no_imputation_to_create_candidate_features: true
+  no_nearest_distance_only_crosswalk: true
+  no_fuzzy_entity_matching: true
+  no_formula_derived_target_features: true
+  empirical_redundancy_test: training_folds_only
+  empirical_correlations_calculated: false
+
+families:
+  hydrology:
+    priority: 1
+    role: past_only
+    candidates:
+      - source: ana_snirh_station_observations
+        variable: streamflow
+        expected_unit: m3/s
+        current_status: panel_eligible_false
+        gate: source-native export, station-to-basin-to-target crosswalk and historical available_at
+      - source: coes_sicoes_historical_hydrology
+        variable: natural_inflow
+        expected_unit: source_declared
+        current_status: historical_export_required
+        gate: point identity, measurement-or-estimate type, unit, publication time and hydraulic linkage
+      - source: coes_sicoes_historical_hydrology
+        variable: turbinated_flow
+        expected_unit: source_declared
+        current_status: historical_export_required
+        gate: unit-or-plant point identity, source semantics and available_at
+      - source: coes_sicoes_historical_hydrology
+        variable: reservoir_volume
+        expected_unit: source_declared
+        current_status: historical_export_required
+        gate: actual useful storage vs nominal capacity, reservoir ID and validity
+      - source: coes_sicoes_historical_hydrology
+        variable: reservoir_level
+        expected_unit: m
+        current_status: historical_export_required
+        gate: measurement point, vertical datum, timestamp and available_at
+      - source: coes_sicoes_historical_hydrology
+        variable: release_flow
+        expected_unit: source_declared
+        current_status: historical_export_required
+        gate: source-native point and separate measurement from turbine flow/spill
+      - source: coes_sicoes_historical_hydrology
+        variable: spill_flow
+        expected_unit: source_declared
+        current_status: historical_export_required
+        gate: source-native spill measurement, not a difference calculated from other flow components
+    selection_rule: >
+      Start with one verified flow signal tied to the relevant hydraulic control volume.
+      Add reservoir state and unit turbinated flow only when measurement points are
+      distinct and each adds independent physical information. Choose reservoir
+      volume or level as the primary state unless a documented stage-storage curve
+      supports a deliberate comparison.
+
+  meteorology:
+    priority: 2
+    role: past_only
+    candidates:
+      - source: senamhi_station_observations
+        variable: precipitation
+        expected_unit: mm
+        current_status: panel_eligible_false
+        gate: station export, station-to-basin crosswalk, daily period and publication availability
+      - source: senamhi_station_observations
+        variable: temperature_max
+        expected_unit: degC
+        current_status: panel_eligible_false
+        gate: native daily observation and available_at
+      - source: senamhi_station_observations
+        variable: temperature_min
+        expected_unit: degC
+        current_status: panel_eligible_false
+        gate: native daily observation and available_at
+      - source: senamhi_piscop_v3_daily_precipitation
+        variable: precipitation
+        expected_unit: mm
+        current_status: retrospective_only
+        gate: source vintage, spatial aggregation, historical availability and reuse review
+    selection_rule: >
+      Use one precipitation product as the primary operational covariate per basin.
+      Tmax and Tmin may be retained as a native pair; do not add a mean calculated
+      from those same extremes. PISCO/ERA5/IMERG remain sensitivity datasets until
+      operational release vintages are demonstrated.
+
+  operations:
+    priority: 1
+    role: past_only_or_known_future_by_issue_time
+    candidates:
+      - variable: forced_outage_state
+        expected_unit: categorical_flag
+        current_status: approved_historical_panel_feature_not_acquired
+        gate: unit/equipment identity, state interval and source publication time
+      - variable: available_capacity
+        expected_unit: MW
+        current_status: approved_historical_panel_feature_not_acquired
+        gate: unit-grain match, measurement semantics and available_at
+      - variable: planned_outage
+        expected_unit: categorical_flag
+        current_status: schedule_vintage_required
+        gate: schedule issue and availability not later than forecast_origin
+      - variable: planned_release
+        expected_unit: source_declared
+        current_status: schedule_vintage_required
+        gate: schedule issue, availability, valid time and reservoir-unit linkage
+    excluded:
+      - actual_dispatch_as_generation_proxy
+
+  static:
+    priority: 2
+    role: static_versioned
+    candidates:
+      - source: coes_central_technical_fiche
+        field: p46_effective_power
+        expected_unit: MW
+        current_status: 77_central_snapshot_historical_vintage_hold
+        preferred_over:
+          - p1483_guaranteed_power
+          - minem_installed_capacity_snapshot
+        gate: capacity definition, target grain, source validity and publication availability
+      - source: coes_central_technical_fiche
+        field: gross_head
+        expected_unit: m
+        current_status: snapshot_vintage_hold
+        alternative: net_head
+        gate: hydraulic boundary, head definition, plant linkage and validity
+      - source: coes_central_technical_fiche
+        field: p1488_central_type
+        expected_unit: category
+        current_status: conditional_candidate
+        gate: category normalization and documented mixed classifications
+      - source: coes_central_technical_fiche
+        field: p1967_p1971_turbine_type_counts
+        expected_unit: count
+        current_status: conditional_candidate
+        gate: integer/zero validation, total reconciliation and configuration vintage
+      - source: copernicus_dem_glo30
+        field: basin_area_and_morphometry
+        expected_unit: km2_and_terrain_units
+        current_status: not_acquired
+        gate: approved AOI, CRS/datum, processing version and basin crosswalk
+    excluded_or_held:
+      - p1483_guaranteed_power_as_parallel_capacity_feature
+      - p941_minimum_power_until_operating_definition_and_vintage
+      - p330_auxiliary_services_until_net_gross_boundary_is_resolved
+      - p932_performance_until_numerator_denominator_and_units_are_defined
+      - total_turbine_count_when_it_is_the_sum_of_type_counts
+      - central_capacity_repeated_as_unit_capacity_without_verified_allocation
+
+  known_future:
+    priority: 3
+    role: known_future_vintage
+    candidates:
+      - source: senamhi_nwp_or_approved_nwp_archive
+        variable: precipitation_forecast
+        expected_unit: mm
+      - source: senamhi_nwp_or_approved_nwp_archive
+        variable: temperature_forecast
+        expected_unit: degC
+    required_vintage_fields: [issue_time, available_at, valid_time, source_ref, product_version]
+    temporal_rule: issue_time_lte_origin_and_available_at_lte_origin_and_valid_time_equals_target_timestamp
+    current_status: no_vintage_complete_hindcast_authorized
+
+nonredundant_feature_rules:
+  - id: target_lags
+    exclude: [gen_mwh_lag_1, gen_mwh_lag_2, gen_mwh_lag_3, gen_mwh_lag_7]
+    reason: target history is already supplied to the autoregressive time-series model
+  - id: calendar_week
+    retain: [calendar__day_of_week_sin, calendar__day_of_week_cos]
+    exclude: [calendar__is_weekend]
+    reason: weekend is deterministic from day of week
+  - id: calendar_year
+    retain: [calendar__day_of_year_sin, calendar__day_of_year_cos]
+    exclude: [calendar__month_sin, calendar__month_cos]
+    reason: duplicate annual cycle encoding in the daily baseline
+  - id: temperature
+    exclude_combination: [temperature_max, temperature_min, temperature_mean_derived]
+    reason: do not add a deterministic mean alongside its source extrema
+  - id: capacity
+    do_not_stack: [effective_capacity, guaranteed_capacity, installed_capacity]
+    reason: choose the definition appropriate to the target grain and measurement boundary
+  - id: reservoir_state
+    primary_choice: [useful_storage_volume, reservoir_level]
+    reason: use one primary reservoir-state measurement unless the stage-storage relation is documented
+  - id: turbine_count
+    do_not_stack: [total_turbine_count, sum_of_type_specific_turbine_counts]
+    reason: total count is algebraically derived from exhaustive type-specific counts
+  - id: precipitation_product
+    primary_source_per_basin: one
+    reason: avoid treating duplicate gauge/gridded products as independent ground truth
+  - id: formula_derived
+    exclude: [capacity_factor_from_target, efficiency_from_target_flow_head, specific_generation_from_target]
+    reason: target-derived ratios can leak the label or duplicate its physical identity
