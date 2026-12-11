@@ -81,12 +81,17 @@ def package_version(distribution: str) -> str | None:
 def experiment_metadata(config: dict[str, Any]) -> dict[str, Any]:
     """Return frequency-neutral target and horizon metadata for runtime reports."""
     project = config.get("project", {})
+    declared_horizons = (
+        project.get("forecast_horizon_steps")
+        or project.get("sensitivity_horizons_steps")
+        or []
+    )
+    optional_horizons = project.get("optional_forecast_horizon_steps", [])
     return {
         "frequency": project.get("target_frequency"),
-        "forecast_horizon_steps": list(project.get("forecast_horizon_steps", [])),
-        "optional_forecast_horizon_steps": list(
-            project.get("optional_forecast_horizon_steps", [])
-        ),
+        "forecast_horizon_steps": list(declared_horizons),
+        "optional_forecast_horizon_steps": list(optional_horizons),
+        "primary_prediction_length_steps": project.get("primary_prediction_length_steps"),
     }
 
 

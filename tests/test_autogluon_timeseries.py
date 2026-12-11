@@ -412,6 +412,7 @@ def test_runtime_report_horizons_are_frequency_neutral_for_15min_profile():
     assert metadata["frequency"] == "15min"
     assert metadata["forecast_horizon_steps"] == [1, 4, 8, 24, 96]
     assert metadata["optional_forecast_horizon_steps"] == []
+    assert metadata["primary_prediction_length_steps"] == 96
 
 
 def test_runtime_preflight_accepts_exact_pinned_cuda_stack():
