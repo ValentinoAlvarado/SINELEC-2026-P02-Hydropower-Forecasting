@@ -130,6 +130,23 @@ def _latest(pattern: str, directory: Path) -> Path | None:
     return matches[0] if matches else None
 
 
+
+
+def _current_sicoes_profile() -> Path:
+    """Prefer an explicitly built wider historical profile; keep the acquired snapshot as fallback."""
+    historical_dir = ROOT / "data/interim/coes/sicoes_historical"
+    candidates = (
+        sorted(
+            historical_dir.glob("*_daily_profiles.csv"),
+            key=lambda item: item.stat().st_mtime,
+            reverse=True,
+        )
+        if historical_dir.is_dir()
+        else []
+    )
+    return candidates[0] if candidates else PROFILE
+
+
 def assess_missing_data() -> dict[str, Any]:
     with REGISTER.open("r", encoding="utf-8-sig", newline="") as stream:
         requirements = list(csv.DictReader(stream))
@@ -180,7 +197,8 @@ def assess_missing_data() -> dict[str, Any]:
     sen_inventory = _latest("senamhi_station_candidates_*.csv", ROOT / "data/interim/senamhi")
     coes_ficha_json_dir = ROOT / "data/raw/coes/technical_sheets/json"
     coes_ficha_json_count = len(list(coes_ficha_json_dir.glob("coes_hydro_*.json"))) if coes_ficha_json_dir.is_dir() else 0
-    profile_exists = PROFILE.is_file()
+    selected_profile = _current_sicoes_profile()
+    profile_exists = selected_profile.is_file()
     crosswalk = ROOT / "data/interim/institutional_crosswalk/institutional_crosswalk.csv"
     validated_crosswalks = 0
     validated_coes_links = 0
@@ -289,7 +307,7 @@ def assess_missing_data() -> dict[str, Any]:
         row["local_evidence"] = json.dumps({
             "ANA_station_inventory": str(ana_inventory) if ana_inventory else None,
             "SENAMHI_station_inventory": str(sen_inventory) if sen_inventory else None,
-            "COES_SICOES_profile_file": str(PROFILE) if profile_exists else None,
+            "COES_SICOES_profile_file": str(selected_profile) if profile_exists else None,
             "COES_technical_ficha_json_count": coes_ficha_json_count,
             "validated_crosswalk_rows": validated_crosswalks,
             "validated_coes_point_identity_links": validated_coes_links,
@@ -321,6 +339,7 @@ def assess_missing_data() -> dict[str, Any]:
         "ana_station_inventory_present": ana_inventory is not None,
         "senamhi_station_inventory_present": sen_inventory is not None,
         "sicoes_profiles_present": profile_exists,
+        "selected_sicoes_profile": str(selected_profile) if profile_exists else None,
         "coes_technical_ficha_json_count": coes_ficha_json_count,
         "validated_crosswalk_rows": validated_crosswalks,
         "has_coes_session_cookie_configured": has_coes_session_cookie,
@@ -608,6 +627,16 @@ def main(argv: list[str] | None = None) -> int:
             ),
         ))
 
+    historical_staging = (
+        ROOT / "data/interim/coes/sicoes_historical"
+        / f"sicoes_meter_intervals_{coes_start:%Y%m%d}_{coes_end:%Y%m%d}.csv"
+    )
+    historical_profile = historical_staging.with_name(
+        f"{historical_staging.stem}_daily_profiles.csv"
+    )
+    historical_acquisition_manifest = (
+        ROOT / "data/raw/coes/sicoes_meter_list/historical_acquisition_manifest.json"
+    )
     if args.acquire_coes_sicoes_history:
         if not has_coes_session_cookie:
             report["stages"].append(skipped_stage(
@@ -632,32 +661,69 @@ def main(argv: list[str] | None = None) -> int:
                 ],
                 timeout_seconds=common_timeout,
             ))
+            history_ready = False
+            if historical_acquisition_manifest.is_file():
+                try:
+                    history_doc = json.loads(
+                        historical_acquisition_manifest.read_text(encoding="utf-8")
+                    )
+                    history_ready = (
+                        history_doc.get("requested_start") == coes_start.isoformat()
+                        and history_doc.get("requested_end") == coes_end.isoformat()
+                    )
+                except (OSError, ValueError, json.JSONDecodeError):
+                    history_ready = False
+            if history_ready:
+                report["stages"].append(run_stage(
+                    "build_sicoes_profiles_from_preserved_html",
+                    [
+                        python, "scripts/prepare_sicoes_hydro_intervals.py",
+                        "--date-from", coes_start.isoformat(),
+                        "--date-to", coes_end.isoformat(),
+                        "--companies", ",".join(company_tokens),
+                        "--output-dir", str(ROOT / "data/raw/coes/sicoes_meter_list"),
+                        "--staging-file", str(historical_staging),
+                        "--max-pages", str(args.coes_max_pages),
+                    ],
+                    timeout_seconds=common_timeout,
+                ))
+            else:
+                report["stages"].append(skipped_stage(
+                    "build_sicoes_profiles_from_preserved_html",
+                    "The just-requested date-range acquisition manifest was not produced or did not match this run.",
+                ))
     else:
         report["stages"].append(skipped_stage(
             "acquire_coes_sicoes_generation_history",
             "Explicit opt-in required: --acquire-coes-sicoes-history. Existing central-plan profiles remain reused.",
         ))
+        report["stages"].append(skipped_stage(
+            "build_sicoes_profiles_from_preserved_html",
+            "No new SICOES history requested; no profile output is overwritten.",
+        ))
 
     if args.skip_sicoes_audits:
         for name in ("audit_sicoes_availability", "audit_sicoes_interval_semantics", "audit_sicoes_missingness"):
             report["stages"].append(skipped_stage(name, "--skip-sicoes-audits"))
-    elif not PROFILE.is_file():
+    elif not _current_sicoes_profile().is_file():
         for name in ("audit_sicoes_availability", "audit_sicoes_interval_semantics", "audit_sicoes_missingness"):
-            report["stages"].append(skipped_stage(name, f"missing SICOES profile: {PROFILE}"))
+            report["stages"].append(skipped_stage(name, f"missing SICOES profile: {_current_sicoes_profile()}"))
     else:
+        sicoes_profile = _current_sicoes_profile()
+        report["sicoes_profile_audited"] = str(sicoes_profile)
         row_audit = OUTPUT / "sicoes_daily_target_availability"
         report["stages"].append(run_stage(
             "audit_sicoes_availability",
             [
                 python, "scripts/audit_sicoes_daily_target_availability.py",
-                "--input", str(PROFILE), "--output-dir", str(row_audit),
+                "--input", str(sicoes_profile), "--output-dir", str(row_audit),
             ],
         ))
         report["stages"].append(run_stage(
             "audit_sicoes_interval_semantics",
             [
                 python, "scripts/audit_sicoes_interval_semantics.py",
-                "--input", str(PROFILE),
+                "--input", str(sicoes_profile),
                 "--output-dir", str(OUTPUT / "sicoes_interval_semantics"),
             ],
         ))
