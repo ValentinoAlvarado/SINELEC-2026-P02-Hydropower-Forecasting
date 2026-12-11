@@ -68,6 +68,8 @@ def attach_past_observation_table(
     if missing := required - set(origins.columns):
         raise CovariateAssemblyError(f"Origins missing columns: {sorted(missing)}.")
     keys = tuple(spec.key_columns)
+    if not keys or not set(keys).issubset(origins.columns):
+        raise CovariateAssemblyError(f"Origins missing join keys: {list(keys)}.")
     source_required = set(keys) | {"event_time", "available_at", *spec.value_columns}
     if missing := source_required - set(source.columns):
         raise CovariateAssemblyError(f"{spec.source_id}: missing columns {sorted(missing)}.")
@@ -87,6 +89,8 @@ def attach_past_observation_table(
         raise CovariateAssemblyError(
             f"{spec.source_id}: available_at precedes event_time; verify source semantics."
         )
+    if origins.duplicated([*keys, "forecast_origin"]).any():
+        raise CovariateAssemblyError("Origins contain duplicate key/forecast_origin rows.")
     if right.duplicated([*keys, "available_at"]).any():
         raise CovariateAssemblyError(
             f"{spec.source_id}: duplicate key/available_at observations."
@@ -202,6 +206,10 @@ def attach_future_forecast_vintage(
         raise CovariateAssemblyError(f"{source_id}: available_at precedes issue_time.")
     if source[list(key_columns)].isna().any().any():
         raise CovariateAssemblyError(f"{source_id}: null entity/join key.")
+    if grid.duplicated([*key_columns, "timestamp", "forecast_origin"]).any():
+        raise CovariateAssemblyError(f"{source_id}: duplicate entity/valid_time/origin grid rows.")
+    if source.duplicated([*key_columns, valid_time_column, issue_time_column, available_at_column]).any():
+        raise CovariateAssemblyError(f"{source_id}: duplicate forecast-vintage grain.")
 
     output_names = {c: f"{source_id}__{c}" for c in value_columns}
     outputs = []
@@ -325,6 +333,8 @@ def build_feature_matrix(
     report = {"status": "BUILT", "target_rows": int(len(result)), "families": {}, "feature_roles": {}}
 
     for name, (dimension, columns, status_column) in (static_dimensions or {}).items():
+        if set(columns) & set(report["feature_roles"]):
+            raise CovariateAssemblyError(f"{name}: feature-name collision.")
         result, audit = join_static_dimension(
             result, dimension, dimension_name=name, value_columns=tuple(columns),
             required_status_column=status_column,
@@ -334,6 +344,8 @@ def build_feature_matrix(
             report["feature_roles"][column] = "static_dimension"
 
     for source_id, (source, spec) in (past_sources or {}).items():
+        if {f"{source_id}__{name}" for name in spec.value_columns} & set(report["feature_roles"]):
+            raise CovariateAssemblyError(f"{source_id}: feature-name collision.")
         result, audit = attach_past_observation_table(result, source, spec)
         report["families"][source_id] = audit
         for column in audit["value_columns"]:
@@ -349,13 +361,15 @@ def build_feature_matrix(
             )
             report["families"][source_id] = audit
             for column in audit["value_columns"]:
+                if column in report["feature_roles"]:
+                    raise CovariateAssemblyError(f"{source_id}: feature-name collision: {column}.")
                 report["feature_roles"][column] = "known_future_vintage"
+        future_feature_columns = [
+            column for column, role in report["feature_roles"].items()
+            if role == "known_future_vintage"
+        ]
         result = result.merge(
-            known[[*key_columns, *[
-                c for c in known.columns if c.endswith(tuple(
-                    f"__{v}" for source_id, (_, vals) in future_sources.items() for v in vals
-                ))
-            ]]],
+            known[[*key_columns, *future_feature_columns]],
             on=list(key_columns), how="left", validate="one_to_one",
         )
 
@@ -366,11 +380,20 @@ def build_feature_matrix(
         if deterministic_known.duplicated(list(key_columns)).any():
             raise CovariateAssemblyError("Deterministic known table has duplicate model grain keys.")
         deterministic_columns = [c for c in deterministic_known.columns if c not in key_columns]
+        collisions = set(deterministic_columns) & set(report["feature_roles"])
+        if collisions:
+            raise CovariateAssemblyError(f"Deterministic known feature-name collisions: {sorted(collisions)}.")
         result = result.merge(
             deterministic_known, on=list(key_columns), how="left", validate="one_to_one"
         )
         for column in deterministic_columns:
             report["feature_roles"][column] = "deterministic_known"
+
+    missing_model_columns = [column for column in report["feature_roles"] if column not in result.columns]
+    if missing_model_columns:
+        raise CovariateAssemblyError(f"Feature assembly did not produce declared columns: {missing_model_columns}.")
+    if result.duplicated(list(key_columns)).any():
+        raise CovariateAssemblyError("Feature assembly changed the target panel grain.")
 
     feature_columns = list(report["feature_roles"])
     if len(feature_columns) != len(set(feature_columns)):
