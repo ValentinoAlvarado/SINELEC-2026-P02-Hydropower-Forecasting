@@ -1123,3 +1123,57 @@ def test_daily_profile_yaml_does_not_activate_unverified_or_mismatched_exogenous
         "calendar__day_of_year_sin",
         "calendar__day_of_year_cos",
     ]
+
+
+def test_both_daily_profiles_keep_minimal_calendar_and_no_unverified_external_predictors():
+    project_root = Path(__file__).resolve().parents[1]
+    expected_calendar = [
+        "calendar__day_of_week_sin",
+        "calendar__day_of_week_cos",
+        "calendar__day_of_year_sin",
+        "calendar__day_of_year_cos",
+    ]
+    for filename in (
+        "experiment_daily_mwh_autogluon.yaml",
+        "experiment_daily_mwh_autogluon_tft.yaml",
+    ):
+        config = yaml.safe_load(
+            (project_root / "configs" / filename).read_text(encoding="utf-8")
+        )
+        assert config["covariates"]["past"]["selected"] == []
+        assert config["covariates"]["known"]["deterministic"] == expected_calendar
+
+
+def test_tft_profile_does_not_add_redundant_capacity_or_technology_static_fields():
+    project_root = Path(__file__).resolve().parents[1]
+    config = yaml.safe_load(
+        (project_root / "configs" / "experiment_daily_mwh_autogluon_tft.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    static = config["covariates"]["known"]["static_metadata"]
+
+    assert static["numeric_columns"] == ["effective_capacity_mw", "gross_head_m"]
+    assert static["optional_numeric_columns"] == [
+        "useful_reservoir_capacity_m3", "basin_area_km2"
+    ]
+    assert static["optional_categorical_columns"] == ["turbine_type"]
+
+
+def test_feature_selection_contract_excludes_formula_derived_and_redundant_variables():
+    project_root = Path(__file__).resolve().parents[1]
+    selection = yaml.safe_load(
+        (project_root / "configs" / "daily_hydro_feature_selection.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    rows = pd.read_csv(
+        project_root / "data" / "reference" / "daily_hydro_feature_selection.csv"
+    )
+
+    assert selection["baseline"]["model_input"]["external_past_covariates"] == []
+    assert selection["baseline"]["model_input"]["explicit_target_lag_covariates"] == []
+    assert rows["variable_id"].is_unique
+    assert rows.loc[rows["variable_id"] == "capacity_factor", "selection_decision"].iloc[0] == "EXCLUDE"
+    assert rows.loc[rows["variable_id"] == "hydraulic_efficiency", "selection_decision"].iloc[0] == "EXCLUDE_FROM_FIRST_MODEL"
+    assert rows.loc[rows["variable_id"] == "specific_generation", "selection_decision"].iloc[0] == "EXCLUDE"
