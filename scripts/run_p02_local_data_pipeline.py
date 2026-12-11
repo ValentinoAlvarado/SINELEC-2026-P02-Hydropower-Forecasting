@@ -359,7 +359,7 @@ def _resolve_config_path(root: Path, value: str | Path) -> Path:
 
 
 def _coes_hydrology_readiness() -> dict[str, Any]:
-    """Check for a prior immutable conversion manifest or all five original workbooks."""
+    """Reuse an existing manifest or discover all five originals in configured/raw folders."""
     if not COES_HYDRO_CONFIG.is_file():
         return {
             "status": "CONFIG_NOT_FOUND",
@@ -371,7 +371,7 @@ def _coes_hydrology_readiness() -> dict[str, Any]:
         config = yaml.safe_load(COES_HYDRO_CONFIG.read_text(encoding="utf-8"))
         if not isinstance(config, dict):
             raise ValueError("COES hydrology config must be a YAML mapping.")
-        source_dir = _resolve_config_path(ROOT, config["source_dir"])
+        configured_dir = _resolve_config_path(ROOT, config["source_dir"])
         conversion_manifest = _resolve_config_path(ROOT, config["conversion_manifest"])
     except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as exc:
         return {
@@ -381,39 +381,137 @@ def _coes_hydrology_readiness() -> dict[str, Any]:
             "ready": False,
         }
 
-    found: dict[str, str] = {}
-    if source_dir.is_dir():
-        for candidate in source_dir.iterdir():
-            if (
-                candidate.is_file()
-                and candidate.suffix.casefold() in COES_HYDRO_EXTENSIONS
-                and not candidate.name.startswith("~$")
-            ):
-                found[candidate.stem.casefold()] = str(candidate.resolve())
+    if conversion_manifest.is_file():
+        try:
+            manifest_doc = json.loads(conversion_manifest.read_text(encoding="utf-8"))
+            manifest_valid = (
+                isinstance(manifest_doc, dict)
+                and isinstance(manifest_doc.get("files"), list)
+                and all(
+                    any(
+                        Path(str(item.get("source_filename") or "")).stem.casefold()
+                        == stem.casefold()
+                        for item in manifest_doc["files"]
+                    )
+                    for stem in COES_HYDRO_EXPECTED_STEMS
+                )
+            )
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            manifest_valid = False
+        if manifest_valid:
+            return {
+                "status": "REUSE_EXISTING_CONVERSION_MANIFEST",
+                "config_path": str(COES_HYDRO_CONFIG),
+                "source_dir": str(configured_dir),
+                "conversion_manifest": str(conversion_manifest),
+                "conversion_manifest_exists": True,
+                "manifest_sha256": _sha256_local(conversion_manifest),
+                "source_workbook_count": 5,
+                "source_workbooks": {},
+                "missing_workbooks": [],
+                "ready": True,
+            }
+        return {
+            "status": "CONVERSION_MANIFEST_INVALID",
+            "config_path": str(COES_HYDRO_CONFIG),
+            "source_dir": str(configured_dir),
+            "conversion_manifest": str(conversion_manifest),
+            "conversion_manifest_exists": True,
+            "error": "Existing manifest does not contain all five expected source workbooks. It was not replaced.",
+            "missing_workbooks": list(COES_HYDRO_EXPECTED_STEMS),
+            "ready": False,
+        }
+
+    preserved_dir = ROOT / "data/raw/coes/hydrology/xlsx"
+    candidate_dirs = list(dict.fromkeys([
+        configured_dir.resolve(),
+        preserved_dir.resolve(),
+    ]))
+    inventories: dict[Path, dict[str, Path]] = {}
+    for directory in candidate_dirs:
+        found: dict[str, Path] = {}
+        if directory.is_dir():
+            for candidate in directory.iterdir():
+                if (
+                    candidate.is_file()
+                    and candidate.suffix.casefold() in COES_HYDRO_EXTENSIONS
+                    and not candidate.name.startswith("~$")
+                ):
+                    key = candidate.stem.casefold()
+                    if key in found:
+                        return {
+                            "status": "AMBIGUOUS_DUPLICATE_SOURCE_BASENAME",
+                            "source_dir": str(directory),
+                            "conflict": key,
+                            "ready": False,
+                        }
+                    found[key] = candidate.resolve()
+        inventories[directory] = found
+
+    complete_dirs = [
+        directory for directory, found in inventories.items()
+        if all(stem.casefold() in found for stem in COES_HYDRO_EXPECTED_STEMS)
+    ]
+    selected_dir: Path | None = None
+    if len(complete_dirs) == 1:
+        selected_dir = complete_dirs[0]
+    elif len(complete_dirs) > 1:
+        primary, secondary = complete_dirs[:2]
+        differing = []
+        for stem in COES_HYDRO_EXPECTED_STEMS:
+            left = inventories[primary][stem.casefold()]
+            right = inventories[secondary][stem.casefold()]
+            if _sha256_local(left) != _sha256_local(right):
+                differing.append(stem)
+        if differing:
+            return {
+                "status": "AMBIGUOUS_CONFLICTING_SOURCE_DIRECTORIES",
+                "source_directories": [str(primary), str(secondary)],
+                "conflicting_workbooks": differing,
+                "ready": False,
+            }
+        selected_dir = primary
+    else:
+        selected_dir = max(
+            candidate_dirs,
+            key=lambda directory: len(inventories[directory]),
+        )
+
+    found = inventories[selected_dir]
     missing = [
         stem for stem in COES_HYDRO_EXPECTED_STEMS
         if stem.casefold() not in found
     ]
-    manifest_exists = conversion_manifest.is_file()
-    ready = manifest_exists or not missing
     status = (
-        "REUSE_EXISTING_CONVERSION_MANIFEST"
-        if manifest_exists
-        else "ALL_FIVE_SOURCE_WORKBOOKS_PRESENT"
+        "ALL_FIVE_SOURCE_WORKBOOKS_PRESENT"
         if not missing
         else "SOURCE_WORKBOOKS_PARTIAL_OR_MISSING"
     )
     return {
         "status": status,
         "config_path": str(COES_HYDRO_CONFIG),
-        "source_dir": str(source_dir),
+        "configured_source_dir": str(configured_dir),
+        "preserved_raw_source_dir": str(preserved_dir),
+        "source_dir": str(selected_dir),
         "conversion_manifest": str(conversion_manifest),
-        "conversion_manifest_exists": manifest_exists,
+        "conversion_manifest_exists": False,
         "source_workbook_count": len(found),
-        "source_workbooks": found,
+        "source_workbooks": {
+            Path(path).stem: str(path) for path in found.values()
+        },
         "missing_workbooks": missing,
-        "ready": ready,
+        "ready": not missing,
     }
+
+
+def _sha256_local(path: Path) -> str:
+    import hashlib
+
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(8 * 1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -615,6 +713,7 @@ def main(argv: list[str] | None = None) -> int:
                 python, "scripts/run_coes_hydrology_ingestion.py",
                 "--root", str(ROOT),
                 "--config", str(COES_HYDRO_CONFIG),
+                "--source-dir", str(coes_hydro_state["source_dir"]),
             ],
             timeout_seconds=common_timeout,
         ))
