@@ -138,7 +138,7 @@ def assess_missing_data() -> dict[str, Any]:
         except (OSError, csv.Error):
             validated_crosswalks = 0
 
-    coes_cookie = bool(os.getenv("COES_COOKIE", "").strip())
+    has_coes_session_cookie = bool(os.getenv("COES_COOKIE", "").strip())
     company_tokens = [
         token.strip()
         for token in os.getenv("COES_COMPANIES", "").replace(";", ",").split(",")
@@ -193,7 +193,7 @@ def assess_missing_data() -> dict[str, Any]:
             and any((ROOT / "data/raw/coes/reservoir_schedules").rglob("*"))
         ) else "NO_ARCHIVED_RESERVOIR_SCHEDULE",
     }
-    if not coes_cookie:
+    if not has_coes_session_cookie:
         status_overrides["REQ-001"] = (
             "SICOES_PROFILE_CANDIDATES_PRESENT_REFRESH_REQUIRES_COES_COOKIE"
             if profile_exists else "COES_COOKIE_REQUIRED"
@@ -224,7 +224,7 @@ def assess_missing_data() -> dict[str, Any]:
         "senamhi_station_inventory_present": sen_inventory is not None,
         "sicoes_profiles_present": profile_exists,
         "validated_crosswalk_rows": validated_crosswalks,
-        "coes_cookie_configured": coes_cookie,
+        "has_coes_session_cookie_configured": has_coes_session_cookie,
         "coes_company_filter_configured": coes_companies,
         "cds_credentials_configured": cds_credentials,
         "gold_authorized": False,
