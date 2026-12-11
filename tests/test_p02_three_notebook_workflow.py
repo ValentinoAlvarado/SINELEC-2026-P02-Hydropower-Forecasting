@@ -44,6 +44,8 @@ def test_notebook_01_contains_all_source_audit_workflows() -> None:
         "scripts/run_coes_static_ficha_audit.py",
         "scripts/run_coes_hydrology_ingestion.py",
         "configs/coes_hydrology_manual_exports.yaml",
+        "scripts/run_coes_interval_workflow.py",
+        "configs/coes_interval_silver_2018_2026.yaml",
         "df_coes_assessment",
     )
     for marker in required:
@@ -51,9 +53,25 @@ def test_notebook_01_contains_all_source_audit_workflows() -> None:
     manifest_module = Path(
         "src/hydropower_forecasting/data/coes_static_audit_manifest.py"
     ).read_text(encoding="utf-8")
+    interval_module = Path(
+        "src/hydropower_forecasting/data/coes_interval_workflow.py"
+    ).read_text(encoding="utf-8")
+    hydrology_module = Path(
+        "src/hydropower_forecasting/data/coes_hydrology_workflow.py"
+    ).read_text(encoding="utf-8")
     assert "def sha256_file" in manifest_module
+    assert "_bronze_cache_valid" in interval_module
+    assert "_silver_cache_valid" in interval_module
+    assert "scripts/audit_coes_wide_exports.py" in interval_module
+    assert "scripts/build_coes_interval_silver.py" in interval_module
+    assert "scripts/convert_coes_hydrology_xlsx_to_csv.py" in hydrology_module
+    assert "scripts/inventory_coes_hydrology_exports.py" in hydrology_module
+    assert "scripts/build_coes_hydrology_daily_long.py" in hydrology_module
     assert "long_form_unique_centrals" not in code
     assert "sha256_local" not in code
+    assert "def cached_outputs_are_valid" not in code
+    assert "def bronze_cache_is_valid" not in code
+    assert "def silver_cache_is_valid" not in code
 
     assert "fichas técnicas SICOES de centrales" in markdown
     assert "no se muestran ni se publican filas" in markdown.lower()
@@ -105,17 +123,14 @@ def test_repository_has_exactly_three_experiment_notebooks() -> None:
     assert actual == expected, f"Notebook inventory mismatch: {sorted(actual)}"
     assert all(not path.exists() for path in RETIRED_NOTEBOOKS)
 
-def test_notebook_01_uses_the_declared_cli_runner() -> None:
+def test_notebook_01_uses_versioned_cli_workflows() -> None:
     code = notebook_source(NOTEBOOK_01, "code")
-
     assert "def run_static_audit_cli(" in code
-    assert "run_cli(" not in code
-    for script in (
-        "scripts/audit_coes_wide_exports.py",
-        "scripts/build_coes_interval_silver.py",
-        "scripts/build_coes_daily_energy_candidates.py",
-    ):
-        assert script in code
+    assert "scripts/run_coes_interval_workflow.py" in code
+    assert "scripts/run_coes_static_ficha_audit.py" in code
+    assert "scripts/run_coes_hydrology_ingestion.py" in code
+    assert "scripts/build_coes_daily_energy_candidates.py" in code
+    assert "def sha256_for_cache" not in code
 
 
 
