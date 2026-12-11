@@ -183,7 +183,7 @@ def test_notebook_02_runs_manual_identity_crosswalk_validation_against_exact_poi
     assert "COES_IDENTITY_VALIDATION_PATH" in code
     assert '"candidate_series_count"' in code
     assert "IDENTITY_CROSSWALK_VALIDATED" in markdown
-    assert "nacen con todas las filas" in markdown.lower()
+    assert "todas las filas `hold`" in markdown.lower()
 
 def test_notebook_02_orchestrates_daily_external_panel_through_cli() -> None:
     code = notebook_source(NOTEBOOK_02, "code")
