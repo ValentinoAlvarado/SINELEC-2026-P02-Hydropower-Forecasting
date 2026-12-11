@@ -7,9 +7,10 @@ from scripts.validate_coes_meter_identity_crosswalk import validate_crosswalk
 
 CROSSWALK_FIELDS = [
     "source_series_id", "source_series_label_candidate", "source_files",
-    "source_column_positions", "measurement_point_id", "measurement_point_name",
-    "parameter_id", "parameter_label", "information_type_id", "information_type_label",
-    "company_id", "company_name", "coes_central_name", "coes_central_element_id",
+    "source_column_positions", "source_column_mappings", "measurement_point_id",
+    "measurement_point_name", "parameter_id", "parameter_label", "information_type_id",
+    "information_type_label", "company_id", "company_name", "coes_central_name",
+    "coes_central_element_id",
     "equipment_unit_id", "equipment_unit_name", "coes_unit_element_id",
     "canonical_plant_id", "canonical_unit_id", "basin_id", "relationship",
     "method", "evidence_reference", "crosswalk_id", "crosswalk_version",
@@ -19,27 +20,36 @@ CROSSWALK_FIELDS = [
 ]
 
 
-def _row(series_id: str, *, status: str = "VALIDATED", point_id: str = "PM-1",
-         canonical_unit_id: str = "UNIT-1", label: str = "HIDRO G1") -> dict[str, str]:
+def _row(series_id: str, *, status: str = "VALIDATED", point_id: str = "101",
+         canonical_unit_id: str = "UNIT-1", label: str = "HIDRO G1",
+         position: int = 2, equipment_id: str = "20", unit_element_id: str = "200",
+         central_id: str = "100", company_id: str = "10",
+         canonical_plant_id: str = "PLANT-1") -> dict[str, str]:
+    mappings = [
+        {"source_file": "2018-2019.csv", "source_column_position": position, "source_header": label},
+        {"source_file": "2020-2021.csv", "source_column_position": position, "source_header": label},
+    ]
     return {
         "source_series_id": series_id,
         "source_series_label_candidate": label,
         "source_files": "2018-2019.csv;2020-2021.csv",
-        "source_column_positions": "2;2",
+        "source_column_positions": f"{position};{position}",
+        "source_column_mappings": json.dumps(mappings, sort_keys=True),
         "measurement_point_id": point_id,
         "measurement_point_name": f"Medidor {point_id}",
         "parameter_id": "4",
         "parameter_label": "Energía activa entregada",
         "information_type_id": "1",
+        "information_type_id": "1",
         "information_type_label": "Activa",
-        "company_id": "10",
+        "company_id": company_id,
         "company_name": "Empresa de Generación",
         "coes_central_name": "Central Hidroeléctrica",
-        "coes_central_element_id": "100",
-        "equipment_unit_id": "20",
+        "coes_central_element_id": central_id,
+        "equipment_unit_id": equipment_id,
         "equipment_unit_name": "G1",
-        "coes_unit_element_id": "200",
-        "canonical_plant_id": "PLANT-1",
+        "coes_unit_element_id": unit_element_id,
+        "canonical_plant_id": canonical_plant_id,
         "canonical_unit_id": canonical_unit_id,
         "basin_id": "BASIN-1",
         "relationship": "coes_point_to_generator_unit",
@@ -62,9 +72,21 @@ def _row(series_id: str, *, status: str = "VALIDATED", point_id: str = "PM-1",
 
 def _write_inputs(tmp_path, candidates, rows):
     candidate_path = tmp_path / "candidates.csv"
+    by_id = {str(row["source_series_id"]): row for row in rows}
+    for candidate in candidates:
+        source_id = str(candidate["source_series_id"])
+        candidate.setdefault(
+            "source_column_mappings",
+            by_id[source_id]["source_column_mappings"],
+        )
     with candidate_path.open("w", encoding="utf-8", newline="") as stream:
         writer = csv.DictWriter(
-            stream, fieldnames=["source_series_id", "source_series_label_candidate"]
+            stream,
+            fieldnames=[
+                "source_series_id",
+                "source_series_label_candidate",
+                "source_column_mappings",
+            ],
         )
         writer.writeheader()
         writer.writerows(candidates)
@@ -83,8 +105,10 @@ def test_full_documented_crosswalk_validates_identity_only(tmp_path):
         {"source_series_id": "S2", "source_series_label_candidate": "HIDRO G1"},
     ]
     rows = [
-        _row("S1", point_id="PM-1"),
-        _row("S2", point_id="PM-1"),
+        _row("S1", point_id="101", position=2),
+        _row("S2", point_id="102", canonical_unit_id="UNIT-2",
+             equipment_id="21", unit_element_id="201", central_id="101",
+             canonical_plant_id="PLANT-2", position=3),
     ]
     candidate_path, crosswalk_path = _write_inputs(tmp_path, candidates, rows)
 
@@ -93,7 +117,8 @@ def test_full_documented_crosswalk_validates_identity_only(tmp_path):
     assert result["status"] == "IDENTITY_CROSSWALK_VALIDATED"
     assert result["candidate_series_count"] == 2
     assert result["validated_rows"] == 2
-    assert result["unique_measurement_points"] == 1
+    assert result["unique_measurement_points"] == 2
+    assert result["source_column_mapping_matches"] == 2
     assert result["gold_authorized"] is False
     assert result["training_authorized"] is False
 
@@ -136,14 +161,96 @@ def test_bess_series_cannot_be_validated_as_hydroelectric_generation(tmp_path):
     assert any(item["error"] == "bess_candidate_cannot_be_promoted_to_hydro_generation_target" for item in result["errors"])
 
 
+def test_validated_crosswalk_requires_complete_numeric_coes_hierarchy(tmp_path):
+    candidates = [{"source_series_id": "S1", "source_series_label_candidate": "HIDRO G1"}]
+    row = _row("S1")
+    row["coes_unit_element_id"] = ""
+    candidate_path, crosswalk_path = _write_inputs(tmp_path, candidates, [row])
+
+    result = validate_crosswalk(candidate_path, crosswalk_path)
+
+    assert result["status"] == "INVALID"
+    assert any(
+        item["error"].startswith("validated_mapping_missing:")
+        and "coes_unit_element_id" in item["error"]
+        for item in result["errors"]
+    )
+
+
+def test_crosswalk_source_column_mapping_must_match_silver_candidate(tmp_path):
+    row = _row("S1", position=2)
+    candidate_mapping = json.dumps([
+        {"source_file": "2018-2019.csv", "source_column_position": 4, "source_header": "HIDRO G1"},
+        {"source_file": "2020-2021.csv", "source_column_position": 4, "source_header": "HIDRO G1"},
+    ], sort_keys=True)
+    candidate_path, crosswalk_path = _write_inputs(
+        tmp_path,
+        [{"source_series_id": "S1", "source_series_label_candidate": "HIDRO G1",
+          "source_column_mappings": candidate_mapping}],
+        [row],
+    )
+
+    result = validate_crosswalk(candidate_path, crosswalk_path)
+
+    assert result["status"] == "INVALID"
+    assert any(
+        item["error"] == "crosswalk_source_column_mappings_do_not_match_silver_candidate"
+        for item in result["errors"]
+    )
+
+
+def test_same_source_column_cannot_be_assigned_to_two_series(tmp_path):
+    candidates = [
+        {"source_series_id": "S1", "source_series_label_candidate": "HIDRO G1"},
+        {"source_series_id": "S2", "source_series_label_candidate": "HIDRO G1"},
+    ]
+    rows = [
+        _row("S1", point_id="101", position=2),
+        _row("S2", point_id="102", canonical_unit_id="UNIT-2",
+             equipment_id="21", unit_element_id="201", central_id="101",
+             canonical_plant_id="PLANT-2", position=2),
+    ]
+    candidate_path, crosswalk_path = _write_inputs(tmp_path, candidates, rows)
+
+    result = validate_crosswalk(candidate_path, crosswalk_path)
+
+    assert result["status"] == "INVALID"
+    assert any(
+        item["error"] == "source_column_position_assigned_to_multiple_series"
+        for item in result["errors"]
+    )
+
+
+def test_canonical_unit_cannot_belong_to_multiple_plants(tmp_path):
+    candidates = [
+        {"source_series_id": "S1", "source_series_label_candidate": "HIDRO G1"},
+        {"source_series_id": "S2", "source_series_label_candidate": "HIDRO G1"},
+    ]
+    rows = [
+        _row("S1", point_id="101", canonical_unit_id="UNIT-1", position=2),
+        _row("S2", point_id="102", canonical_unit_id="UNIT-1", position=3,
+             equipment_id="21", unit_element_id="201", central_id="101",
+             canonical_plant_id="PLANT-2"),
+    ]
+    candidate_path, crosswalk_path = _write_inputs(tmp_path, candidates, rows)
+
+    result = validate_crosswalk(candidate_path, crosswalk_path)
+
+    assert result["status"] == "INVALID"
+    assert any(
+        item["error"] == "canonical_unit_id_maps_to_multiple_plants"
+        for item in result["errors"]
+    )
+
+
 def test_one_meter_point_cannot_map_to_conflicting_canonical_units(tmp_path):
     candidates = [
         {"source_series_id": "S1", "source_series_label_candidate": "HIDRO G1"},
         {"source_series_id": "S2", "source_series_label_candidate": "HIDRO G2"},
     ]
     rows = [
-        _row("S1", point_id="PM-1", canonical_unit_id="UNIT-1"),
-        _row("S2", point_id="PM-1", canonical_unit_id="UNIT-2"),
+        _row("S1", point_id="101", canonical_unit_id="UNIT-1", position=2),
+        _row("S2", point_id="101", canonical_unit_id="UNIT-2", position=3),
     ]
     candidate_path, crosswalk_path = _write_inputs(tmp_path, candidates, rows)
 

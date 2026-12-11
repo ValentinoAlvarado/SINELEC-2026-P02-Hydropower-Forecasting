@@ -21,16 +21,23 @@ ROOT = Path(__file__).resolve().parents[1]
 STATUSES = {"CANDIDATE", "HOLD", "VALIDATED", "REJECTED"}
 CROSSWALK_COLUMNS = {
     "source_series_id",
+    "source_series_label_candidate",
+    "source_files",
+    "source_column_positions",
+    "source_column_mappings",
     "measurement_point_id",
     "measurement_point_name",
     "parameter_id",
     "parameter_label",
+    "information_type_id",
     "information_type_label",
     "company_id",
     "company_name",
     "coes_central_name",
+    "coes_central_element_id",
     "equipment_unit_id",
     "equipment_unit_name",
+    "coes_unit_element_id",
     "canonical_plant_id",
     "canonical_unit_id",
     "relationship",
@@ -76,15 +83,119 @@ def _is_aware_timestamp(value: str) -> bool:
     return parsed.tzinfo is not None and parsed.utcoffset() is not None
 
 
-def _validity_dates(row: dict[str, str], row_number: int, errors: list[dict[str, Any]]) -> None:
+def _validity_dates(
+    row: dict[str, str],
+    row_number: int,
+    errors: list[dict[str, Any]],
+) -> tuple[date, date] | None:
     try:
         start = date.fromisoformat(row["valid_from"])
         end = date.fromisoformat(row["valid_to"])
-    except ValueError:
+    except (TypeError, ValueError):
         errors.append({"row": row_number, "error": "invalid_validity_dates"})
-        return
+        return None
     if end < start:
         errors.append({"row": row_number, "error": "valid_to_before_valid_from"})
+        return None
+    return start, end
+
+
+def _positive_coes_id(value: Any, field: str) -> str:
+    text = str(value or "").strip()
+    if not text.isdigit() or int(text) <= 0:
+        raise ValueError(f"{field} must be a positive numeric COES identifier.")
+    return str(int(text))
+
+
+def _normalise_label(value: Any) -> str:
+    return " ".join(str(value or "").strip().casefold().split())
+
+
+def _parse_source_column_mappings(value: Any, series_id: str) -> list[dict[str, Any]]:
+    try:
+        parsed = json.loads(value) if isinstance(value, str) else value
+    except (TypeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Invalid source_column_mappings JSON for {series_id}.") from exc
+    if not isinstance(parsed, list) or not parsed:
+        raise ValueError(
+            f"source_column_mappings for {series_id} must be a non-empty JSON array."
+        )
+    mappings: list[dict[str, Any]] = []
+    seen: set[tuple[str, int]] = set()
+    for index, item in enumerate(parsed):
+        if not isinstance(item, dict):
+            raise ValueError(f"Mapping {index} for {series_id} must be an object.")
+        filename = str(item.get("source_file") or "").strip()
+        header = str(item.get("source_header") or "").strip()
+        try:
+            position = int(item.get("source_column_position"))
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                f"Mapping {index} for {series_id} has an invalid source_column_position."
+            ) from exc
+        if not filename or not header or position < 2:
+            raise ValueError(f"Mapping {index} for {series_id} is incomplete.")
+        key = (filename, position)
+        if key in seen:
+            raise ValueError(
+                f"Duplicate source-file/column-position mapping for {series_id}: {key}."
+            )
+        seen.add(key)
+        mappings.append({
+            "source_file": filename,
+            "source_column_position": position,
+            "source_header": header,
+        })
+    return sorted(
+        mappings,
+        key=lambda item: (item["source_file"], item["source_column_position"]),
+    )
+
+
+def _intervals_overlap(
+    left: tuple[date, date],
+    right: tuple[date, date],
+) -> bool:
+    return left[0] <= right[1] and right[0] <= left[1]
+
+
+def _register_temporal_identity(
+    registry: dict[str, list[tuple[tuple[date, date], tuple[str, ...], str]]],
+    key: str,
+    identity: tuple[str, ...],
+    validity: tuple[date, date],
+    series_id: str,
+    row_number: int,
+    errors: list[dict[str, Any]],
+    conflict_code: str,
+) -> None:
+    for previous_validity, previous_identity, previous_series in registry.get(key, []):
+        if (
+            previous_series != series_id
+            and previous_identity != identity
+            and _intervals_overlap(previous_validity, validity)
+        ):
+            errors.append({
+                "row": row_number,
+                "source_series_id": series_id,
+                "error": conflict_code,
+                "identifier": key,
+                "conflicting_source_series_id": previous_series,
+            })
+        elif (
+            previous_series != series_id
+            and previous_identity == identity
+            and _intervals_overlap(previous_validity, validity)
+            and conflict_code == "measurement_point_maps_to_conflicting_plant_unit_or_parameter"
+        ):
+            errors.append({
+                "row": row_number,
+                "source_series_id": series_id,
+                "error": "measurement_point_reused_by_multiple_source_series_with_overlapping_validity",
+                "identifier": key,
+                "conflicting_source_series_id": previous_series,
+            })
+    registry.setdefault(key, []).append((validity, identity, series_id))
 
 
 def validate_crosswalk(
@@ -110,6 +221,17 @@ def validate_crosswalk(
     if len(candidate_ids) != len(set(candidate_ids)):
         raise ValueError("Candidate prioritization contains duplicate source_series_id values.")
     candidate_set = set(candidate_ids)
+    candidate_by_id = {
+        str(row["source_series_id"]).strip(): row
+        for row in candidates
+    }
+    candidate_labels = {
+        series_id: str(row["source_series_label_candidate"]).strip()
+        for series_id, row in candidate_by_id.items()
+    }
+    candidate_has_source_mappings = (
+        "source_column_mappings" in candidate_headers
+    )
 
     errors: list[dict[str, Any]] = []
     crosswalk_ids = [str(row["source_series_id"]).strip() for row in rows]
@@ -126,99 +248,263 @@ def validate_crosswalk(
     unknown = sorted(set(crosswalk_ids) - candidate_set)
     missing = sorted(candidate_set - set(crosswalk_ids))
     if unknown:
-        errors.append({"error": "crosswalk_contains_unknown_series", "source_series_ids": unknown[:50]})
+        errors.append({
+            "error": "crosswalk_contains_unknown_series",
+            "source_series_ids": unknown[:50],
+        })
     if missing:
-        errors.append({"error": "crosswalk_missing_candidate_series", "source_series_ids": missing[:50]})
+        errors.append({
+            "error": "crosswalk_missing_candidate_series",
+            "source_series_ids": missing[:50],
+        })
 
-    candidate_labels = {
-        str(row["source_series_id"]).strip(): str(row["source_series_label_candidate"]).strip()
-        for row in candidates
-    }
-    point_mappings: dict[str, tuple[str, str, str]] = {}
+    point_registry: dict[str, list[tuple[tuple[date, date], tuple[str, ...], str]]] = {}
+    equipment_registry: dict[str, list[tuple[tuple[date, date], tuple[str, ...], str]]] = {}
+    coes_unit_registry: dict[str, list[tuple[tuple[date, date], tuple[str, ...], str]]] = {}
+    canonical_unit_registry: dict[str, list[tuple[tuple[date, date], tuple[str, ...], str]]] = {}
+    central_registry: dict[str, list[tuple[tuple[date, date], tuple[str, ...], str]]] = {}
+    source_position_owner: dict[tuple[str, int], str] = {}
     validated = 0
     held = 0
     status_counts: dict[str, int] = {}
+    source_mapping_matched = 0
+    source_mapping_comparison_unavailable = 0
     for row_number, row in enumerate(rows, start=2):
         series_id = str(row.get("source_series_id") or "").strip()
         status = str(row.get("status") or "HOLD").strip().upper()
         status_counts[status] = status_counts.get(status, 0) + 1
         if status not in STATUSES:
-            errors.append({"row": row_number, "source_series_id": series_id, "error": f"invalid_status:{status}"})
+            errors.append({
+                "row": row_number,
+                "source_series_id": series_id,
+                "error": f"invalid_status:{status}",
+            })
             continue
         if status != "VALIDATED":
             held += 1
             continue
 
         required_values = [
-            "measurement_point_id", "measurement_point_name", "parameter_id",
-            "parameter_label", "information_type_label", "company_id", "company_name",
-            "coes_central_name", "equipment_unit_id", "equipment_unit_name",
-            "canonical_plant_id", "canonical_unit_id", "evidence_reference",
-            "crosswalk_id", "crosswalk_version", "measurement_boundary",
-            "measurement_boundary_evidence_ref", "parameter_definition_evidence_ref",
-            "unit_definition_evidence_ref", "valid_from", "valid_to", "reviewer",
-            "reviewed_at",
+            "source_series_label_candidate", "source_files", "source_column_positions",
+            "source_column_mappings", "measurement_point_id", "measurement_point_name",
+            "parameter_id", "parameter_label", "information_type_id",
+            "information_type_label", "company_id", "company_name", "coes_central_name",
+            "coes_central_element_id", "equipment_unit_id", "equipment_unit_name",
+            "coes_unit_element_id", "canonical_plant_id", "canonical_unit_id",
+            "evidence_reference", "crosswalk_id", "crosswalk_version",
+            "measurement_boundary", "measurement_boundary_evidence_ref",
+            "parameter_definition_evidence_ref", "unit_definition_evidence_ref",
+            "valid_from", "valid_to", "reviewer", "reviewed_at",
         ]
-        missing_values = [name for name in required_values if not str(row.get(name) or "").strip()]
+        missing_values = [
+            name for name in required_values
+            if not str(row.get(name) or "").strip()
+        ]
         if missing_values:
             errors.append({
-                "row": row_number, "source_series_id": series_id,
+                "row": row_number,
+                "source_series_id": series_id,
                 "error": "validated_mapping_missing:" + ",".join(missing_values),
             })
             continue
+        candidate_label = candidate_labels.get(series_id, "")
+        if str(row["source_series_label_candidate"]).strip() != candidate_label:
+            errors.append({
+                "row": row_number,
+                "source_series_id": series_id,
+                "error": "crosswalk_series_label_does_not_match_candidate",
+            })
+            continue
+
+        try:
+            mappings = _parse_source_column_mappings(
+                row["source_column_mappings"], series_id
+            )
+        except ValueError as exc:
+            errors.append({
+                "row": row_number,
+                "source_series_id": series_id,
+                "error": "invalid_source_column_mappings:" + str(exc),
+            })
+            continue
+        if any(
+            _normalise_label(item["source_header"]) != _normalise_label(candidate_label)
+            for item in mappings
+        ):
+            errors.append({
+                "row": row_number,
+                "source_series_id": series_id,
+                "error": "source_column_header_does_not_match_candidate_label",
+            })
+            continue
+        expected_files = ";".join(item["source_file"] for item in mappings)
+        expected_positions = ";".join(
+            str(item["source_column_position"]) for item in mappings
+        )
+        if str(row["source_files"]).strip() != expected_files:
+            errors.append({
+                "row": row_number,
+                "source_series_id": series_id,
+                "error": "source_files_do_not_match_source_column_mappings",
+            })
+            continue
+        if str(row["source_column_positions"]).strip() != expected_positions:
+            errors.append({
+                "row": row_number,
+                "source_series_id": series_id,
+                "error": "source_column_positions_do_not_match_source_column_mappings",
+            })
+            continue
+        if candidate_has_source_mappings:
+            try:
+                candidate_mappings = _parse_source_column_mappings(
+                    candidate_by_id[series_id]["source_column_mappings"], series_id
+                )
+            except ValueError as exc:
+                errors.append({
+                    "row": row_number,
+                    "source_series_id": series_id,
+                    "error": "invalid_candidate_source_column_mappings:" + str(exc),
+                })
+                continue
+            if mappings != candidate_mappings:
+                errors.append({
+                    "row": row_number,
+                    "source_series_id": series_id,
+                    "error": "crosswalk_source_column_mappings_do_not_match_silver_candidate",
+                })
+                continue
+            source_mapping_matched += 1
+        else:
+            source_mapping_comparison_unavailable += 1
+
         if str(row["relationship"]).strip().lower() != "coes_point_to_generator_unit":
             errors.append({
-                "row": row_number, "source_series_id": series_id,
+                "row": row_number,
+                "source_series_id": series_id,
                 "error": "relationship_must_be_coes_point_to_generator_unit",
             })
             continue
         method = str(row["method"]).strip().lower()
         if method not in IDENTIFIER_METHODS:
             errors.append({
-                "row": row_number, "source_series_id": series_id,
+                "row": row_number,
+                "source_series_id": series_id,
                 "error": f"unsupported_identifier_method:{method}",
             })
             continue
         if str(row["information_type_label"]).strip().casefold() not in {"active", "activa"}:
             errors.append({
-                "row": row_number, "source_series_id": series_id,
+                "row": row_number,
+                "source_series_id": series_id,
                 "error": "target_information_type_must_be_active",
             })
             continue
-        label = candidate_labels.get(series_id, "").casefold()
+        label = candidate_label.casefold()
         if "bess" in label:
             errors.append({
-                "row": row_number, "source_series_id": series_id,
+                "row": row_number,
+                "source_series_id": series_id,
                 "error": "bess_candidate_cannot_be_promoted_to_hydro_generation_target",
             })
             continue
         if not _is_aware_timestamp(str(row["reviewed_at"])):
             errors.append({
-                "row": row_number, "source_series_id": series_id,
+                "row": row_number,
+                "source_series_id": series_id,
                 "error": "reviewed_at_must_be_timezone_aware",
             })
             continue
-        _validity_dates(row, row_number, errors)
-        point_id = str(row["measurement_point_id"]).strip()
-        identity = (
-            str(row["canonical_plant_id"]).strip(),
-            str(row["canonical_unit_id"]).strip(),
-            str(row["parameter_id"]).strip(),
-        )
-        previous = point_mappings.get(point_id)
-        if previous is not None and previous != identity:
+        validity = _validity_dates(row, row_number, errors)
+        if validity is None:
+            continue
+
+        try:
+            point_id = _positive_coes_id(row["measurement_point_id"], "measurement_point_id")
+            parameter_id = _positive_coes_id(row["parameter_id"], "parameter_id")
+            information_type_id = _positive_coes_id(row["information_type_id"], "information_type_id")
+            company_id = _positive_coes_id(row["company_id"], "company_id")
+            central_id = _positive_coes_id(row["coes_central_element_id"], "coes_central_element_id")
+            equipment_id = _positive_coes_id(row["equipment_unit_id"], "equipment_unit_id")
+            unit_element_id = _positive_coes_id(row["coes_unit_element_id"], "coes_unit_element_id")
+        except ValueError as exc:
             errors.append({
-                "row": row_number, "source_series_id": series_id,
-                "error": "measurement_point_maps_to_conflicting_plant_unit_or_parameter",
-                "measurement_point_id": point_id,
+                "row": row_number,
+                "source_series_id": series_id,
+                "error": "invalid_coes_hierarchy_identifier:" + str(exc),
             })
             continue
-        point_mappings[point_id] = identity
+
+        identity = (
+            company_id,
+            central_id,
+            equipment_id,
+            unit_element_id,
+            str(row["canonical_plant_id"]).strip(),
+            str(row["canonical_unit_id"]).strip(),
+            parameter_id,
+            information_type_id,
+            str(row["measurement_boundary"]).strip(),
+        )
+        for mapping in mappings:
+            position_key = (
+                mapping["source_file"], mapping["source_column_position"]
+            )
+            previous_owner = source_position_owner.get(position_key)
+            if previous_owner is not None and previous_owner != series_id:
+                errors.append({
+                    "row": row_number,
+                    "source_series_id": series_id,
+                    "error": "source_column_position_assigned_to_multiple_series",
+                    "source_file": mapping["source_file"],
+                    "source_column_position": mapping["source_column_position"],
+                    "conflicting_source_series_id": previous_owner,
+                })
+            else:
+                source_position_owner[position_key] = series_id
+
+        _register_temporal_identity(
+            point_registry, point_id, identity, validity, series_id, row_number,
+            errors, "measurement_point_maps_to_conflicting_plant_unit_or_parameter",
+        )
+        _register_temporal_identity(
+            equipment_registry, equipment_id,
+            (company_id, central_id, unit_element_id,
+             str(row["canonical_plant_id"]).strip(),
+             str(row["canonical_unit_id"]).strip()),
+            validity, series_id, row_number, errors,
+            "coes_equipment_id_maps_to_conflicting_unit_or_plant",
+        )
+        _register_temporal_identity(
+            coes_unit_registry, unit_element_id,
+            (company_id, central_id, equipment_id,
+             str(row["canonical_plant_id"]).strip(),
+             str(row["canonical_unit_id"]).strip()),
+            validity, series_id, row_number, errors,
+            "coes_unit_element_id_maps_to_conflicting_equipment_or_plant",
+        )
+        _register_temporal_identity(
+            canonical_unit_registry, str(row["canonical_unit_id"]).strip(),
+            (str(row["canonical_plant_id"]).strip(),),
+            validity, series_id, row_number, errors,
+            "canonical_unit_id_maps_to_multiple_plants",
+        )
+        _register_temporal_identity(
+            central_registry, central_id,
+            (company_id, str(row["canonical_plant_id"]).strip()),
+            validity, series_id, row_number, errors,
+            "coes_central_id_maps_to_conflicting_company_or_plant",
+        )
         validated += 1
 
     if errors:
         status = "INVALID"
-    elif len(rows) != len(candidate_set) or held or validated != len(candidate_set):
+    elif (
+        len(rows) != len(candidate_set)
+        or held
+        or validated != len(candidate_set)
+        or source_mapping_comparison_unavailable > 0
+    ):
         status = "HOLD"
     else:
         status = "IDENTITY_CROSSWALK_VALIDATED"
@@ -230,7 +516,10 @@ def validate_crosswalk(
         "crosswalk_rows": len(rows),
         "validated_rows": validated,
         "held_rows": held,
-        "unique_measurement_points": len(point_mappings),
+        "unique_measurement_points": len(point_registry),
+        "source_column_mapping_matches": source_mapping_matched,
+        "source_column_mapping_comparison_unavailable": source_mapping_comparison_unavailable,
+        "source_column_mapping_unique": True if not errors else False,
         "status_counts": status_counts,
         "errors": errors,
         "gold_authorized": False,
