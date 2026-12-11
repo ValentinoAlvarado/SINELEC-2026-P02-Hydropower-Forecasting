@@ -41,6 +41,40 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev,hydromet]"
 
+      - name: Resolve latest successful public hydrometeorological acquisition
+        id: latest_public_hydromet
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { data } = await github.rest.actions.listWorkflowRuns({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: "p02-public-hydromet-parallel.yml",
+              branch: "feature/coes-meter-export-ingestion-gate",
+              status: "completed",
+              per_page: 20
+            });
+            const latest = data.workflow_runs.find(
+              (run) => run.conclusion === "success"
+            );
+            if (!latest) {
+              core.setFailed("No successful P02 public hydromet acquisition run is available.");
+              return;
+            }
+            core.setOutput("run_id", String(latest.id));
+            core.info(`Reusing acquired ANA Pfafstetter artefact from run ${latest.id}.`);
+
+      - name: Restore acquired ANA Pfafstetter polygons and candidate catalogue
+        if: steps.latest_public_hydromet.outputs.run_id != ''
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: p02-ana-pfafstetter-${{ steps.latest_public_hydromet.outputs.run_id }}
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.latest_public_hydromet.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: restored-ana-pfafstetter
+
       - name: Restore previously acquired COES technical-sheet evidence
         uses: actions/download-artifact@v4
         continue-on-error: true
@@ -61,11 +95,26 @@ jobs:
           github-token: ${{ github.token }}
           path: restored-coes-sicoes
 
-      - name: Seed reusable COES source directories
+      - name: Seed reusable acquired source directories
         if: always()
         run: |
           mkdir -p data/raw/coes/technical_sheets data/interim/coes/technical_sheets
           mkdir -p data/raw/coes/sicoes_meter_list data/interim/coes/sicoes_probe
+          mkdir -p data/raw/ana/hydrographic_units_idep data/interim/ana/hydrographic_units data/manifests/ana
+          if [ -d restored-ana-pfafstetter/raw/ana/hydrographic_units_idep ]; then
+            cp -an restored-ana-pfafstetter/raw/ana/hydrographic_units_idep/. data/raw/ana/hydrographic_units_idep/
+          fi
+          if [ -d restored-ana-pfafstetter/interim/ana/hydrographic_units ]; then
+            cp -an restored-ana-pfafstetter/interim/ana/hydrographic_units/. data/interim/ana/hydrographic_units/
+          fi
+          if [ -d restored-ana-pfafstetter/manifests/ana ]; then
+            cp -an restored-ana-pfafstetter/manifests/ana/. data/manifests/ana/
+          fi
+          if [ -s data/interim/ana/hydrographic_units/ana_hydrographic_units_idep_candidate_catalog.csv ]; then
+            echo "Reusing acquired ANA IDEP Pfafstetter candidate catalogue."
+          else
+            echo "ANA IDEP artifact unavailable; catalogue must be reacquired."
+          fi
           if [ -d restored-coes-technical/raw/coes/technical_sheets ]; then
             cp -an restored-coes-technical/raw/coes/technical_sheets/. data/raw/coes/technical_sheets/
           fi
@@ -104,13 +153,13 @@ jobs:
         run: |
           python scripts/acquire_ana_station_catalogs.py --source all --batch-size 500
 
-      - name: Acquire ANA Pfafstetter hydrographic units
+      - name: Reuse acquired ANA Pfafstetter catalogue or acquire from IDEP
         continue-on-error: true
         run: |
-          python scripts/acquire_ana_hydrographic_units.py --timeout 180
-          if [ -f data/interim/ana/hydrographic_units/ana_hydrographic_unit_candidate_catalog.csv ]; then
-            cp data/interim/ana/hydrographic_units/ana_hydrographic_unit_candidate_catalog.csv \
-              data/interim/ana/hydrographic_units/ana_hydrographic_units_idep_candidate_catalog.csv
+          if [ -s data/interim/ana/hydrographic_units/ana_hydrographic_units_idep_candidate_catalog.csv ]; then
+            echo "Using previously acquired ANA IDEP candidate catalogue."
+          else
+            python scripts/acquire_ana_hydrographic_units_idep.py --page-size 25 --timeout 120
           fi
 
       - name: Acquire SENAMHI public station inventory
