@@ -233,24 +233,25 @@ Los horizontes principales D+1, D+3 y D+7 se ejecutan secuencialmente con un mis
 
 **Notebook 03 no entrena por defecto.** Primero ejecuta los controles de disponibilidad multisource, runtime/CUDA/RAM y calidad del panel diario. El entrenamiento solo se habilita cuando todas las compuertas científicas del target y las fuentes pasan. No se promueven los candidatos COES/SICOES actuales a Gold por el mero hecho de disponer de un archivo.
 
-Instalación en Windows / PowerShell:
+Instalación en Windows / PowerShell (desde la raíz del repositorio):
 
 ```powershell
-uv sync --python .\\.venv\\Scripts\\python.exe --extra dev --extra autogluon-timeseries
-.\\.venv\\Scripts\\python.exe -m pip check
-.\\.venv\\Scripts\\python.exe -c "import torch; from autogluon.timeseries import TimeSeriesPredictor; print(torch.__version__, torch.version.cuda, torch.cuda.is_available())"
-.\\.venv\\Scripts\\python.exe scripts/audit_autogluon_runtime.py --config configs/experiment_daily_mwh_autogluon.yaml
+.\\scripts\\setup_autogluon_environment.ps1
 ```
 
-Ejecución de los controles diarios desde la raíz del repositorio:
+El instalador crea `.venv` con Python 3.13 si hace falta, ejecuta `uv lock` para resolver **todos** los extras declarados, sincroniza el lock y verifica dependencias, AutoGluon-TimeSeries, PyTorch y visibilidad CUDA. El lock resuelto por CI se conserva como artefacto; `uv lock` local garantiza que tu archivo versionado quede sincronizado antes de `uv sync --locked`.
+
+Ejecución de controles diarios desde la raíz:
 
 ```powershell
 .\\.venv\\Scripts\\python.exe scripts/audit_multisource_readiness.py
+.\\.venv\\Scripts\\python.exe scripts/audit_autogluon_runtime.py --config configs/experiment_daily_mwh_autogluon.yaml
+.\\.venv\\Scripts\\python.exe scripts/audit_autogluon_runtime.py --config configs/experiment_daily_mwh_autogluon_tft.yaml
 .\\.venv\\Scripts\\python.exe scripts/audit_autogluon_daily_panel.py --config configs/experiment_daily_mwh_autogluon.yaml
 .\\.venv\\Scripts\\python.exe scripts/audit_autogluon_daily_panel.py --config configs/experiment_daily_mwh_autogluon_tft.yaml
 ```
 
-El entrenador bloquea el ajuste si la RAM o VRAM libres están por debajo de los umbrales YAML. El control de runtime no sustituye la autorización científica.
+El entrenamiento está desactivado por defecto en Notebook 03. El trainer también bloquea antes de `fit` si la RAM/VRAM libres están por debajo de los umbrales YAML. Ningún preflight sustituye la autorización científica de target, identidad, frontera y disponibilidad.
 
 ## AutoGluon Tabular — rutas auxiliares
 
