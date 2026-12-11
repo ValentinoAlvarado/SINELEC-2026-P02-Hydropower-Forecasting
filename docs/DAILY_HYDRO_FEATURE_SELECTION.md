@@ -9,7 +9,7 @@
 
 El primer modelo debe aprender de la historia del propio objetivo y de un conjunto pequeño de variables físicas independientes. No debe recibir columnas que vuelvan a codificar matemáticamente lo que ya está en la serie objetivo o en otra feature.
 
-El baseline activo usa la historia endógena de `generation_energy_mwh` de AutoGluon más una representación cíclica mínima del calendario. No se crean `gen_mwh_lag_1/2/3/7` como covariables: son transformaciones de la misma historia del target que el predictor de series temporales ya recibe. Las exógenas se añadirán únicamente después de adquirir y aprobar sus registros reales.
+El baseline activo usa la historia endógena de `generation_energy_mwh` de AutoGluon más una representación cíclica mínima del calendario. Los metadatos estáticos `effective_capacity_mw`, `gross_head_m` y `regulation_regime` están declarados en el perfil, pero solo pueden entrar si cada vintage estaba disponible en el origen y su periodo de validez cubre el día pronosticado; el snapshot COES 2026 no se retrotrae a años anteriores. No se crean `gen_mwh_lag_1/2/3/7` como covariables externas: son transformaciones de la misma historia del target que el predictor de series temporales ya recibe. Las exógenas se añadirán únicamente después de adquirir y aprobar sus registros reales.
 
 ## 2. Baseline tabular frente a AutoGluon TimeSeries
 
