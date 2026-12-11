@@ -188,3 +188,36 @@ def test_build_feature_matrix_rejects_deterministic_feature_collision():
             static_dimensions={"plant": (static, ("cap_mw",), None)},
             deterministic_known=deterministic,
         )
+
+def test_static_dimension_vintage_is_checked_against_origin_and_target_date():
+    panel = pd.DataFrame({
+        "entity_id": ["P1"],
+        "timestamp": pd.to_datetime(["2026-01-03T00:00:00Z"]),
+        "forecast_origin": pd.to_datetime(["2026-01-02T00:00:00Z"]),
+    })
+    dimension = pd.DataFrame({
+        "entity_id": ["P1"], "capacity_mw": [100.0], "status": ["VERIFIED"],
+        "metadata_available_at": pd.to_datetime(["2026-01-01T00:00:00Z"]),
+        "metadata_valid_from": ["2026-01-01"], "metadata_valid_to": ["2026-12-31"],
+    })
+    joined, _ = join_static_dimension(
+        panel, dimension, dimension_name="plant", value_columns=("capacity_mw",),
+        required_status_column="status",
+    )
+    assert joined.loc[0, "capacity_mw"] == 100.0
+
+    late = dimension.copy()
+    late["metadata_available_at"] = pd.to_datetime(["2026-01-02T01:00:00Z"])
+    with pytest.raises(CovariateAssemblyError, match="published after"):
+        join_static_dimension(
+            panel, late, dimension_name="plant", value_columns=("capacity_mw",),
+            required_status_column="status",
+        )
+
+    expired = dimension.copy()
+    expired["metadata_valid_to"] = ["2026-01-02"]
+    with pytest.raises(CovariateAssemblyError, match="validity does not cover"):
+        join_static_dimension(
+            panel, expired, dimension_name="plant", value_columns=("capacity_mw",),
+            required_status_column="status",
+        )
