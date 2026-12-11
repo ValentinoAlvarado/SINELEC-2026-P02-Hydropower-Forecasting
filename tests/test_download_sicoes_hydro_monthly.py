@@ -139,3 +139,81 @@ def test_empty_aggregate_page_terminates_pagination_and_is_preserved(tmp_path, m
     assert summary["empty_terminating_page"] == 2
     assert summary["pages_received"] == 2
     assert len(list(tmp_path.glob("*.html"))) == 2
+
+
+def test_verified_complete_month_cache_is_reused_without_http(tmp_path, monkeypatch):
+    pages = [
+        b'<table id="tabla">page1</table>' + b" " * 600,
+        b'<table id="tabla">page2</table>',
+    ]
+    downloader = SICOESMeterListDownloader(
+        tmp_path, companies="14260,69", pause_seconds=0, max_pages=5
+    )
+    first_session = FakeSession(pages)
+    monkeypatch.setattr(downloader, "_new_session", lambda: first_session)
+    first = downloader.run(date(2026, 11, 1), date(2026, 11, 30))
+    assert first["status"] == "COMPLETE_BY_SHORT_PAGE_HEURISTIC"
+    assert first["execution_status"] == "ACQUIRED"
+    assert len([call for call in first_session.calls if call[0] == "POST"]) == 2
+
+    def unexpected_http():
+        raise AssertionError("A checksum-verified complete month must not open HTTP.")
+
+    monkeypatch.setattr(downloader, "_new_session", unexpected_http)
+    cached = downloader.run(date(2026, 11, 1), date(2026, 11, 30))
+    assert cached["status"] == "COMPLETE_BY_SHORT_PAGE_HEURISTIC"
+    assert cached["execution_status"] == "REUSED_VALID_CACHE"
+    assert cached["cache_verified_pages"] == 2
+
+
+def test_incomplete_month_resumes_from_next_page_only(tmp_path, monkeypatch):
+    page_one = b'<table id="tabla">page1</table>' + b" " * 700
+    page_two = b'<table id="tabla">page2</table>' + b" " * 700
+    page_three = b'<table id="tabla">page3</table>'
+    downloader = SICOESMeterListDownloader(
+        tmp_path, companies="14260", pause_seconds=0, max_pages=2
+    )
+    first_session = FakeSession([page_one, page_two])
+    monkeypatch.setattr(downloader, "_new_session", lambda: first_session)
+    first = downloader.run(
+        date(2026, 10, 1), date(2026, 10, 31), max_pages=2
+    )
+    assert first["status"] == "INCOMPLETE_PAGE_LIMIT"
+    assert first["pages_received"] == 2
+
+    resumed_session = FakeSession([b"", b"", page_three])
+    second = downloader.run(
+        date(2026, 10, 1),
+        date(2026, 10, 31),
+        max_pages=5,
+        session=resumed_session,
+        close_session=False,
+    )
+    posts = [call for call in resumed_session.calls if call[0] == "POST"]
+    assert [call[2]["data"]["nroPagina"] for call in posts] == ["3"]
+    assert second["status"] == "COMPLETE_BY_SHORT_PAGE_HEURISTIC"
+    assert second["execution_status"] == "RESUMED_INCOMPLETE_CACHE"
+    assert second["pages_received"] == 3
+    assert len(list(tmp_path.glob("*.html"))) == 3
+
+
+def test_corrupted_month_cache_fails_closed_without_replacing_raw(tmp_path, monkeypatch):
+    raw = b'<table id="tabla">page1</table>' + b" " * 600
+    terminal = b'<table id="tabla">end</table>'
+    downloader = SICOESMeterListDownloader(
+        tmp_path, companies="14260", pause_seconds=0, max_pages=5
+    )
+    first_session = FakeSession([raw, terminal])
+    monkeypatch.setattr(downloader, "_new_session", lambda: first_session)
+    downloader.run(date(2026, 9, 1), date(2026, 9, 30))
+    page_path = next(tmp_path.glob("*_p0001_*.html"))
+    page_path.write_bytes(b"tampered")
+
+    def unexpected_http():
+        raise AssertionError("Corrupted local cache must fail closed before HTTP.")
+
+    monkeypatch.setattr(downloader, "_new_session", unexpected_http)
+    import pytest
+    with pytest.raises(ValueError, match="failed SHA/metadata verification"):
+        downloader.run(date(2026, 9, 1), date(2026, 9, 30))
+    assert page_path.read_bytes() == b"tampered"
