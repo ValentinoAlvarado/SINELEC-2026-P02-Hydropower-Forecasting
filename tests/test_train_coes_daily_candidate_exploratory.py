@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 
 from scripts.train_coes_daily_candidate_exploratory import (
+    NUMERIC_FEATURES,
     build_direct_horizon_examples,
     chronological_split,
     regression_metrics,
@@ -40,7 +41,7 @@ def test_horizon_examples_use_only_values_before_origin():
     row = examples.iloc[0]
     assert row["forecast_origin_date"] < row["target_date"]
     assert row["lag_1d"] < row["target_date"].day + 1000
-    assert row["lag_1d"] == pytest.approx(100.0 + 0.05 * 28 + 3.0 * np.sin(28 / 8))
+    assert row["lag_1d"] == pytest.approx(100.0 + 0.05 * 6 + 3.0 * np.sin(6 / 8))
 
 
 def test_temporal_split_keeps_training_targets_before_test_targets():
@@ -78,6 +79,11 @@ def test_tabular_feature_set_uses_minimal_nonredundant_history_and_calendar():
         "persistence_lag_1", "seasonal_naive_lag_7",
     }
     assert expected.issubset(set(examples.columns))
+    assert NUMERIC_FEATURES == [
+        "lag_1d", "lag_7d", "rolling_mean_7d",
+        "target_day_of_week_sin", "target_day_of_week_cos",
+        "target_day_of_year_sin", "target_day_of_year_cos",
+    ]
     assert not {
         "lag_14d", "lag_28d",
         "rolling_mean_14d", "rolling_mean_28d",
