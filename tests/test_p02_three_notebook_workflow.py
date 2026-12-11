@@ -165,6 +165,7 @@ def test_notebook_02_builds_exact_equicodi_point_candidates_without_promoting_id
     ).read_text(encoding="utf-8")
     assert "scripts/build_coes_measurement_point_bridge.py" in code
     assert "FORCE_REBUILD_POINT_CATALOG_BRIDGE = False" in code
+    assert 'POINT_CATALOG_BRIDGE_RESULT.get("execution_status") in {"BUILT", "REUSED_VALID_CACHE"}' in code
     assert "P02_COES_series_unit_point_candidate_bridge.csv" in code
     assert "EXACT_INTEGER_MATCH" in bridge_module
     assert "measurement_boundary_verified" in bridge_module

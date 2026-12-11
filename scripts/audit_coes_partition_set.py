@@ -29,6 +29,29 @@ from hydropower_forecasting.data.coes_partition_audit import (  # noqa: E402
 )
 
 
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _raw_inventory(root: Path, inputs: list[str]) -> dict[str, Any]:
+    records = []
+    for value in inputs:
+        path = (root / value).resolve()
+        exists = path.is_file()
+        records.append({
+            "file": value,
+            "exists": exists,
+            "bytes": path.stat().st_size if exists else None,
+            "sha256": _sha256_file(path) if exists else None,
+        })
+    missing = [Path(item["file"]).name for item in records if not item["exists"]]
+    return {"records": records, "missing": missing, "raw_ready": not missing}
+
+
 def _load_yaml(path: Path) -> dict:
     value = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(value, dict):
@@ -152,16 +175,36 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 2
 
-    workflow = run_coes_interval_workflow(
-        root,
-        bronze_config_path=bronze_config_path,
-        silver_config_path=silver_config_path,
-        python_executable=sys.executable,
-        run_bronze=not args.skip_build,
-        run_silver=not args.skip_build,
-        force_bronze=args.force_bronze,
-        force_silver=args.force_silver,
-    )
+    if args.skip_build and (args.force_bronze or args.force_silver):
+        parser.error("--skip-build cannot be combined with --force-bronze or --force-silver.")
+
+    if args.skip_build:
+        inventory = _raw_inventory(root, bronze_inputs)
+        workflow = {
+            "status": "SKIPPED_BUILD_EXISTING_BRONZE_SILVER",
+            "raw_ready": inventory["raw_ready"],
+            "missing_partitions": inventory["missing"],
+            "raw_inventory": inventory["records"],
+            "parameters": {
+                "run_bronze": False,
+                "run_silver": False,
+                "force_bronze": False,
+                "force_silver": False,
+            },
+            "raw_inputs_modified": False,
+            "workflow_manifest_written": False,
+        }
+    else:
+        workflow = run_coes_interval_workflow(
+            root,
+            bronze_config_path=bronze_config_path,
+            silver_config_path=silver_config_path,
+            python_executable=sys.executable,
+            run_bronze=True,
+            run_silver=True,
+            force_bronze=args.force_bronze,
+            force_silver=args.force_silver,
+        )
     if not workflow.get("raw_ready", False):
         report = _blocked_report(
             report_path,

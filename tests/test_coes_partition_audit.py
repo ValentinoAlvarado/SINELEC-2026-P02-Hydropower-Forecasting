@@ -187,3 +187,5 @@ def test_integrated_runner_records_missing_raw_partitions_without_replacing_them
     assert report["missing_inputs"] == ["2018-2019.csv"]
     assert report["promotion"]["gold_authorized"] is False
     assert report["promotion"]["training_authorized"] is False
+    assert report["workflow"]["workflow_manifest_written"] is False
+    assert not (tmp_path / "outputs/coes_interval_workflow/run_manifest.json").exists()

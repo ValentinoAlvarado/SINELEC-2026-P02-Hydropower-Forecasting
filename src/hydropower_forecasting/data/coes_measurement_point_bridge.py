@@ -134,10 +134,14 @@ def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
 
 def _file_fingerprint(path: Path) -> dict[str, Any]:
     source = path.expanduser().resolve()
+    digest = hashlib.sha256()
+    with source.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
     return {
         "path": str(source),
         "bytes": source.stat().st_size,
-        "sha256": hashlib.sha256(source.read_bytes()).hexdigest().upper(),
+        "sha256": digest.hexdigest().upper(),
     }
 
 
@@ -169,7 +173,7 @@ def _bridge_cache_valid(
             not path.is_file()
             or int(record.get("bytes", -1)) != path.stat().st_size
             or str(record.get("sha256", "")).upper()
-            != hashlib.sha256(path.read_bytes()).hexdigest().upper()
+            != _file_fingerprint(path)["sha256"]
         ):
             return None
     return manifest
