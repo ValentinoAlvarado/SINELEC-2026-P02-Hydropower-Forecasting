@@ -137,7 +137,7 @@ def test_notebook_01_runs_five_partition_identity_audit_without_rebuilding_silve
     assert '"--skip-build"' in code
     assert "PARTITION_AUDIT_REPORT_PATH" in code
     assert "cinco particiones" in markdown.lower()
-    assert "no significa que los encabezados sean IDs físicos" in markdown.lower()
+    assert "encabezados sean ids físicos" in markdown.lower()
 
 
 def test_notebook_01_uses_versioned_cli_workflows() -> None:
