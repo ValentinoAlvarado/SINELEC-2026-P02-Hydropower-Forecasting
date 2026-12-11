@@ -5,6 +5,7 @@ import argparse
 import csv
 import gzip
 import hashlib
+import io
 import json
 import re
 import unicodedata
@@ -307,16 +308,22 @@ def build_daily_long(manifest_path: Path, output_dir: Path, root: Path = ROOT) -
 
         output = output_dir / f"coes_hydrology_{category}_daily_long.csv.gz"
         temporary = output.with_suffix(output.suffix + ".tmp")
-        with gzip.open(
-            temporary,
-            "wt",
-            encoding="utf-8",
-            newline="",
-            mtime=0,
-        ) as stream:
-            writer = csv.DictWriter(stream, fieldnames=FIELDS)
-            writer.writeheader()
-            writer.writerows(records)
+        with temporary.open("wb") as compressed_file:
+            with gzip.GzipFile(
+                filename="",
+                mode="wb",
+                fileobj=compressed_file,
+                compresslevel=6,
+                mtime=0,
+            ) as compressed_stream:
+                with io.TextIOWrapper(
+                    compressed_stream,
+                    encoding="utf-8",
+                    newline="",
+                ) as stream:
+                    writer = csv.DictWriter(stream, fieldnames=FIELDS)
+                    writer.writeheader()
+                    writer.writerows(records)
         generated_sha = sha256_file(temporary)
         execution_status = "BUILT"
         if output.is_file():
