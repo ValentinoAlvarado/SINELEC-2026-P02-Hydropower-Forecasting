@@ -61,7 +61,15 @@ def test_existing_coes_conversion_manifest_is_sufficient_for_reuse(
     source_dir = tmp_path / "Downloads/New folder"
     manifest = tmp_path / "data/manifests/coes/hydrology_excel_to_csv_manifest.json"
     manifest.parent.mkdir(parents=True)
-    manifest.write_text("{}", encoding="utf-8")
+    manifest.write_text(
+        yaml.safe_dump({
+            "files": [
+                {"source_filename": f"{stem}.xlsx"}
+                for stem in pipeline.COES_HYDRO_EXPECTED_STEMS
+            ]
+        }),
+        encoding="utf-8",
+    )
     config = _write_config(tmp_path, source_dir, manifest)
     monkeypatch.setattr(pipeline, "ROOT", tmp_path)
     monkeypatch.setattr(pipeline, "COES_HYDRO_CONFIG", config)
@@ -87,3 +95,41 @@ def test_latest_historical_sicoes_profile_is_preferred_without_overwriting_snaps
     monkeypatch.setattr(pipeline, "PROFILE", snapshot)
     assert pipeline._current_sicoes_profile() == historical
     assert snapshot.read_text(encoding="utf-8") == "snapshot"
+
+
+def test_coes_readiness_falls_back_to_preserved_raw_workbooks(tmp_path: Path, monkeypatch):
+    configured_dir = tmp_path / "Downloads/COES"
+    configured_dir.mkdir(parents=True)
+    preserved_dir = tmp_path / "data/raw/coes/hydrology/xlsx"
+    preserved_dir.mkdir(parents=True)
+    for stem in pipeline.COES_HYDRO_EXPECTED_STEMS:
+        (preserved_dir / f"{stem}.xlsx").write_bytes(stem.encode("utf-8"))
+    manifest = tmp_path / "data/manifests/coes/hydrology_excel_to_csv_manifest.json"
+    config = _write_config(tmp_path, configured_dir, manifest)
+    monkeypatch.setattr(pipeline, "ROOT", tmp_path)
+    monkeypatch.setattr(pipeline, "COES_HYDRO_CONFIG", config)
+
+    result = pipeline._coes_hydrology_readiness()
+    assert result["status"] == "ALL_FIVE_SOURCE_WORKBOOKS_PRESENT"
+    assert result["ready"] is True
+    assert Path(result["source_dir"]) == preserved_dir
+    assert result["source_workbook_count"] == 5
+
+
+def test_coes_readiness_holds_conflicting_complete_source_folders(tmp_path: Path, monkeypatch):
+    configured_dir = tmp_path / "Downloads/COES"
+    preserved_dir = tmp_path / "data/raw/coes/hydrology/xlsx"
+    configured_dir.mkdir(parents=True)
+    preserved_dir.mkdir(parents=True)
+    for stem in pipeline.COES_HYDRO_EXPECTED_STEMS:
+        (configured_dir / f"{stem}.xlsx").write_bytes(f"download-{stem}".encode())
+        (preserved_dir / f"{stem}.xlsx").write_bytes(f"preserved-{stem}".encode())
+    manifest = tmp_path / "data/manifests/coes/hydrology_excel_to_csv_manifest.json"
+    config = _write_config(tmp_path, configured_dir, manifest)
+    monkeypatch.setattr(pipeline, "ROOT", tmp_path)
+    monkeypatch.setattr(pipeline, "COES_HYDRO_CONFIG", config)
+
+    result = pipeline._coes_hydrology_readiness()
+    assert result["status"] == "AMBIGUOUS_CONFLICTING_SOURCE_DIRECTORIES"
+    assert result["ready"] is False
+    assert result["conflicting_workbooks"] == list(pipeline.COES_HYDRO_EXPECTED_STEMS)
