@@ -61,6 +61,7 @@ def test_notebook_01_contains_all_source_audit_workflows() -> None:
     ).read_text(encoding="utf-8")
     assert "scripts/audit_coes_wide_exports.py" in interval_module
     assert "scripts/build_coes_interval_silver.py" in interval_module
+    assert "scripts/audit_coes_partition_set.py" in code
     hydrology_module = Path(
         "src/hydropower_forecasting/data/coes_hydrology_workflow.py"
     ).read_text(encoding="utf-8")
@@ -127,6 +128,17 @@ def test_repository_has_exactly_three_experiment_notebooks() -> None:
     }
     assert actual == expected, f"Notebook inventory mismatch: {sorted(actual)}"
     assert all(not path.exists() for path in RETIRED_NOTEBOOKS)
+
+def test_notebook_01_runs_five_partition_identity_audit_without_rebuilding_silver() -> None:
+    code = notebook_source(NOTEBOOK_01, "code")
+    markdown = notebook_source(NOTEBOOK_01, "markdown")
+    assert "PARTITION_AUDIT_COMMAND" in code
+    assert "scripts/audit_coes_partition_set.py" in code
+    assert '"--skip-build"' in code
+    assert "PARTITION_AUDIT_REPORT_PATH" in code
+    assert "cinco particiones" in markdown.lower()
+    assert "no significa que los encabezados sean IDs físicos" in markdown.lower()
+
 
 def test_notebook_01_uses_versioned_cli_workflows() -> None:
     code = notebook_source(NOTEBOOK_01, "code")

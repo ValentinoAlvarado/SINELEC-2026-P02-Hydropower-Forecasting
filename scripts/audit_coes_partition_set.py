@@ -1,7 +1,12 @@
-"""Run the complete COES five-partition Bronze/Silver lineage audit."""
+"""Run the COES five-partition Bronze/Silver audit and identity-lineage review.
+
+The script reuses the existing SHA-256 Bronze/Silver workflow cache. It never
+downloads or modifies RAW observations and never authorizes Gold or training.
+"""
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -15,16 +20,12 @@ sys.path.insert(0, str(ROOT / "src"))
 from hydropower_forecasting.data.coes_catalog_reconciliation import (  # noqa: E402
     reconcile_bronze_silver_catalogs,
 )
-from hydropower_forecasting.data.coes_interval_silver import (  # noqa: E402
-    build_coes_interval_silver,
+from hydropower_forecasting.data.coes_interval_workflow import (  # noqa: E402
+    run_coes_interval_workflow,
 )
 from hydropower_forecasting.data.coes_partition_audit import (  # noqa: E402
     audit_partition_contract,
     generate_identity_crosswalk_template,
-)
-from hydropower_forecasting.data.coes_wide_exports import (  # noqa: E402
-    audit_coes_wide_exports,
-    write_bronze_outputs,
 )
 
 
@@ -45,16 +46,89 @@ def _write_report(path: Path, report: dict) -> None:
     temporary.replace(path)
 
 
+def _blocked_report(
+    report_path: Path,
+    *,
+    status: str,
+    bronze_inputs: list[str],
+    silver_inputs: list[str],
+    missing_inputs: list[str] | None = None,
+    reason: str | None = None,
+    workflow: dict | None = None,
+) -> dict:
+    report = {
+        "dataset_id": "P02_COES_FIVE_PARTITION_END_TO_END_AUDIT",
+        "status": status,
+        "expected_inputs": bronze_inputs,
+        "silver_inputs": silver_inputs,
+        "missing_inputs": missing_inputs or [],
+        "reason": reason,
+        "workflow": workflow or {},
+        "promotion": {
+            "physical_meter_identity_verified": False,
+            "meter_to_unit_to_plant_crosswalk_verified": False,
+            "measurement_boundary_verified": False,
+            "quantity_unit_verified": False,
+            "interval_statistic_verified": False,
+            "historical_available_at_verified": False,
+            "gold_authorized": False,
+            "training_authorized": False,
+        },
+    }
+    _write_report(report_path, report)
+    return report
+
+
+def _preserve_or_create_crosswalk_template(
+    silver_catalog_path: Path,
+    template_path: Path,
+) -> dict:
+    if template_path.is_file():
+        template = pd.read_csv(template_path, low_memory=False, keep_default_na=False)
+        if "status" not in template.columns:
+            all_rows_hold = False
+        else:
+            all_rows_hold = bool(
+                template["status"].astype(str).str.upper().eq("HOLD").all()
+            )
+        return {
+            "path": str(template_path),
+            "rows": int(len(template)),
+            "status": "EXISTING_REVIEW_PRESERVED_NOT_OVERWRITTEN",
+            "sha256": hashlib.sha256(template_path.read_bytes()).hexdigest(),
+            "all_rows_hold": all_rows_hold,
+            "gold_authorized": False,
+            "training_authorized": False,
+        }
+    return generate_identity_crosswalk_template(silver_catalog_path, template_path)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
-    parser.add_argument("--bronze-config", default="configs/coes_wide_exports_2018_2026.yaml")
-    parser.add_argument("--silver-config", default="configs/coes_interval_silver_2018_2026.yaml")
-    parser.add_argument("--output-dir", default="outputs/coes_partition_set_audit_2018_2026")
+    parser.add_argument(
+        "--bronze-config",
+        default="configs/coes_wide_exports_2018_2026.yaml",
+    )
+    parser.add_argument(
+        "--silver-config",
+        default="configs/coes_interval_silver_2018_2026.yaml",
+    )
+    parser.add_argument(
+        "--output-dir",
+        default="outputs/coes_partition_set_audit_2018_2026",
+    )
     parser.add_argument(
         "--crosswalk-template",
         default="data/interim/coes_meter_identity_crosswalk_2018_2026_unreviewed.csv",
     )
+    parser.add_argument(
+        "--skip-build",
+        action="store_true",
+        help="Audit existing Bronze/Silver manifests only; do not run or rebuild either table.",
+    )
+    parser.add_argument("--force-bronze", action="store_true")
+    parser.add_argument("--force-silver", action="store_true")
     args = parser.parse_args(argv)
 
     root = args.root.expanduser().resolve()
@@ -62,55 +136,95 @@ def main(argv: list[str] | None = None) -> int:
     report_path = output_dir / "partition_set_audit.json"
     bronze_config_path = root / args.bronze_config
     silver_config_path = root / args.silver_config
-
     bronze_config = _load_yaml(bronze_config_path)
     silver_config = _load_yaml(silver_config_path)
     bronze_inputs = [str(item) for item in bronze_config.get("inputs", [])]
     silver_inputs = [str(item) for item in silver_config.get("inputs", [])]
-    if not bronze_inputs or bronze_inputs != silver_inputs:
-        report = {
-            "status": "BLOCKED_CONFIG_INPUTS_DIVERGE",
-            "bronze_inputs": bronze_inputs,
-            "silver_inputs": silver_inputs,
-            "gold_authorized": False,
-            "training_authorized": False,
-        }
-        _write_report(report_path, report)
-        print(json.dumps(report, indent=2))
-        return 2
 
-    files = [root / item for item in bronze_inputs]
-    missing = [str(path.relative_to(root)) for path in files if not path.is_file()]
-    if missing:
-        report = {
-            "dataset_id": "P02_COES_FIVE_PARTITION_SOURCE_AUDIT",
-            "status": "BLOCKED_RAW_PARTITIONS_MISSING",
-            "expected_inputs": bronze_inputs,
-            "missing_inputs": missing,
-            "message": (
-                "The five source CSV bytes are local/ignored assets. Restore them at "
-                "their declared paths; this audit never downloads, fabricates, or "
-                "replaces RAW data."
-            ),
-            "gold_authorized": False,
-            "training_authorized": False,
-        }
-        _write_report(report_path, report)
+    if not bronze_inputs or bronze_inputs != silver_inputs:
+        report = _blocked_report(
+            report_path,
+            status="BLOCKED_CONFIG_INPUTS_DIVERGE",
+            bronze_inputs=bronze_inputs,
+            silver_inputs=silver_inputs,
+            reason="Bronze and Silver must audit the exact same ordered RAW partition list.",
+        )
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 2
 
-    output_dir.mkdir(parents=True, exist_ok=True)
+    workflow = run_coes_interval_workflow(
+        root,
+        bronze_config_path=bronze_config_path,
+        silver_config_path=silver_config_path,
+        python_executable=sys.executable,
+        run_bronze=not args.skip_build,
+        run_silver=not args.skip_build,
+        force_bronze=args.force_bronze,
+        force_silver=args.force_silver,
+    )
+    if not workflow.get("raw_ready", False):
+        report = _blocked_report(
+            report_path,
+            status="BLOCKED_RAW_PARTITIONS_MISSING",
+            bronze_inputs=bronze_inputs,
+            silver_inputs=silver_inputs,
+            missing_inputs=list(workflow.get("missing_partitions", [])),
+            reason=(
+                "All five local source CSVs are required. Restore original bytes at the "
+                "declared paths; this audit never downloads, fabricates, or replaces RAW."
+            ),
+            workflow=workflow,
+        )
+        print(json.dumps({
+            "status": report["status"],
+            "report": str(report_path.relative_to(root)),
+            "missing_inputs": report["missing_inputs"],
+            "gold_authorized": False,
+            "training_authorized": False,
+        }, ensure_ascii=False, indent=2))
+        return 2
+
     bronze_output = root / bronze_config["output_dir"]
     silver_output = root / silver_config["output_dir"]
-    bronze_report, bronze_catalog = audit_coes_wide_exports(
-        files,
-        timestamp_column=str(bronze_config.get("timestamp_column", "fechahora")),
-        expected_interval_minutes=int(bronze_config.get("expected_interval_minutes", 15)),
-        expected_intervals_per_day=int(bronze_config.get("expected_intervals_per_day", 96)),
-        decimal_separator=str(bronze_config.get("decimal_separator", ".")),
-    )
-    bronze_manifest_path, bronze_catalog_path = write_bronze_outputs(
-        bronze_report, bronze_catalog, bronze_output
+    bronze_manifest_path = bronze_output / "bronze_manifest.json"
+    bronze_catalog_path = bronze_output / "bronze_series_catalog.csv"
+    silver_manifest_path = silver_output / "silver_manifest.json"
+    silver_catalog_path = silver_output / "silver_coes_series_catalog.csv"
+    required_outputs = [
+        bronze_manifest_path,
+        bronze_catalog_path,
+        silver_manifest_path,
+        silver_catalog_path,
+    ]
+    missing_outputs = [
+        str(path.relative_to(root)) for path in required_outputs if not path.is_file()
+    ]
+    if missing_outputs:
+        report = _blocked_report(
+            report_path,
+            status="HOLD_BRONZE_SILVER_MANIFESTS_NOT_AVAILABLE",
+            bronze_inputs=bronze_inputs,
+            silver_inputs=silver_inputs,
+            missing_inputs=missing_outputs,
+            reason=(
+                "The RAW inventory is present, but existing Bronze/Silver manifests or "
+                "catalogues are missing. Run without --skip-build to build/reuse them."
+            ),
+            workflow=workflow,
+        )
+        print(json.dumps({
+            "status": report["status"],
+            "report": str(report_path.relative_to(root)),
+            "missing_outputs": missing_outputs,
+            "gold_authorized": False,
+            "training_authorized": False,
+        }, ensure_ascii=False, indent=2))
+        return 2
+
+    bronze_report = json.loads(bronze_manifest_path.read_text(encoding="utf-8"))
+    silver_report = json.loads(silver_manifest_path.read_text(encoding="utf-8"))
+    bronze_catalog = pd.read_csv(
+        bronze_catalog_path, low_memory=False, keep_default_na=False
     )
     partition_report = audit_partition_contract(
         bronze_report,
@@ -121,70 +235,53 @@ def main(argv: list[str] | None = None) -> int:
         expected_last_timestamp=str(bronze_config["expected_last_timestamp"]),
         interval_minutes=int(bronze_config.get("expected_interval_minutes", 15)),
     )
-
-    silver_report = build_coes_interval_silver(
-        files,
-        silver_output,
-        timestamp_column=str(silver_config.get("timestamp_column", "fechahora")),
-        interval_minutes=int(silver_config.get("interval_minutes", 15)),
-        diagnostic_shift_minutes=int(silver_config.get("diagnostic_shift_minutes", 15)),
-        zero_run_review_intervals=int(silver_config.get("zero_run_review_intervals", 4)),
-        daily_zero_ratio_review_threshold=float(
-            silver_config.get("daily_zero_ratio_review_threshold", 0.25)
-        ),
-        decimal_separator=str(silver_config.get("decimal_separator", ".")),
-    )
     lineage_report = reconcile_bronze_silver_catalogs(
         bronze_output,
         silver_output,
         output_dir / "bronze_silver_lineage",
     )
-    template_path = root / args.crosswalk_template
-    if template_path.exists():
-        template = pd.read_csv(template_path, low_memory=False, keep_default_na=False)
-        crosswalk_template = {
-            "path": str(template_path),
-            "rows": int(len(template)),
-            "status": "EXISTING_TEMPLATE_PRESERVED_NOT_OVERWRITTEN",
-            "sha256": __import__("hashlib").sha256(template_path.read_bytes()).hexdigest(),
-            "all_rows_hold": bool(template.get("status", pd.Series(dtype=str)).astype(str).eq("HOLD").all()),
-            "gold_authorized": False,
-            "training_authorized": False,
-        }
-    else:
-        crosswalk_template = generate_identity_crosswalk_template(
-            silver_output / "silver_coes_series_catalog.csv",
-            template_path,
-        )
+    crosswalk_template = _preserve_or_create_crosswalk_template(
+        silver_catalog_path,
+        root / args.crosswalk_template,
+    )
 
+    silver_integrity_pass = (
+        int(silver_report.get("duplicate_timestamp_count", -1)) == 0
+        and int(silver_report.get("cadence_error_count", -1)) == 0
+        and bool(silver_report.get("input_files"))
+        and {
+            str(item.get("file")): item.get("sha256")
+            for item in silver_report.get("input_files", [])
+        } == {
+            str(item.get("source_file")): item.get("sha256")
+            for item in bronze_report.get("files", [])
+        }
+    )
     status = (
         "PASS_BRONZE_SILVER_LINEAGE_CANDIDATES_READY_FOR_IDENTITY_REVIEW"
         if partition_report["status"] == "PASS_PARTITION_COVERAGE"
         and lineage_report["status"] == "PASS_LINEAGE_RECONCILED_CANDIDATE_IDENTITIES_ONLY"
-        and silver_report["duplicate_timestamp_count"] == 0
-        and silver_report["cadence_error_count"] == 0
+        and silver_integrity_pass
         else "HOLD_BRONZE_SILVER_RECONCILIATION_REQUIRED"
     )
     report = {
         "dataset_id": "P02_COES_FIVE_PARTITION_END_TO_END_AUDIT",
         "status": status,
+        "workflow": workflow,
         "inputs": {
             "bronze_config": str(bronze_config_path.relative_to(root)),
             "silver_config": str(silver_config_path.relative_to(root)),
             "raw_partitions": bronze_inputs,
         },
         "bronze": {
-            "status": bronze_report["bronze_integrity"],
+            "status": bronze_report.get("bronze_integrity"),
             "manifest": str(bronze_manifest_path.relative_to(root)),
             "catalog": str(bronze_catalog_path.relative_to(root)),
             "partition_contract": partition_report,
         },
         "silver": {
-            "status": "PASS" if (
-                silver_report["duplicate_timestamp_count"] == 0
-                and silver_report["cadence_error_count"] == 0
-            ) else "HOLD",
-            "manifest": str((silver_output / "silver_manifest.json").relative_to(root)),
+            "status": "PASS" if silver_integrity_pass else "HOLD",
+            "manifest": str(silver_manifest_path.relative_to(root)),
             "report": silver_report,
         },
         "bronze_silver_lineage": lineage_report,
@@ -203,20 +300,21 @@ def main(argv: list[str] | None = None) -> int:
             "training_authorized": False,
         },
         "decision": (
-            "A technical PASS means the five source partitions reconcile into Silver "
-            "with exact file/column lineage. It is not a physical identity or metrology "
-            "approval. Every generated identity row remains HOLD until exact COES IDs "
-            "and documentary evidence are reviewed."
+            "A technical PASS validates partition coverage and Bronze/Silver source "
+            "lineage only. It does not establish physical point, unit, plant, quantity, "
+            "measurement boundary, or historical publication availability."
         ),
     }
     _write_report(report_path, report)
     print(json.dumps({
         "status": status,
         "report": str(report_path.relative_to(root)),
-        "bronze": partition_report["status"],
+        "workflow_status": workflow.get("status"),
+        "bronze_partitions": partition_report["status"],
         "bronze_silver_lineage": lineage_report["status"],
+        "silver_integrity": "PASS" if silver_integrity_pass else "HOLD",
         "candidate_series": crosswalk_template["rows"],
-        "identity_crosswalk": crosswalk_template["path"],
+        "identity_crosswalk": crosswalk_template["status"],
         "gold_authorized": False,
         "training_authorized": False,
     }, ensure_ascii=False, indent=2))

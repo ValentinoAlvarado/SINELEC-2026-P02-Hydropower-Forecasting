@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pandas as pd
 import pytest
+import yaml
 
 from hydropower_forecasting.data.coes_partition_audit import (
     audit_partition_contract,
@@ -148,3 +150,40 @@ def test_crosswalk_template_refuses_to_overwrite_existing_review(tmp_path):
 
     with pytest.raises(FileExistsError, match="Refusing to overwrite"):
         generate_identity_crosswalk_template(catalog_path, output)
+
+
+def test_integrated_runner_records_missing_raw_partitions_without_replacing_them(tmp_path):
+    from scripts.audit_coes_partition_set import main
+
+    config_dir = tmp_path / "configs"
+    config_dir.mkdir()
+    bronze = {
+        "inputs": ["data/raw/coes/energy_daily/2018-2019.csv"],
+        "output_dir": "data/interim/bronze",
+    }
+    silver = {
+        "inputs": ["data/raw/coes/energy_daily/2018-2019.csv"],
+        "output_dir": "data/processed/silver",
+    }
+    (config_dir / "bronze.yaml").write_text(
+        yaml.safe_dump(bronze), encoding="utf-8"
+    )
+    (config_dir / "silver.yaml").write_text(
+        yaml.safe_dump(silver), encoding="utf-8"
+    )
+
+    code = main([
+        "--root", str(tmp_path),
+        "--bronze-config", "configs/bronze.yaml",
+        "--silver-config", "configs/silver.yaml",
+        "--output-dir", "outputs/audit",
+        "--skip-build",
+    ])
+
+    report_path = tmp_path / "outputs/audit/partition_set_audit.json"
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert code == 2
+    assert report["status"] == "BLOCKED_RAW_PARTITIONS_MISSING"
+    assert report["missing_inputs"] == ["2018-2019.csv"]
+    assert report["promotion"]["gold_authorized"] is False
+    assert report["promotion"]["training_authorized"] is False
