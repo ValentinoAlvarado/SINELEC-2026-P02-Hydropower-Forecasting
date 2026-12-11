@@ -240,6 +240,27 @@ def test_cuda_preflight_accepts_one_visible_cuda_device():
     _require_cuda(_TorchRuntime(_CudaReady()), "Chronos2")
 
 
+def test_15min_autogluon_profile_uses_chronos_candidates_and_weighted_ensemble():
+    project_root = Path(__file__).resolve().parents[1]
+    config = yaml.safe_load(
+        (project_root / "configs" / "experiment_15min_multisource.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    model = config["model"]
+    candidates = _resolve_model_hyperparameters(model, "Chronos2")["Chronos2"]
+
+    assert model["prediction_length_steps"] == 96
+    assert model["frequency"] == "15min"
+    assert model["enable_ensemble"] is True
+    assert model["prediction_model"] == "best"
+    assert [item["ag_args"]["name_suffix"] for item in candidates] == [
+        "ZeroShot", "LoRA"
+    ]
+    assert candidates[1]["fine_tune_mode"] == "lora"
+    assert candidates[1]["fine_tune_steps"] == 300
+
+
 def test_accepts_explicit_past_and_generated_known_covariates_for_15min_mw():
     result, past, known = validate_experiment_frame(frame_15min(), config_15min())
     assert len(result) == 12
