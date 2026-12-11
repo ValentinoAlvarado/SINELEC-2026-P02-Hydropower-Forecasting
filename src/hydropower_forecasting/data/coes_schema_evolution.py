@@ -364,6 +364,25 @@ def audit_coes_schema_evolution(
         "automatic_repair_applied",
     ]
     presence_frame = pd.DataFrame(candidate_presence_rows)
+    silver_series_ids = set(silver["source_series_id"].astype(str))
+    presence_series_ids = {
+        str(value) for value in presence_frame.get("source_series_id", pd.Series(dtype=str))
+    }
+    missing_presence_series = sorted(silver_series_ids - presence_series_ids)
+    unexpected_presence_series = sorted(presence_series_ids - silver_series_ids)
+    presence_pattern_counts = (
+        Counter(presence_frame["partition_presence_pattern"].astype(str).tolist())
+        if not presence_frame.empty else Counter()
+    )
+    presence_pattern_rows_total = int(sum(presence_pattern_counts.values()))
+    presence_reconciliation_pass = (
+        len(candidate_presence_rows) == len(silver)
+        and not missing_presence_series
+        and not unexpected_presence_series
+        and presence_pattern_rows_total == len(silver)
+    )
+    if not presence_reconciliation_pass:
+        status = "HOLD_CANDIDATE_PRESENCE_RECONCILIATION"
     transition_frame = pd.DataFrame(transitions, columns=transition_columns)
     duplicate_frame = pd.DataFrame(duplicate_rows, columns=duplicate_columns)
     encoding_frame = pd.DataFrame(list(encoding_rows.values()), columns=encoding_columns)
@@ -390,6 +409,15 @@ def audit_coes_schema_evolution(
         "unexpected_partition_files": unexpected_files,
         "bronze_measurement_columns": len(bronze),
         "silver_candidate_series": len(silver),
+        "candidate_series_presence_rows": len(candidate_presence_rows),
+        "candidate_presence_reconciliation_pass": presence_reconciliation_pass,
+        "candidate_series_missing_from_presence_audit": missing_presence_series,
+        "candidate_series_unexpected_in_presence_audit": unexpected_presence_series,
+        "candidate_presence_pattern_rows_total": presence_pattern_rows_total,
+        "candidate_partition_presence_pattern_counts": dict(sorted(presence_pattern_counts.items())),
+        "candidate_series_with_no_known_partition": int(
+            (presence_frame["partition_presence_pattern"].astype(str) == "00000").sum()
+        ) if not presence_frame.empty else 0,
         "silver_source_mapping_count": len(silver_by_position),
         "exact_bronze_silver_source_columns": len(source_keys & silver_keys) - len(header_mismatches),
         "missing_silver_mappings": len(missing_silver_mappings),

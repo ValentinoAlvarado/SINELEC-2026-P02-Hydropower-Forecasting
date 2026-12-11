@@ -92,6 +92,18 @@ def test_schema_evolution_holds_when_expected_partition_is_absent_from_bronze_ca
     assert report["promotion"]["training_authorized"] is False
 
 
+def test_schema_evolution_presence_rows_equal_silver_candidate_count(tmp_path):
+    bronze_path, silver_path = _write_inputs(tmp_path)
+    report = audit_coes_schema_evolution(
+        bronze_path, silver_path, ["p1.csv", "p2.csv"], tmp_path / "audit"
+    )
+    assert report["silver_candidate_series"] == 4
+    assert report["candidate_series_presence_rows"] == 4
+    assert report["candidate_presence_reconciliation_pass"] is True
+    assert report["candidate_presence_pattern_rows_total"] == 4
+    assert report["candidate_series_missing_from_presence_audit"] == []
+
+
 def test_schema_evolution_holds_when_a_bronze_source_column_is_unmapped(tmp_path):
     bronze_path, silver_path = _write_inputs(tmp_path)
     silver = pd.read_csv(silver_path, dtype=str, keep_default_na=False)
