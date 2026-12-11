@@ -90,10 +90,12 @@ Para el día objetivo D, el constructor selecciona la última observación dispo
 
 Estado actual de selección (11-dic-2026):
 
-- No hay covariables exógenas past-only activas en los perfiles diarios. Los nombres de selección anteriores no coincidían con el esquema producido por el registro de fuentes y ANA/SENAMHI siguen `panel_eligible=false`.
-- La shortlist priorizada conserva caudal observado/afluencia, estado de embalse, caudal turbinado, precipitación de una sola fuente, indisponibilidad y capacidad disponible. Esas variables siguen HOLD hasta superar sus gates de adquisición, unidad, punto hidráulico, crosswalk y `available_at`.
-- Las variables de SENAMHI registradas son precipitación, temperatura máxima y mínima; no se selecciona `air_temperature_mean_c` cuando no es un campo nativo declarado. Si la media se calcula a partir de Tmax/Tmin, no se añade junto con ambos extremos.
-- PISCO y ERA5-Land quedan para sensibilidad retrospectiva y no reemplazan caudales medidos ni se reclasifican como known-future.
+- **Los artefactos RAW sí están adquiridos.** PISCOp v3 contiene 16,436 pasos diarios (1981–2025) de precipitación en mm; PISCO-ARNOVIC contiene 16,436 pasos de caudal simulado y geometría para 11,913 COMID. ANA IDEP aporta 2,266 candidatos de estación y 462 features Pfafstetter; SENAMHI WFS aporta 5,343 elementos de inventario.
+- El inventario ANA/SENAMHI no equivale a series históricas observadas. Sus observaciones diarias no están en los artefactos examinados; los catálogos no deben convertirse en valores del panel.
+- PISCOp y PISCO-ARNOVIC están adquiridos como productos retrospectivos; todavía falta materializarlos como Silver por AOI/cuenca y resolver `available_at`. PISCO-ARNOVIC debe permanecer etiquetado como modeloado, no como aforo.
+- COES SICOES ya aporta 5,100 perfiles de generación candidatos para 170 puntos durante noviembre de 2026, con 96 slots por perfil; 659 totales diarios publicados están vacíos y su semántica/unidad/frontera no están aprobadas.
+- Las fichas COES ya están adquiridas: p46 potencia efectiva y p1483 potencia garantizada están presentes en 77/77; p932 rendimiento con unidad declarada MW/(m³/s) en 77/77; p1972 caudal a potencia efectiva en 9/77; límites de volumen p2270/p2271 en 12/77. Son snapshots, no series históricas.
+- El bloqueo para activar variables exógenas no es volver a adquirir todos estos archivos: es construir Silver, enlazar cada dato al grano del target, demostrar su disponibilidad en el origen y superar las reglas de unidad/frontera/validación.
 
 La matriz completa, las reglas de no redundancia y la separación entre AutoGluon TimeSeries y el benchmark tabular están en [`docs/DAILY_HYDRO_FEATURE_SELECTION.md`](DAILY_HYDRO_FEATURE_SELECTION.md) y [`configs/daily_hydro_feature_selection.yaml`](../configs/daily_hydro_feature_selection.yaml).
 
