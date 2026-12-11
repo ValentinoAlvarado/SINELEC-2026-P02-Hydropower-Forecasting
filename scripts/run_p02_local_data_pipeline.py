@@ -128,15 +128,28 @@ def assess_missing_data() -> dict[str, Any]:
     profile_exists = PROFILE.is_file()
     crosswalk = ROOT / "data/interim/institutional_crosswalk/institutional_crosswalk.csv"
     validated_crosswalks = 0
+    validated_coes_links = 0
+    validated_station_basin_links = 0
+    validated_basin_plant_links = 0
     if crosswalk.is_file():
         try:
             with crosswalk.open("r", encoding="utf-8-sig", newline="") as stream:
-                validated_crosswalks = sum(
-                    str(row.get("status", "")).strip().upper() == "VALIDATED"
-                    for row in csv.DictReader(stream)
-                )
+                for row in csv.DictReader(stream):
+                    if str(row.get("status", "")).strip().upper() != "VALIDATED":
+                        continue
+                    validated_crosswalks += 1
+                    relationship = str(row.get("relationship", "")).strip().lower()
+                    if relationship in {"coes_point_to_generator_unit", "generator_unit_to_plant", "coes_point_to_plant"}:
+                        validated_coes_links += 1
+                    elif relationship in {"ana_station_to_basin", "senamhi_station_to_basin"}:
+                        validated_station_basin_links += 1
+                    elif relationship == "basin_to_plant":
+                        validated_basin_plant_links += 1
         except (OSError, csv.Error):
             validated_crosswalks = 0
+            validated_coes_links = 0
+            validated_station_basin_links = 0
+            validated_basin_plant_links = 0
 
     has_coes_session_cookie = bool(os.getenv("COES_COOKIE", "").strip())
     company_tokens = [
@@ -169,18 +182,19 @@ def assess_missing_data() -> dict[str, Any]:
         "REQ-006": "SENAMHI_EXPORT_FILES_PRESENT_VARIABLE_AND_STATION_REVIEW_REQUIRED" if senamhi_obs else (
             "STATION_INVENTORY_ONLY_NO_TEMPERATURE_SERIES"
         ),
-        "REQ-007": "VALIDATED_CROSSWALK_ROWS_PRESENT_REVIEW_REQUIRED" if validated_crosswalks else (
-            "CANDIDATE_IDENTITIES_ONLY_NO_VALIDATED_CROSSWALK"
+        "REQ-007": "COES_POINT_IDENTITY_LINKS_PRESENT_REVIEW_REQUIRED" if validated_coes_links else (
+            "CANDIDATE_IDENTITIES_ONLY_NO_VALIDATED_POINT_TO_UNIT_TO_PLANT_LINK"
         ),
-        "REQ-008": "VALIDATED_CROSSWALK_ROWS_PRESENT_REVIEW_REQUIRED" if validated_crosswalks else (
+        "REQ-008": "BASIN_TO_PLANT_LINKS_PRESENT_REVIEW_REQUIRED" if validated_basin_plant_links else (
             "OFFICIAL_BASIN_POLYGONS_ONLY_NO_PLANT_LINK"
         ),
-        "REQ-009": "COMID_CROSSWALK_REVIEW_REQUIRED" if (
+        "REQ-009": "NETWORK_AUDITED_COMID_TO_BASIN_CROSSWALK_STILL_REQUIRED" if (
             OUTPUT / "pisco_arnovic_network/network_topology_audit.json"
         ).is_file() else "NETWORK_AUDIT_NOT_BUILT_NO_COMID_CROSSWALK",
         "REQ-011": "PISCO_RAW_ACQUIRED_LICENCE_AND_VINTAGE_HOLD" if (
-            ROOT / "data/manifests/pisco/piscop_v3_daily.json"
-        ).is_file() else "PISCO_RAW_MISSING",
+            (ROOT / "data/manifests/pisco/piscop_v3_daily.json").is_file()
+            and (ROOT / "data/raw/pisco/PISCOp_d_v3.0_1981-2025.nc").is_file()
+        ) else "PISCO_RAW_OR_MANIFEST_MISSING",
         "REQ-012": "CDS_CREDENTIALS_AVAILABLE_TERMS_AND_AOI_REVIEW_REQUIRED" if cds_credentials else (
             "CDS_TOKEN_AND_TERMS_REQUIRED"
         ),
@@ -210,6 +224,9 @@ def assess_missing_data() -> dict[str, Any]:
             "SENAMHI_station_inventory": str(sen_inventory) if sen_inventory else None,
             "COES_SICOES_profile_file": str(PROFILE) if profile_exists else None,
             "validated_crosswalk_rows": validated_crosswalks,
+            "validated_coes_point_identity_links": validated_coes_links,
+            "validated_station_to_basin_links": validated_station_basin_links,
+            "validated_basin_to_plant_links": validated_basin_plant_links,
             "ANA_observation_csv_count": len(ana_obs),
             "SENAMHI_observation_csv_count": len(senamhi_obs),
             "COES_hydrology_export_file_count": len(coes_hydro),
@@ -370,6 +387,7 @@ def main(argv: list[str] | None = None) -> int:
                 ROOT / "data/raw/pisco_arnovic_v1_1/riv_pisco_arnovic_v1.1.gpkg",
                 ROOT / "data/raw/pisco_arnovic_v1_1/cat_pisco_arnovic_v1.1.gpkg",
             ],
+            extra_args=["--output-dir", str(OUTPUT / "pisco_arnovic_network")],
         )
 
     stage_if(
@@ -460,6 +478,9 @@ def main(argv: list[str] | None = None) -> int:
         "skipped_stages": len(skipped),
         "observation_requirements": len(requirements["requirements"]),
         "validated_crosswalk_rows": requirements["validated_crosswalk_rows"],
+        "validated_coes_point_identity_links": requirements["validated_coes_point_identity_links"],
+        "validated_station_to_basin_links": requirements["validated_station_to_basin_links"],
+        "validated_basin_to_plant_links": requirements["validated_basin_to_plant_links"],
         "ana_observation_exports": requirements["ana_observation_export_count"],
         "senamhi_observation_exports": requirements["senamhi_observation_export_count"],
         "coes_hydrology_exports": requirements["coes_hydrology_export_count"],
