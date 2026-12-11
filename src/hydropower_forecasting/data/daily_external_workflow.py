@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
 import yaml
 
 
@@ -338,7 +339,7 @@ def run_daily_external_workflow(
                 ("static", static_files), ("observation", observation_files), ("forecast", forecast_files)
             ):
                 for file_path in files:
-                    columns = __import__("pandas").read_csv(file_path, usecols=["dataset_id", "entity_key"])
+                    columns = pd.read_csv(file_path, usecols=["dataset_id", "entity_key"])
                     configured_ids[kind].update(columns["dataset_id"].dropna().astype(str).unique())
                     unknown_ids = set(columns["dataset_id"].dropna().astype(str)) - set(registry)
                     if unknown_ids:
@@ -358,9 +359,8 @@ def run_daily_external_workflow(
                 str(registry[dataset_id]["entity_link_id"])
                 for dataset_id in set.union(*configured_ids.values())
             }) if any(configured_ids.values()) else []
-            import pandas as pd
             target_columns = set(pd.read_csv(origin_target_path, nrows=0).columns)
-            missing_target_columns = sorted(target_required | set(required_entity_cols) - target_columns)
+            missing_target_columns = sorted((target_required | set(required_entity_cols)) - target_columns)
             if wrong_kind or uncleared or unknown or missing_target_columns:
                 external = {
                     "status": "BLOCKED_DATASET_REGISTRY_OR_READINESS",
