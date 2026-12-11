@@ -259,9 +259,9 @@ families:
       - source: coes_central_technical_fiche
         field: gross_head
         expected_unit: m
-        current_status: snapshot_vintage_hold
+        current_status: not_present_as_a_named_field_in_77_central_ficha_dictionary; separate head source discovery required
         alternative: net_head
-        gate: hydraulic boundary, head definition, plant linkage and validity
+        gate: identify a primary source and verify hydraulic boundary, head definition, plant linkage, unit, source version and validity
       - source: coes_central_technical_fiche
         field: p932_rendimiento
         expected_unit: MW_per_m3_s
@@ -285,12 +285,12 @@ families:
       - source: coes_central_technical_fiche
         field: p1488_central_type
         expected_unit: category
-        current_status: conditional_candidate
+        current_status: acquired_59_of_77_current_ficha_snapshot_category_normalization_required
         gate: category normalization and documented mixed classifications
       - source: coes_central_technical_fiche
         field: p1967_p1971_turbine_type_counts
         expected_unit: count
-        current_status: conditional_candidate
+        current_status: acquired_sparse_counts_pelton_7_of_77_other_types_1_each_current_snapshot
         gate: integer/zero validation, total reconciliation and configuration vintage
       - source: copernicus_dem_glo30
         field: basin_area_and_morphometry
@@ -300,8 +300,9 @@ families:
     excluded_or_held:
       - p1483_guaranteed_power_as_parallel_capacity_feature
       - p941_minimum_power_until_operating_definition_and_vintage
+      - p1507_reservoir_discharge_field_until_mixed_numeric_and_document_values_are_resolved
       - p330_auxiliary_services_until_net_gross_boundary_is_resolved
-      - p932_performance_until_numerator_denominator_and_units_are_defined
+      - p932_until_formula_and_dependency_review_even_though_unit_is_declared
       - total_turbine_count_when_it_is_the_sum_of_type_counts
       - central_capacity_repeated_as_unit_capacity_without_verified_allocation
 
