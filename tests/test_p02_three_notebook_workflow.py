@@ -31,8 +31,7 @@ def test_notebook_01_contains_all_source_audit_workflows() -> None:
     markdown = notebook_source(NOTEBOOK_01, "markdown")
 
     required = (
-        "scripts/audit_coes_wide_exports.py",
-        "scripts/build_coes_interval_silver.py",
+        "scripts/run_coes_interval_workflow.py",
         "scripts/acquire_coes_hydro_static.py",
         "--extract-only",
         "scripts/profile_coes_central_ficha.py",
@@ -56,6 +55,8 @@ def test_notebook_01_contains_all_source_audit_workflows() -> None:
     interval_module = Path(
         "src/hydropower_forecasting/data/coes_interval_workflow.py"
     ).read_text(encoding="utf-8")
+    assert "scripts/audit_coes_wide_exports.py" in interval_module
+    assert "scripts/build_coes_interval_silver.py" in interval_module
     hydrology_module = Path(
         "src/hydropower_forecasting/data/coes_hydrology_workflow.py"
     ).read_text(encoding="utf-8")
@@ -125,12 +126,17 @@ def test_repository_has_exactly_three_experiment_notebooks() -> None:
 
 def test_notebook_01_uses_versioned_cli_workflows() -> None:
     code = notebook_source(NOTEBOOK_01, "code")
+    interval_module = Path(
+        "src/hydropower_forecasting/data/coes_interval_workflow.py"
+    ).read_text(encoding="utf-8")
     assert "def run_static_audit_cli(" in code
     assert "scripts/run_coes_interval_workflow.py" in code
     assert "scripts/run_coes_static_ficha_audit.py" in code
     assert "scripts/run_coes_hydrology_ingestion.py" in code
     assert "scripts/build_coes_daily_energy_candidates.py" in code
-    assert "def sha256_for_cache" not in code
+    assert "sha256_for_cache" not in code
+    assert "def bronze_cache_is_valid" not in code
+    assert "_bronze_cache_valid" in interval_module
 
 
 
