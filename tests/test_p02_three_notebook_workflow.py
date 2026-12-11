@@ -179,6 +179,10 @@ def test_notebook_03_exposes_explicit_training_reuse_and_force_switch() -> None:
     assert "input_fingerprints" in trainer
     assert "find_reusable_completed_run" in trainer
     assert "FORCE_RETRAIN=True" in markdown
+    assert "'best_model': manifest.get('best_model')" in code
+    assert "'candidate_variants': manifest.get('model_hyperparameter_variant_count')" in code
+    assert "'weighted_ensemble_models'" in code
+    assert "'num_val_windows': manifest.get('num_val_windows')" in code
 
 
 
