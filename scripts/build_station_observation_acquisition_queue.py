@@ -22,9 +22,9 @@ def _variable_candidate(row: dict[str, str]) -> tuple[str, str, str]:
     subtype = str(row.get("source_station_subtype") or "").strip().upper()
     if source == "ANA":
         if subtype in {"LIMNIMETRICA", "LIMNIGRAFICA"}:
-            return "water_level", "m", "VERIFY_VERTICAL_DATUM_AND_NATIVE_VARIABLE"
+            return "water_level", "UNRESOLVED", "VERIFY_VERTICAL_DATUM_AND_NATIVE_UNIT"
         if subtype in {"PLUVIOMETRICA", "PLUVIOGRAFICA"}:
-            return "precipitation", "mm", "VERIFY_ACCUMULATION_PERIOD_AND_TRACE_CODES"
+            return "precipitation", "UNRESOLVED", "VERIFY_NATIVE_UNIT_ACCUMULATION_PERIOD_AND_TRACE_CODES"
         if station_type == "HIDROMETRICA":
             return "streamflow_or_stage", "UNRESOLVED", "VERIFY_AFORO_OR_LIMNIMETRY_PARAMETER"
         if station_type == "CLIMATICA":
@@ -41,7 +41,7 @@ def _station_activity(status: str) -> str:
     normalized = str(status or "").strip().casefold()
     if any(token in normalized for token in ("cerrado", "inactivo", "fuera de servicio", "suspendido")):
         return "HOLD_STATION_CLOSED_OR_INACTIVE"
-    if any(token in normalized for token in ("activo", "operativo", "funcionando", "vigente")):
+    if any(token in normalized for token in ("activo", "activa", "operativo", "operativa", "funcionando", "vigente")):
         return "ACTIVE_STATUS_CANDIDATE_VERIFY_PERIOD"
     return "HOLD_STATION_STATUS_UNRESOLVED"
 
