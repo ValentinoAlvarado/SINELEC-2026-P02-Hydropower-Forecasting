@@ -136,6 +136,8 @@ def _expand_static_known_features(
     entity_column: str = ID_COLUMN,
     timestamp_column: str = "interval_start",
     timezone: str = "America/Lima",
+    *,
+    emit_features: bool = True,
 ) -> tuple[pd.DataFrame, list[str]]:
     """Time-expand verified, vintage-valid plant metadata into known numeric covariates.
 
@@ -248,6 +250,9 @@ def _expand_static_known_features(
             "Plant metadata validity does not cover every historical/future timestamp."
         )
 
+    if not emit_features:
+        return result, []
+
     for level in levels:
         result[f"plant_regulation_regime__{level}"] = regime.eq(level).astype(float)
     for column in static_spec.get("numeric_columns", []):
@@ -262,6 +267,98 @@ def _expand_static_known_features(
             )
         result[f"plant_static__{column}"] = numeric.astype(float)
     return result, _static_known_feature_names(static_spec)
+
+
+def _build_native_static_feature_table(
+    frame: pd.DataFrame,
+    static_spec: dict[str, Any],
+    *,
+    entity_column: str = ID_COLUMN,
+) -> pd.DataFrame:
+    """Build AutoGluon native static_features, one verified row per item_id.
+
+    Required technical attributes are never imputed. Optional attributes are
+    included only when complete and constant within every entity.
+    """
+    regime_column = str(static_spec.get("regulation_regime_column", "regulation_regime"))
+    required_numeric = [str(value) for value in static_spec.get("numeric_columns", [])]
+    required_categories = [regime_column]
+    optional_numeric = [
+        str(value) for value in static_spec.get("optional_numeric_columns", [])
+        if str(value) in frame.columns
+    ]
+    optional_categories = [
+        str(value) for value in static_spec.get("optional_categorical_columns", [])
+        if str(value) in frame.columns
+    ]
+
+    for column in [*required_categories, *required_numeric]:
+        if column not in frame:
+            raise TimeSeriesExperimentError(
+                f"Native static feature source column is missing: {column!r}."
+            )
+        if frame[column].isna().any():
+            raise TimeSeriesExperimentError(
+                f"Required native static feature {column!r} contains missing values."
+            )
+
+    selected_categories = list(required_categories)
+    selected_numeric = list(required_numeric)
+    skipped_optional: dict[str, str] = {}
+    for column in optional_categories + optional_numeric:
+        values = frame[column]
+        if values.isna().any():
+            skipped_optional[column] = "INCOMPLETE_OPTIONAL_STATIC_NOT_IMPUTED"
+            continue
+        if frame.groupby(entity_column, sort=False)[column].nunique(dropna=False).gt(1).any():
+            skipped_optional[column] = "CHANGES_WITHIN_ENTITY_REQUIRES_VALIDITY_EPOCH"
+            continue
+        if column in optional_categories:
+            selected_categories.append(column)
+        else:
+            selected_numeric.append(column)
+
+    selected = list(dict.fromkeys([*selected_categories, *selected_numeric]))
+    missing = set([entity_column, *selected]) - set(frame.columns)
+    if missing:
+        raise TimeSeriesExperimentError(
+            f"Native static feature table is missing columns: {sorted(missing)}."
+        )
+    changing = [
+        column for column in selected
+        if frame.groupby(entity_column, sort=False)[column].nunique(dropna=False).gt(1).any()
+    ]
+    if changing:
+        raise TimeSeriesExperimentError(
+            "Native static features must be constant within each item_id; "
+            f"split entities into validity epochs: {changing}."
+        )
+
+    static = (
+        frame[[entity_column, *selected]]
+        .drop_duplicates(subset=[entity_column])
+        .rename(columns={entity_column: "item_id"})
+        .sort_values("item_id")
+        .reset_index(drop=True)
+    )
+    for column in selected_categories:
+        static[f"static__{column}"] = (
+            static.pop(column).astype("string").str.strip().astype("category")
+        )
+    for column in selected_numeric:
+        numeric = pd.to_numeric(static.pop(column), errors="coerce")
+        values = numeric.to_numpy(dtype=float)
+        if numeric.isna().any() or not np.isfinite(values).all() or (values <= 0).any():
+            raise TimeSeriesExperimentError(
+                f"Native static numeric feature {column!r} must be finite and positive."
+            )
+        static[f"static__{column}"] = numeric.astype(float)
+
+    static.attrs["skipped_optional_features"] = skipped_optional
+    static.attrs["static_feature_columns"] = [
+        column for column in static.columns if column != "item_id"
+    ]
+    return static
 
 
 def quality_control_panel(
@@ -411,13 +508,23 @@ def quality_control_panel(
 
     if static_spec:
         try:
+            delivery_mode = str(
+                static_spec.get("delivery_mode", "time_expanded_known")
+            )
+            if delivery_mode not in {"time_expanded_known", "native_static"}:
+                raise TimeSeriesExperimentError(
+                    "static_metadata.delivery_mode must be time_expanded_known or native_static."
+                )
             _, static_feature_names = _expand_static_known_features(
                 data,
                 static_spec,
                 entity_column=ID_COLUMN,
                 timestamp_column=timestamp,
                 timezone=timezone,
+                emit_features=delivery_mode == "time_expanded_known",
             )
+            if delivery_mode == "native_static":
+                _build_native_static_feature_table(data, static_spec, entity_column=ID_COLUMN)
             report["checks"]["static_regulation_metadata"] = {
                 "status": "PASS",
                 "regulation_regime_levels": static_spec.get("regulation_regime_levels", []),
@@ -894,9 +1001,12 @@ def validate_experiment_frame(
     model_config = config.get("model", {})
     if model_config.get("engine") != "AutoGluon-TimeSeries":
         raise TimeSeriesExperimentError("This runner supports AutoGluon-TimeSeries only.")
-    if model_config.get("model") != "Chronos2":
+    model_name = str(model_config.get("model", "Chronos2"))
+    supported_models = {"Chronos2", "TemporalFusionTransformer"}
+    if model_name not in supported_models:
         raise TimeSeriesExperimentError(
-            "Chronos2 is required because this experiment uses past-only and known-future covariates."
+            f"Unsupported model {model_name!r}; supported P02 model profiles are "
+            f"{sorted(supported_models)}."
         )
     if str(model_config.get("frequency", "")) != frequency:
         raise TimeSeriesExperimentError("model.frequency must equal project.target_frequency.")
@@ -909,6 +1019,19 @@ def validate_experiment_frame(
     known_config = covariates.get("known", {})
     known_features = list(known_config.get("deterministic", []))
     static_spec = known_config.get("static_metadata", {})
+    static_delivery_mode = str(
+        static_spec.get("delivery_mode", "time_expanded_known")
+    ) if static_spec else "none"
+    if model_name == "Chronos2" and static_delivery_mode not in {"none", "time_expanded_known"}:
+        raise TimeSeriesExperimentError(
+            "Chronos2 P02 profile requires time_expanded_known static delivery; "
+            "Chronos2 does not consume AutoGluon native static_features."
+        )
+    if model_name == "TemporalFusionTransformer" and static_delivery_mode not in {"none", "native_static"}:
+        raise TimeSeriesExperimentError(
+            "TemporalFusionTransformer P02 profile requires native_static delivery when "
+            "technical-sheet static metadata is configured."
+        )
     static_source_columns = _static_known_source_columns(static_spec)
     external_known = list(known_config.get("external_selected", []))
     if not past_features:
@@ -1045,7 +1168,10 @@ def validate_experiment_frame(
         entity_column=ID_COLUMN,
         timestamp_column=timestamp_column,
         timezone=str(config.get("project", {}).get("timezone", "America/Lima")),
+        emit_features=static_delivery_mode == "time_expanded_known",
     )
+    if static_delivery_mode == "native_static":
+        _build_native_static_feature_table(data, static_spec, entity_column=ID_COLUMN)
     known_features.extend(static_feature_names)
     missing_known = set(known_features) - set(data.columns)
     if missing_known:
@@ -1353,10 +1479,17 @@ def run_experiment(
     ].copy()
     train_model = train_model.rename(columns={timestamp_column: AG_TIME_COLUMN})
     train_model[AG_TIME_COLUMN] = _to_ag_timestamp(train_model[AG_TIME_COLUMN])
+    native_static_features = None
+    static_delivery_mode = str(static_spec.get("delivery_mode", "time_expanded_known")) if static_spec else "none"
+    if static_spec and static_delivery_mode == "native_static":
+        native_static_features = _build_native_static_feature_table(
+            data, static_spec, entity_column=ID_COLUMN
+        )
     train_ts = TimeSeriesDataFrame.from_data_frame(
         train_model,
         id_column=ID_COLUMN,
         timestamp_column=AG_TIME_COLUMN,
+        static_features_df=native_static_features,
     )
 
     output_root = (
@@ -1367,11 +1500,27 @@ def run_experiment(
     model_path = output / "predictor"
     output.mkdir(parents=True, exist_ok=False)
 
+    model_name = str(config["model"].get("model", "Chronos2"))
     hyperparameters = config["model"].get("hyperparameters", {})
-    if set(hyperparameters) != {"Chronos2"}:
-        raise TimeSeriesExperimentError("Exactly one Chronos2 model must be selected.")
-    if hyperparameters["Chronos2"].get("device") != "cuda":
+    if not isinstance(hyperparameters, dict):
+        raise TimeSeriesExperimentError("model.hyperparameters must be a mapping.")
+    if hyperparameters and set(hyperparameters) != {model_name}:
+        raise TimeSeriesExperimentError(
+            "Each P02 model profile must configure exactly the model named in model.model."
+        )
+    if not hyperparameters:
+        hyperparameters = {model_name: {}}
+    if model_name == "Chronos2" and hyperparameters["Chronos2"].get("device") != "cuda":
         raise TimeSeriesExperimentError("Chronos2 must be explicitly configured with device=cuda.")
+    if model_name == "TemporalFusionTransformer":
+        trainer_kwargs = hyperparameters["TemporalFusionTransformer"].get("trainer_kwargs", {})
+        if trainer_kwargs and (
+            trainer_kwargs.get("accelerator") != "gpu"
+            or int(trainer_kwargs.get("devices", 0)) != 1
+        ):
+            raise TimeSeriesExperimentError(
+                "TemporalFusionTransformer P02 profile must use exactly one CUDA GPU."
+            )
 
     predictor = TimeSeriesPredictor(
         target=target,
@@ -1396,9 +1545,9 @@ def run_experiment(
         random_seed=int(config.get("seed", 20261205)),
     )
     fitted_models = list(predictor.model_names())
-    if not predictor.is_fit or not any("Chronos2" in name for name in fitted_models):
+    if not predictor.is_fit or not any(model_name.casefold() in name.casefold() for name in fitted_models):
         raise TimeSeriesExperimentError(
-            f"AutoGluon did not fit Chronos2; fitted_models={fitted_models!r}."
+            f"AutoGluon did not fit {model_name}; fitted_models={fitted_models!r}."
         )
 
     future_template = predictor.make_future_data_frame(train_ts)
@@ -1416,7 +1565,7 @@ def run_experiment(
         AG_TIME_COLUMN,
         str(config.get("project", {}).get("timezone", "America/Lima")),
     )
-    if static_spec:
+    if static_spec and static_delivery_mode == "time_expanded_known":
         static_lookup = (
             data[[ID_COLUMN, *static_source_columns]]
             .drop_duplicates(subset=[ID_COLUMN])
@@ -1440,6 +1589,7 @@ def run_experiment(
             entity_column=AG_ID_COLUMN,
             timestamp_column=AG_TIME_COLUMN,
             timezone=str(config.get("project", {}).get("timezone", "America/Lima")),
+            emit_features=True,
         )
         expected_static_names = _static_known_feature_names(static_spec)
         if future_static_names != expected_static_names or not set(
@@ -1447,6 +1597,13 @@ def run_experiment(
         ).issubset(known_features):
             raise TimeSeriesExperimentError(
                 "Future regulation known-covariate schema does not match training."
+            )
+    elif static_spec and static_delivery_mode == "native_static":
+        expected_items = set(train_ts.item_ids.astype(str))
+        future_items = set(future_frame[AG_ID_COLUMN].astype(str))
+        if expected_items != future_items or native_static_features is None:
+            raise TimeSeriesExperimentError(
+                "Native AutoGluon static_features do not cover the forecast entities."
             )
     missing_future = set(known_features) - set(future_frame.columns)
     if missing_future:
@@ -1483,7 +1640,7 @@ def run_experiment(
     forecasts = predictor.predict(
         train_ts,
         known_covariates=known_ts,
-        model="Chronos2",
+        model=model_name,
     ).reset_index()
     forecasts = forecasts.rename(columns={
         AG_ID_COLUMN: ID_COLUMN,
@@ -1525,6 +1682,15 @@ def run_experiment(
 
     predictions_path = output / "holdout_forecasts.csv"
     predictions.to_csv(predictions_path, index=False)
+    leaderboard_path = output / "autogluon_leaderboard.csv"
+    try:
+        leaderboard = predictor.leaderboard(silent=True)
+        if isinstance(leaderboard, pd.DataFrame):
+            leaderboard.to_csv(leaderboard_path, index=False)
+        else:
+            leaderboard_path = None
+    except Exception:
+        leaderboard_path = None
     manifest = {
         "status": "COMPLETED",
         "experiment_id": config["project"].get("experiment_id"),
@@ -1552,7 +1718,17 @@ def run_experiment(
         "past_covariates": past_features,
         "known_covariates": known_features,
         "future_observation_covariates_used": False,
+        "model": model_name,
         "models": fitted_models,
+        "static_feature_delivery": static_delivery_mode,
+        "native_static_feature_columns": (
+            list(native_static_features.attrs.get("static_feature_columns", []))
+            if native_static_features is not None else []
+        ),
+        "skipped_optional_static_features": (
+            native_static_features.attrs.get("skipped_optional_features", {})
+            if native_static_features is not None else {}
+        ),
         "quantiles": quantiles,
         "metrics": metrics,
         "quality_control": {
@@ -1575,7 +1751,11 @@ def run_experiment(
         },
         "elapsed_seconds": time.monotonic() - started,
         "scientific_gates": gates,
-        "artifacts": ["predictor/", "holdout_forecasts.csv"],
+        "artifacts": [
+            "predictor/",
+            "holdout_forecasts.csv",
+            *([] if leaderboard_path is None else ["autogluon_leaderboard.csv"]),
+        ],
         "limitations": [
             "One TimeSeriesPredictor contains exactly one target column and one prediction_length.",
             "The primary daily MWh target and exploratory 15-minute MW target require separate runs.",
