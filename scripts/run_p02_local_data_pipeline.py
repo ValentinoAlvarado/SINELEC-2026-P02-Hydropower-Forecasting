@@ -22,12 +22,32 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "ValentinoAlvarado/SINELEC-2026-P02-Hydropower-Forecasting"
 BRANCH = "feature/coes-meter-export-ingestion-gate"
 OUTPUT = ROOT / "outputs" / "p02_local_data_pipeline"
 PROFILE = ROOT / "data/interim/coes/sicoes_probe/coes_sicoes_daily_source_profiles.csv"
 REGISTER = ROOT / "data/reference/required_external_data_register.csv"
+COES_HYDRO_CONFIG = ROOT / "configs/coes_hydrology_manual_exports.yaml"
+COES_HYDRO_EXPECTED_STEMS = (
+    "2018-2021_Caudal",
+    "2022-2026_Caudal",
+    "2019-2020_Volumen",
+    "2021-2023_Volumen",
+    "2024-2026_Volumen",
+)
+COES_HYDRO_EXTENSIONS = {".xlsx", ".xls", ".xlsm", ".xlsb"}
+ERA5_VARIABLE_MODES = {
+    "2m_temperature": "hourly_mean",
+    "10m_u_component_of_wind": "hourly_mean",
+    "10m_v_component_of_wind": "hourly_mean",
+    "total_precipitation": "accumulation_at_00utc",
+    "total_evaporation": "accumulation_at_00utc",
+    "potential_evaporation": "accumulation_at_00utc",
+    "runoff": "accumulation_at_00utc",
+}
 
 
 def _json_write(path: Path, payload: Any) -> None:
@@ -123,6 +143,39 @@ def assess_missing_data() -> dict[str, Any]:
         path for path in coes_hydro_root.glob("**/*")
         if path.is_file()
     ] if coes_hydro_root.exists() else []
+    coes_hydro_inventory_path = (
+        ROOT / "data/interim/coes/hydrology_raw_inventory/coes_hydrology_raw_inventory.json"
+    )
+    coes_hydro_inventory: dict[str, Any] = {}
+    if coes_hydro_inventory_path.is_file():
+        try:
+            coes_hydro_inventory = json.loads(
+                coes_hydro_inventory_path.read_text(encoding="utf-8")
+            )
+        except (OSError, ValueError, json.JSONDecodeError):
+            coes_hydro_inventory = {}
+    caudal_candidate_rows = int(coes_hydro_inventory.get("caudal_candidate_data_rows", 0) or 0)
+    volumen_candidate_rows = int(coes_hydro_inventory.get("volumen_candidate_data_rows", 0) or 0)
+
+    era5_manifest_dir = ROOT / "data/manifests/era5_land"
+    era5_manifests = sorted(
+        path for path in era5_manifest_dir.glob("*.json")
+        if path.name not in {"acquisition_status.json", "acquisition_error.json"}
+    ) if era5_manifest_dir.is_dir() else []
+    era5_raw_present = 0
+    for manifest_path in era5_manifests:
+        try:
+            payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+            raw_record = payload.get("raw") or {}
+            relative = str(raw_record.get("relative_path") or "").strip()
+            candidate = Path(relative).expanduser() if relative else Path("")
+            if not candidate.is_file():
+                filename = str(raw_record.get("filename") or "")
+                candidate = ROOT / "data/raw/era5_land" / filename
+            if candidate.is_file():
+                era5_raw_present += 1
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            continue
     ana_inventory = _latest("ana_station_candidates_*.csv", ROOT / "data/interim/ana")
     sen_inventory = _latest("senamhi_station_candidates_*.csv", ROOT / "data/interim/senamhi")
     coes_ficha_json_dir = ROOT / "data/raw/coes/technical_sheets/json"
@@ -175,8 +228,16 @@ def assess_missing_data() -> dict[str, Any]:
         "REQ-003": "ANA_EXPORT_FILES_PRESENT_VARIABLE_AND_DATUM_REVIEW_REQUIRED" if ana_obs else (
             "STATION_INVENTORY_ONLY_NO_LEVEL_SERIES"
         ),
-        "REQ-004": "HYDROLOGY_EXPORT_FILES_PRESENT_REQUIRES_RECONCILIATION" if coes_hydro else (
-            "NO_HISTORICAL_HYDROLOGY_EXPORT"
+        "REQ-004": (
+            "COES_HYDROLOGY_CAUDAL_AND_VOLUME_CANDIDATES_FOUND_UNIT_POINT_AND_VARIABLE_REVIEW_REQUIRED"
+            if caudal_candidate_rows > 0 and volumen_candidate_rows > 0
+            else "COES_HYDROLOGY_CAUDAL_CANDIDATES_FOUND_UNIT_AND_POINT_REVIEW_REQUIRED"
+            if caudal_candidate_rows > 0
+            else "COES_HYDROLOGY_VOLUME_CANDIDATES_FOUND_UNIT_AND_POINT_REVIEW_REQUIRED"
+            if volumen_candidate_rows > 0
+            else "HYDROLOGY_DAILY_FILES_PRESENT_SCHEMA_AND_MEASUREMENT_REVIEW_REQUIRED"
+            if coes_hydro
+            else "NO_HISTORICAL_HYDROLOGY_EXPORT"
         ),
         "REQ-005": "SENAMHI_EXPORT_FILES_PRESENT_VARIABLE_AND_STATION_REVIEW_REQUIRED" if senamhi_obs else (
             "STATION_INVENTORY_ONLY_NO_OBSERVED_SERIES"
@@ -200,8 +261,14 @@ def assess_missing_data() -> dict[str, Any]:
             (ROOT / "data/manifests/pisco/piscop_v3_daily.json").is_file()
             and (ROOT / "data/raw/pisco/PISCOp_d_v3.0_1981-2025.nc").is_file()
         ) else "PISCO_RAW_OR_MANIFEST_MISSING",
-        "REQ-012": "CDS_CREDENTIALS_AVAILABLE_TERMS_AND_AOI_REVIEW_REQUIRED" if cds_credentials else (
-            "CDS_TOKEN_AND_TERMS_REQUIRED"
+        "REQ-012": (
+            "ERA5_LAND_MONTHLY_NETCDF_MANIFESTS_PRESENT_REANALYSIS_VINTAGE_HOLD"
+            if era5_raw_present > 0
+            else "ERA5_LAND_MANIFESTS_PRESENT_RAW_MISSING"
+            if era5_manifests
+            else "CDS_CREDENTIALS_AVAILABLE_TERMS_AND_AOI_REVIEW_REQUIRED"
+            if cds_credentials
+            else "CDS_TOKEN_AND_TERMS_REQUIRED"
         ),
         "REQ-014": "OPERATIONAL_EXPORT_FILES_PRESENT_REQUIRES_VALIDATION" if any(
             path.is_file() for path in (ROOT / "data/raw/coes/operational").rglob("*")
@@ -230,7 +297,15 @@ def assess_missing_data() -> dict[str, Any]:
             "validated_basin_to_plant_links": validated_basin_plant_links,
             "ANA_observation_csv_count": len(ana_obs),
             "SENAMHI_observation_csv_count": len(senamhi_obs),
-            "COES_hydrology_export_file_count": len(coes_hydro),
+            "COES_hydrology_daily_file_count": len(coes_hydro),
+            "COES_caudal_candidate_rows": caudal_candidate_rows,
+            "COES_volumen_candidate_rows": volumen_candidate_rows,
+            "COES_hydrology_inventory_status": coes_hydro_inventory.get("status"),
+            "COES_hydrology_inventory_report": (
+                str(coes_hydro_inventory_path) if coes_hydro_inventory else None
+            ),
+            "ERA5_Land_manifest_count": len(era5_manifests),
+            "ERA5_Land_raw_files_present": era5_raw_present,
         }, ensure_ascii=False)
     return {
         "created_at_utc": datetime.now(UTC).isoformat(),
@@ -238,6 +313,11 @@ def assess_missing_data() -> dict[str, Any]:
         "ana_observation_export_count": len(ana_obs),
         "senamhi_observation_export_count": len(senamhi_obs),
         "coes_hydrology_export_count": len(coes_hydro),
+        "coes_caudal_candidate_rows": caudal_candidate_rows,
+        "coes_volumen_candidate_rows": volumen_candidate_rows,
+        "coes_hydrology_inventory_status": coes_hydro_inventory.get("status"),
+        "era5_land_manifest_count": len(era5_manifests),
+        "era5_land_raw_files_present": era5_raw_present,
         "ana_station_inventory_present": ana_inventory is not None,
         "senamhi_station_inventory_present": sen_inventory is not None,
         "sicoes_profiles_present": profile_exists,
