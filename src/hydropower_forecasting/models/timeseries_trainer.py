@@ -415,6 +415,32 @@ def _static_known_source_columns(static_spec: dict[str, Any]) -> list[str]:
     return list(dict.fromkeys(columns))
 
 
+def _past_covariate_provenance_columns(
+    frame: pd.DataFrame,
+    feature: str,
+) -> tuple[str | None, str | None]:
+    """Resolve provenance columns from either the legacy source or long-panel schema.
+
+    daily_external_panel emits one observed_at/available_at pair per feature.
+    Older panels carry one event_time/available_at pair per source prefix.
+    """
+    source_id = feature.split("__", 1)[0]
+    event_candidates = (
+        f"{feature}__observed_at",
+        f"{feature}__event_time",
+        f"{source_id}__event_time",
+    )
+    available_candidates = (
+        f"{feature}__available_at",
+        f"{source_id}__available_at",
+    )
+    event_column = next((name for name in event_candidates if name in frame.columns), None)
+    available_column = next(
+        (name for name in available_candidates if name in frame.columns), None
+    )
+    return event_column, available_column
+
+
 def _static_known_feature_names(static_spec: dict[str, Any]) -> list[str]:
     if not static_spec:
         return []
@@ -1048,40 +1074,52 @@ def quality_control_panel(
     if selected_missing.any():
         report["blocking_issues"].append("selected_past_covariate_missingness_blocks_training")
 
-    source_prefixes = sorted({feature.split("__", 1)[0] for feature in past_features})
     source_quality: dict[str, Any] = {}
-    for source_id in source_prefixes:
-        event_column = f"{source_id}__event_time"
-        available_column = f"{source_id}__available_at"
-        if event_column not in data or available_column not in data:
-            report["blocking_issues"].append(f"missing_source_provenance_columns:{source_id}")
+    for feature in past_features:
+        event_column, available_column = _past_covariate_provenance_columns(data, feature)
+        if event_column is None or available_column is None:
+            report["blocking_issues"].append(
+                f"missing_source_provenance_columns:{feature}"
+            )
             continue
-        source_features = [c for c in past_features if c.startswith(source_id + "__")]
-        has_value = data[source_features].notna().any(axis=1)
+        has_value = data[feature].notna()
+        if not has_value.any():
+            source_quality[feature] = {
+                "rows_with_values": 0,
+                "missing_provenance_rows": 0,
+                "future_event_time_rows": 0,
+                "late_publication_rows": 0,
+                "event_time_column": event_column,
+                "available_at_column": available_column,
+            }
+            continue
         try:
-            for column in (event_column, available_column):
-                values = data.loc[has_value, column].dropna()
-                if not all(pd.Timestamp(value).tzinfo is not None for value in values):
-                    raise ValueError(f"{column} contains timezone-naive values")
+            _require_aware_timestamps(
+                data.loc[has_value], [event_column, available_column]
+            )
             event_time = pd.to_datetime(data[event_column], utc=True, errors="coerce")
             available_at = pd.to_datetime(data[available_column], utc=True, errors="coerce")
-        except (TypeError, ValueError) as exc:
-            report["blocking_issues"].append(f"invalid_source_provenance:{source_id}:{exc}")
+        except (TypeError, ValueError, TimeSeriesExperimentError) as exc:
+            report["blocking_issues"].append(
+                f"invalid_source_provenance:{feature}:{exc}"
+            )
             continue
         missing_provenance = has_value & (event_time.isna() | available_at.isna())
         future_event = has_value & event_time.notna() & event_time.gt(data[origin_col])
         late_publication = has_value & available_at.notna() & available_at.gt(data[origin_col])
         if missing_provenance.any():
-            report["blocking_issues"].append(f"missing_source_provenance:{source_id}")
+            report["blocking_issues"].append(f"missing_source_provenance:{feature}")
         if future_event.any():
-            report["blocking_issues"].append(f"future_event_time:{source_id}")
+            report["blocking_issues"].append(f"future_event_time:{feature}")
         if late_publication.any():
-            report["blocking_issues"].append(f"late_available_at:{source_id}")
-        source_quality[source_id] = {
+            report["blocking_issues"].append(f"late_available_at:{feature}")
+        source_quality[feature] = {
             "rows_with_values": int(has_value.sum()),
             "missing_provenance_rows": int(missing_provenance.sum()),
             "future_event_time_rows": int(future_event.sum()),
             "late_publication_rows": int(late_publication.sum()),
+            "event_time_column": event_column,
+            "available_at_column": available_column,
         }
 
     report["source_provenance_quality"] = source_quality
@@ -1438,34 +1476,39 @@ def validate_experiment_frame(
                 f"Entity {entity!r} has {len(group)} rows; at least {3*horizon} are required."
             )
 
-    source_prefixes = sorted({feature.split("__", 1)[0] for feature in past_features})
-    for source_id in source_prefixes:
-        event_column = f"{source_id}__event_time"
-        available_column = f"{source_id}__available_at"
-        _require_aware_timestamps(data, [event_column, available_column])
+    for feature in past_features:
+        event_column, available_column = _past_covariate_provenance_columns(data, feature)
+        if event_column is None or available_column is None:
+            raise TimeSeriesExperimentError(
+                f"{feature}: selected past covariate requires per-feature observed_at/"
+                "available_at or legacy source event_time/available_at provenance."
+            )
+        source_values_present = data[feature].notna()
+        if not source_values_present.any():
+            continue
+        subset = data.loc[source_values_present]
+        _require_aware_timestamps(subset, [event_column, available_column])
         event_time = pd.to_datetime(data[event_column], utc=True, errors="coerce")
         available_at = pd.to_datetime(data[available_column], utc=True, errors="coerce")
-        source_features = [c for c in past_features if c.startswith(source_id + "__")]
-        source_values_present = data[source_features].notna().any(axis=1)
         if event_time.loc[source_values_present].isna().any() or available_at.loc[
             source_values_present
         ].isna().any():
             raise TimeSeriesExperimentError(
-                f"{source_id}: a selected past value has no event_time/available_at provenance."
+                f"{feature}: a selected past value has no observed_at/available_at provenance."
             )
         if (
             available_at.loc[source_values_present]
             > data.loc[source_values_present, forecast_origin_column]
         ).any():
             raise TimeSeriesExperimentError(
-                f"{source_id}: a selected past covariate was published after its forecast_origin."
+                f"{feature}: a selected past covariate was published after its forecast_origin."
             )
         if (
             event_time.loc[source_values_present]
             > data.loc[source_values_present, forecast_origin_column]
         ).any():
             raise TimeSeriesExperimentError(
-                f"{source_id}: a selected past covariate has event_time after forecast_origin."
+                f"{feature}: a selected past covariate has event_time after forecast_origin."
             )
 
     for column in past_features:
