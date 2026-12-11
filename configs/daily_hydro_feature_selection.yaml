@@ -22,6 +22,36 @@ baseline:
     - No source-level exogenous feature is currently cleared for the daily panel.
     - Target identity, meter boundary, publication availability and scientific gates remain HOLD.
 
+tabular_direct_horizon_baseline:
+  scope: supervised_tabular_benchmark_only
+  target_history_features:
+    - lag_1d
+    - lag_7d
+    - rolling_mean_7d
+  known_future_deterministic:
+    - target_day_of_week_sin
+    - target_day_of_week_cos
+    - target_day_of_year_sin
+    - target_day_of_year_cos
+  baseline_predictions:
+    - persistence_lag_1
+    - seasonal_naive_lag_7
+  entity_identity:
+    source_series_id: grouping_and_optional_fixed_effect_not_a_physical_predictor
+    generalization_limit: same_series_chronological_holdout_only_unless_entity_id_is_removed_or_leave_one_entity_out_is_run
+  excluded_features:
+    - lag_14d
+    - lag_28d
+    - rolling_mean_14d
+    - rolling_mean_28d
+    - target_month_sin
+    - target_month_cos
+  rationale: >
+    The tabular learner does not receive the endogenous target history as a
+    time-series object, so a compact supervised history is needed. Nested
+    longer rolling windows overlap heavily with the seven-day window; month
+    Fourier terms duplicate the annual day-of-year cycle.
+
 selection_policy:
   prefer_independently_measured_physical_variables: true
   require_same_entity_grain_as_target: true
