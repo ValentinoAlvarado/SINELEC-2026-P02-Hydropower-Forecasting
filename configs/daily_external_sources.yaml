@@ -81,7 +81,7 @@ sources:
     panel_spatial_id_types: [basin_aoi_id]
     entity_link_id: basin_id
     variables: [pfafstetter_hydrographic_unit, basin_hierarchy, area_km2]
-    status: PUBLIC_IDEP_FEATURESERVER_ACQUISITION_ENABLED_CANDIDATE_ONLY
+    status: ACQUIRED_IDEP_CANDIDATE_ONLY_462_FEATURES_231_CODES_NO_VALIDATED_PLANT_CROSSWALK
     source_service_url: "https://www.idep.gob.pe/geoportal/rest/services/INSTITUCIONALES/ANA_WMS/FeatureServer"
     catalogue_metadata_url: "https://catalogo.geoidep.gob.pe/metadatos/srv/api/records/7479fd98-28a4-4a33-8ee8-01b55dfc1108"
     layers: [7, 8]
@@ -162,7 +162,7 @@ sources:
     variables: [precipitation]
     temporal_fields: [observed_at, available_at]
     max_event_age: null  # Set only after reviewing cadence and release latency.
-    status: PUBLIC_NETCDF_ACQUISITION_WORKFLOW_ENABLED_RETROSPECTIVE_ONLY
+    status: ACQUIRED_BRONZE_RETROSPECTIVE_ONLY_SILVER_AOI_AND_AVAILABLE_AT_PENDING
     publication_date: "2026-05-28"
     coverage: "1981-01-01/2025-12-31"
     spatial_resolution_degrees: 0.1
