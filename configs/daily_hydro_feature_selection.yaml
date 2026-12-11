@@ -239,7 +239,7 @@ nonredundant_feature_rules:
   - id: calendar_year
     retain: [calendar__day_of_year_sin, calendar__day_of_year_cos]
     exclude: [calendar__month_sin, calendar__month_cos]
-    reason: duplicate annual cycle encoding in the daily baseline
+    reason: overlapping annual-cycle encodings; keep the predeclared day-of-year pair in the minimal baseline
   - id: temperature
     exclude_combination: [temperature_max, temperature_min, temperature_mean_derived]
     reason: do not add a deterministic mean alongside its source extrema
