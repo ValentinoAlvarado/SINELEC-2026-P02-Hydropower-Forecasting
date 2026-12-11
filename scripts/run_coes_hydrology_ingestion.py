@@ -19,12 +19,18 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", default=str(ROOT))
     parser.add_argument("--config", default="configs/coes_hydrology_manual_exports.yaml")
+    parser.add_argument(
+        "--source-dir",
+        type=Path,
+        help="Explicit directory of the five original COES XLSX workbooks; used only when conversion manifest is absent.",
+    )
     args = parser.parse_args()
     try:
         result = run_coes_hydrology_workflow(
             args.root,
             args.config,
             python_executable=sys.executable,
+            source_dir_override=args.source_dir,
         )
     except (OSError, ValueError, KeyError, TypeError, COESHydrologyWorkflowError) as exc:
         result = {
