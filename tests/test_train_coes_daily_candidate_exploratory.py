@@ -64,3 +64,33 @@ def test_metrics_are_finite_for_nonzero_actuals():
     assert result["mae_candidate_units"] == pytest.approx(2.0)
     assert result["rmse_candidate_units"] == pytest.approx(2.0)
     assert result["wape"] == pytest.approx(4 / 30)
+
+
+def test_tabular_feature_set_uses_minimal_nonredundant_history_and_calendar():
+    examples, _ = build_direct_horizon_examples(
+        _candidates(), horizon_days=1, min_valid_days_per_series=365
+    )
+
+    expected = {
+        "lag_1d", "lag_7d", "rolling_mean_7d",
+        "target_day_of_week_sin", "target_day_of_week_cos",
+        "target_day_of_year_sin", "target_day_of_year_cos",
+        "persistence_lag_1", "seasonal_naive_lag_7",
+    }
+    assert expected.issubset(set(examples.columns))
+    assert not {
+        "lag_14d", "lag_28d",
+        "rolling_mean_14d", "rolling_mean_28d",
+        "target_month_sin", "target_month_cos",
+    }.intersection(examples.columns)
+
+
+def test_tabular_baseline_warmup_requires_only_seven_days_plus_horizon():
+    frame = _candidates(days=10)
+    examples, _ = build_direct_horizon_examples(
+        frame, horizon_days=1, min_valid_days_per_series=1
+    )
+
+    assert not examples.empty
+    first = examples.sort_values("target_date").iloc[0]
+    assert first["target_date"] - first["forecast_origin_date"] == pd.Timedelta(days=1)
