@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feature/coes-meter-export-ingestion-gate
+      - feature/p02-heterogeneous-covariate-assembly
       - feature/p02-coes-charcani-audit
       - feature/p02-multisource-data-ingestion
       - integration/p02-unified-research-pipeline
@@ -53,6 +54,10 @@ jobs:
           python -m py_compile scripts/parse_coes_sicoes_meter_html.py
           python -m py_compile scripts/build_sicoes_hydro_daily_profiles.py
           python -m py_compile scripts/prepare_sicoes_hydro_intervals.py
+      - name: Compile heterogeneous covariate assembly and run focused contracts
+        run: |
+          python -m py_compile src/hydropower_forecasting/data/covariate_assembly.py
+          python -m pytest -q tests/test_covariate_assembly.py tests/test_daily_covariates.py tests/test_daily_causal_covariates.py
       - name: Run full test suite
         run: python -m pytest -q
       - name: Validate data pipeline state
@@ -75,7 +80,7 @@ jobs:
           if-no-files-found: ignore
 
   verify-pr-head-ref:
-    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'feature/coes-meter-export-ingestion-gate' && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ github.event_name == 'pull_request' && (github.head_ref == 'feature/coes-meter-export-ingestion-gate' || github.head_ref == 'feature/p02-heterogeneous-covariate-assembly') && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
