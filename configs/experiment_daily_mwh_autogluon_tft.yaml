@@ -182,10 +182,10 @@ model:
       variable_dim: 32
       num_heads: 4
       dropout_rate: 0.1
-      epochs: 30
+      max_epochs: 30
       batch_size: 16
       num_batches_per_epoch: 20
-      learning_rate: 0.0005
+      lr: 0.0005
       early_stopping_patience: 6
       trainer_kwargs:
         accelerator: gpu
