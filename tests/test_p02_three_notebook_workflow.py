@@ -41,14 +41,18 @@ def test_notebook_01_contains_all_source_audit_workflows() -> None:
         "technical_sheet_exports_manifest.json",
         "scripts/audit_coes_charcani.py",
         "scripts/compare_coes_charcani.py",
-        "pd.read_csv",
+        "scripts/run_coes_static_ficha_audit.py",
         "df_coes_assessment",
         "run_manifest.json",
-        "sha256_local",
-        "long_form_unique_centrals",
     )
     for marker in required:
         assert marker in code
+    manifest_module = Path(
+        "src/hydropower_forecasting/data/coes_static_audit_manifest.py"
+    ).read_text(encoding="utf-8")
+    assert "def sha256_file" in manifest_module
+    assert "long_form_unique_centrals" not in code
+    assert "sha256_local" not in code
 
     assert "fichas técnicas SICOES de centrales" in markdown
     assert "no se muestran ni se publican filas" in markdown.lower()
