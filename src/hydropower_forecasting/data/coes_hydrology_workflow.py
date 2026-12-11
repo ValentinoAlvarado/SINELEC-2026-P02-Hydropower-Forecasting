@@ -1,0 +1,164 @@
+"""Orchestrate the COES SICOES historical hydrology raw-import workflow."""
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+
+class COESHydrologyWorkflowError(RuntimeError):
+    """COES historical hydrology import/validation workflow failed."""
+
+
+def _resolve(root: Path, value: str | Path) -> Path:
+    path = Path(value).expanduser()
+    return path if path.is_absolute() else root / path
+
+
+def _run(command: list[str], root: Path, accepted_codes: tuple[int, ...]) -> dict[str, Any]:
+    process = subprocess.run(
+        command, cwd=root, text=True, capture_output=True,
+        encoding="utf-8", errors="replace",
+    )
+    if process.returncode not in accepted_codes:
+        raise COESHydrologyWorkflowError(
+            f"Command failed with code {process.returncode}: {' '.join(command)}\n"
+            f"stdout: {process.stdout[-3000:]}\nstderr: {process.stderr[-3000:]}"
+        )
+    try:
+        payload = json.loads(process.stdout) if process.stdout.strip() else {}
+    except json.JSONDecodeError as exc:
+        raise COESHydrologyWorkflowError(
+            f"Command did not return JSON: {' '.join(command)}\n{process.stdout[-2000:]}"
+        ) from exc
+    if not isinstance(payload, dict):
+        raise COESHydrologyWorkflowError("COES hydrology command must return a JSON object.")
+    return payload
+
+
+def run_coes_hydrology_workflow(
+    root: str | Path,
+    config_path: str | Path,
+    *,
+    python_executable: str | None = None,
+) -> dict[str, Any]:
+    root = Path(root).expanduser().resolve()
+    config_path = _resolve(root, config_path).resolve()
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    if not isinstance(config, dict):
+        raise COESHydrologyWorkflowError("Workflow configuration must be a YAML mapping.")
+    python = python_executable or sys.executable
+
+    source_dir = _resolve(root, config["source_dir"])
+    conversion_manifest = _resolve(root, config["conversion_manifest"])
+    inventory_dir = _resolve(root, config["inventory_dir"])
+    inventory_json = inventory_dir / "coes_hydrology_raw_inventory.json"
+    inventory_csv = inventory_dir / "coes_hydrology_sheet_inventory.csv"
+    daily_output_dir = _resolve(root, config["daily_output_dir"])
+    daily_manifest = daily_output_dir / "coes_hydrology_daily_build_manifest.json"
+
+    converter = root / "scripts/convert_coes_hydrology_xlsx_to_csv.py"
+    inventory_script = root / "scripts/inventory_coes_hydrology_exports.py"
+    daily_builder = root / "scripts/build_coes_hydrology_daily_long.py"
+    conversion_result: dict[str, Any] = {"status": "REUSED_EXISTING_CONVERSION_MANIFEST"}
+    if not conversion_manifest.is_file():
+        if source_dir.is_dir():
+            conversion_result = _run([
+                python, str(converter),
+                "--source-dir", str(source_dir),
+                "--project-root", str(root),
+            ], root, (0,))
+        else:
+            conversion_result = {
+                "status": "HOLD_SOURCE_DIRECTORY_NOT_FOUND",
+                "source_dir": str(source_dir),
+                "conversion_manifest": str(conversion_manifest),
+            }
+
+    inventory_result: dict[str, Any] = {"status": "SKIPPED_INVENTORY_SCRIPT_NOT_FOUND"}
+    if inventory_script.is_file():
+        inventory_result = _run([
+            python, str(inventory_script),
+            "--manifest", str(conversion_manifest),
+            "--output-dir", str(inventory_dir),
+            "--project-root", str(root),
+        ], root, (0, 1))
+
+    inventory_report = {}
+    if inventory_json.is_file():
+        inventory_report = json.loads(inventory_json.read_text(encoding="utf-8"))
+
+    daily_result: dict[str, Any] = {"status": "HOLD_CONVERSION_MANIFEST_NOT_FOUND"}
+    daily_manifest_doc = {}
+    if conversion_manifest.is_file() and daily_builder.is_file():
+        daily_result = _run([
+            python, str(daily_builder),
+            "--manifest", str(conversion_manifest),
+            "--output-dir", str(daily_output_dir),
+            "--project-root", str(root),
+        ], root, (0, 1))
+        if daily_manifest.is_file():
+            daily_manifest_doc = json.loads(daily_manifest.read_text(encoding="utf-8"))
+    elif not daily_builder.is_file():
+        daily_result = {"status": "FAIL_DAILY_BUILDER_SCRIPT_NOT_FOUND"}
+
+    if daily_manifest_doc:
+        datasets = daily_manifest_doc.get("datasets", [])
+        status = daily_manifest_doc.get("status", daily_result.get("status", "HOLD"))
+    else:
+        datasets = []
+        status = "HOLD"
+
+    report = {
+        "workflow_version": "1.0.0",
+        "status": status,
+        "source_dir": str(source_dir),
+        "conversion_manifest": str(conversion_manifest),
+        "conversion": conversion_result,
+        "inventory": inventory_result,
+        "inventory_report": {
+            "status": inventory_report.get("status", inventory_result.get("status")),
+            "source_file_count": inventory_report.get("source_file_count", 0),
+            "sheet_count": inventory_report.get("sheet_count", 0),
+            "xlsx_originals_verified": inventory_report.get("xlsx_originals_verified", 0),
+            "csv_sheets_verified": inventory_report.get("csv_sheets_verified", 0),
+            "caudal_candidate_data_rows": inventory_report.get("caudal_candidate_data_rows", 0),
+            "volumen_candidate_data_rows": inventory_report.get("volumen_candidate_data_rows", 0),
+            "missing_expected_files": inventory_report.get("missing_expected_files", []),
+            "hash_errors": inventory_report.get("hash_errors", []),
+        },
+        "daily_build": {
+            "status": daily_result.get("status"),
+            "manifest": str(daily_manifest) if daily_manifest.is_file() else None,
+            "datasets": datasets,
+            "integrity_errors": daily_manifest_doc.get("integrity_errors", []),
+            "filename_vs_report_period_warnings": daily_manifest_doc.get(
+                "filename_vs_report_period_warnings", []
+            ),
+            "gold_authorized": daily_manifest_doc.get("gold_authorized", False),
+            "training_authorized": daily_manifest_doc.get("training_authorized", False),
+        },
+        "outputs": {
+            "inventory_json": str(inventory_json) if inventory_json.is_file() else None,
+            "inventory_csv": str(inventory_csv) if inventory_csv.is_file() else None,
+            "daily_output_dir": str(daily_output_dir),
+        },
+        "source_policy": {
+            "xlsx_originals_modified": False,
+            "source_semantics_verified": False,
+            "measurement_points_aggregated": False,
+            "gold_authorized": False,
+            "training_authorized": False,
+        },
+    }
+    report_path = _resolve(root, config.get(
+        "workflow_report", "outputs/coes_hydrology_ingestion/workflow_report.json"
+    ))
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8")
+    report["report_path"] = str(report_path)
+    return report
