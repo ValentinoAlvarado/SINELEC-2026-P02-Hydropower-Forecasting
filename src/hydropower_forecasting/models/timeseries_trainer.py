@@ -1,9 +1,12 @@
 """Leakage-aware Chronos-2 forecasting for one explicit target profile per run."""
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import json
 import math
+import os
+import sys
 import time
 import uuid
 from datetime import UTC, datetime
@@ -29,6 +32,34 @@ REQUIRED_GATES = (
 
 class TimeSeriesExperimentError(ValueError):
     """Scientific or data contract violation."""
+
+
+def _available_physical_ram_bytes() -> int | None:
+    """Return currently available physical RAM without requiring psutil."""
+    if os.name == "nt":
+        class MEMORYSTATUSEX(ctypes.Structure):
+            _fields_ = [
+                ("dwLength", ctypes.c_ulong),
+                ("dwMemoryLoad", ctypes.c_ulong),
+                ("ullTotalPhys", ctypes.c_ulonglong),
+                ("ullAvailPhys", ctypes.c_ulonglong),
+                ("ullTotalPageFile", ctypes.c_ulonglong),
+                ("ullAvailPageFile", ctypes.c_ulonglong),
+                ("ullTotalVirtual", ctypes.c_ulonglong),
+                ("ullAvailVirtual", ctypes.c_ulonglong),
+                ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+            ]
+
+        status = MEMORYSTATUSEX()
+        status.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            return int(status.ullAvailPhys)
+    try:
+        available_pages = os.sysconf("SC_AVPHYS_PAGES")
+        page_size = os.sysconf("SC_PAGE_SIZE")
+        return int(available_pages * page_size)
+    except (AttributeError, OSError, ValueError):
+        return None
 
 
 def sha256_file(path: str | Path) -> str:
@@ -1529,6 +1560,25 @@ def run_experiment(
         raise TimeSeriesExperimentError(
             f"CUDA-only AutoGluon TimeSeries experiment ({model_config.get('model')}) "
             "blocked: no CUDA GPU is visible."
+        )
+
+    runtime_config = config.get("runtime", {})
+    minimum_free_ram = float(runtime_config.get("minimum_free_ram_gib", 2.5))
+    available_ram = _available_physical_ram_bytes()
+    if available_ram is not None and available_ram < minimum_free_ram * 1024**3:
+        raise TimeSeriesExperimentError(
+            "AutoGluon training blocked before fit: only "
+            f"{available_ram / 1024**3:.2f} GiB RAM is free; "
+            f"minimum configured is {minimum_free_ram:.2f} GiB."
+        )
+    minimum_free_vram = float(runtime_config.get("minimum_free_vram_gib", 1.5))
+    free_vram_bytes, total_vram_bytes = torch.cuda.mem_get_info(0)
+    if free_vram_bytes < minimum_free_vram * 1024**3:
+        raise TimeSeriesExperimentError(
+            "AutoGluon training blocked before fit: only "
+            f"{free_vram_bytes / 1024**3:.2f} GiB VRAM is free out of "
+            f"{total_vram_bytes / 1024**3:.2f} GiB; minimum configured is "
+            f"{minimum_free_vram:.2f} GiB."
         )
 
     train_model = train[
