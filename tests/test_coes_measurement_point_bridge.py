@@ -153,6 +153,8 @@ def test_exact_equicodi_matches_are_kept_at_central_and_unit_scope(tmp_path):
     mro_series = series.loc[series["source_series_id"].eq("s_mro1")].iloc[0]
     chimay_series = series.loc[series["source_series_id"].eq("s_chimay1")].iloc[0]
     assert str(mro_series["unit_ptomedicodi_candidate"]) == "901"
+    assert str(mro_series["unit_equicodi_candidate"]) == "1001"
+    assert str(mro1["catalog_equicodi"]) == "1001"
     assert chimay_series["unit_ptomedicodi_candidate"] == ""
     assert str(chimay_series["parent_central_ptomedicodi_candidate"]) == "150"
     assert report["central_exact_equicodi_matches"] == 2

@@ -400,6 +400,7 @@ def build_measurement_point_bridge(
             )
             unit_point_lookup[unit_id] = {
                 "ptomedicodi": point_id,
+                "equicodi": int(match["equicodi"]),
                 "status": status,
                 "point_name": point_name,
                 "point_description": point_description,
@@ -412,7 +413,7 @@ def build_measurement_point_bridge(
             "unit_name_from_ficha": metadata_row.get("entity_name", ""),
             "company_from_ficha": metadata_row.get("company", ""),
             "candidate_ptomedicodi": point_id,
-            "catalog_equicodi": unit_id if len(matches) == 1 else "",
+            "catalog_equicodi": int(matches[0]["equicodi"]) if len(matches) == 1 else "",
             "catalog_point_name": point_name,
             "catalog_point_description": point_description,
             "catalog_last_modified_raw": last_modified,
@@ -445,6 +446,7 @@ def build_measurement_point_bridge(
             ),
             "candidate_central_element_id": central_id,
             "candidate_unit_element_id": unit_id,
+            "unit_equicodi_candidate": unit_point.get("equicodi", ""),
             "candidate_unit_ficha_id": _as_int(
                 unit_row["candidate_unit_ficha_id"],
                 "unit_bridge.candidate_unit_ficha_id",

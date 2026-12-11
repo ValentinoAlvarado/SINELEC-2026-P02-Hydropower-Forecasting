@@ -91,3 +91,12 @@ The repository implements `scripts/build_coes_measurement_point_bridge.py`. It c
 The unit-point candidate is not replaced with a parent central point when absent. Multiple catalogue points for one Equicodi are held as ambiguous. The builder now reuses results only when all four data inputs, both builder source files, and all four derived outputs match their SHA-256/byte fingerprints; use `--force` to rebuild deliberately. Notebook 02 runs the builder after the static series-to-ficha bridge and presents the candidates for review.
 
 An exact Equicodi match is evidence of a code association in the point catalogue, not a proof of meter channel, active-power/energy semantics, meter boundary, availability, or valid time. All bridge outputs retain `measurement_boundary_verified=false`, `gold_authorized=false`, and `training_authorized=false`.
+
+
+## Identifier semantics correction (2026-12-10)
+
+The public COES WebApi schema explicitly describes `Ptomedicodi` as the measurement-point code and `Equicodi` as the equipment code. The `GET api/Equipo` schema independently describes `EQUICODI` as the COES equipment code. Therefore the identity crosswalk keeps two distinct fields: `equipment_unit_id` (the equipment code / `Equicodi`) and `coes_unit_element_id` (the unit element identifier from the ficha/static hierarchy). The exact point bridge now preserves the actual catalogue `Equicodi` as `unit_equicodi_candidate`; the identity validator compares that field only with `equipment_unit_id`, and compares `candidate_unit_element_id` only with `coes_unit_element_id`. Numeric coincidence is not used to collapse these namespaces.
+
+Official schema references:
+- COES `GET api/Mediciones`: https://appserver.coes.org.pe/waMediciones/Help/Api/GET-api-Mediciones
+- COES `GET api/Equipo`: https://appserver.coes.org.pe/waEquipamiento/Help/Api/GET-api-Equipo

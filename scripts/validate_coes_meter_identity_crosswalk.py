@@ -228,6 +228,7 @@ def validate_crosswalk(
             "source_series_id",
             "candidate_central_element_id",
             "candidate_unit_element_id",
+            "unit_equicodi_candidate",
             "unit_ptomedicodi_candidate",
             "series_to_ptomedicodi_link_status",
         }
@@ -505,9 +506,13 @@ def validate_crosswalk(
                     point_bridge_row.get("candidate_central_element_id"),
                     "point_bridge.candidate_central_element_id",
                 )
-                bridge_unit_id = _positive_coes_id(
+                bridge_unit_element_id = _positive_coes_id(
                     point_bridge_row.get("candidate_unit_element_id"),
                     "point_bridge.candidate_unit_element_id",
+                )
+                bridge_equipment_id = _positive_coes_id(
+                    point_bridge_row.get("unit_equicodi_candidate"),
+                    "point_bridge.unit_equicodi_candidate",
                 )
                 bridge_point_id = _positive_coes_id(
                     bridge_point, "point_bridge.unit_ptomedicodi_candidate"
@@ -522,21 +527,24 @@ def validate_crosswalk(
             if (
                 bridge_point_id != point_id
                 or bridge_central_id != central_id
-                or bridge_unit_id != unit_element_id
+                or bridge_unit_element_id != unit_element_id
+                or bridge_equipment_id != equipment_id
             ):
                 errors.append({
                     "row": row_number,
                     "source_series_id": series_id,
-                    "error": "crosswalk_coes_ids_conflict_with_exact_equicodi_point_bridge",
+                    "error": "crosswalk_ids_conflict_with_point_catalogue_and_ficha_bridge",
                     "crosswalk_ids": {
                         "measurement_point_id": point_id,
                         "coes_central_element_id": central_id,
                         "coes_unit_element_id": unit_element_id,
+                        "equipment_unit_id_equicodi": equipment_id,
                     },
                     "point_bridge_ids": {
                         "unit_ptomedicodi_candidate": bridge_point_id,
                         "candidate_central_element_id": bridge_central_id,
-                        "candidate_unit_element_id": bridge_unit_id,
+                        "candidate_unit_element_id": bridge_unit_element_id,
+                        "unit_equicodi_candidate": bridge_equipment_id,
                     },
                 })
                 continue
