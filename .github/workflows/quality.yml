@@ -115,31 +115,6 @@ jobs:
         run: uv python install 3.13.2
       - name: Resolve all project extras
         run: uv lock
-      - name: Commit synchronized lockfile to the exact PR branch
-        env:
-          PR_BRANCH: ${{ github.head_ref }}
-          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          case "$PR_BRANCH" in
-            feature/coes-meter-export-ingestion-gate) ;;
-            *) echo "::error::Unexpected PR branch: $PR_BRANCH"; exit 1 ;;
-          esac
-          target_ref="refs/heads/$PR_BRANCH"
-          remote_head="$(git ls-remote --heads origin "$target_ref" | awk '{print $1}')"
-          test "$remote_head" = "$EXPECTED_HEAD"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add uv.lock
-          if git diff --cached --quiet; then
-            echo "uv.lock is already synchronized."
-          else
-            git commit -m "chore: synchronize AutoGluon TimeSeries dependency lock"
-            remote_head="$(git ls-remote --heads origin "$target_ref" | awk '{print $1}')"
-            test "$remote_head" = "$EXPECTED_HEAD"
-            git push origin "HEAD:$PR_BRANCH"
-          fi
       - name: Install AutoGluon-TimeSeries CUDA 12.8 stack from locked dependencies
         run: uv sync --locked --extra dev --extra autogluon-timeseries
       - name: Upload resolved lockfile
