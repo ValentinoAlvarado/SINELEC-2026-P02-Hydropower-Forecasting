@@ -468,6 +468,13 @@ def main(argv: list[str] | None = None) -> int:
 
     python = sys.executable
     common_timeout = args.timeout_seconds
+    has_coes_session_cookie = bool(os.getenv("COES_COOKIE", "").strip())
+    company_tokens = [
+        token.strip()
+        for token in os.getenv("COES_COMPANIES", "").replace(";", ",").split(",")
+        if token.strip()
+    ]
+    coes_companies = bool(company_tokens) and all(token.isdigit() for token in company_tokens)
     if not args.skip_restore:
         restore_cmd = [
             python, "scripts/restore_p02_action_artifacts.py",
@@ -666,7 +673,12 @@ def main(argv: list[str] | None = None) -> int:
         )
 
 
-    if not args.include_era5_land:
+    if args.skip_heavy:
+        report["stages"].append(skipped_stage(
+            "build_era5_land_candidate_silver",
+            "--skip-heavy",
+        ))
+    elif not args.include_era5_land:
         report["stages"].append(skipped_stage(
             "build_era5_land_candidate_silver",
             "No implicit ERA5 download/materialization; pass --include-era5-land to process already-acquired monthly manifests.",
