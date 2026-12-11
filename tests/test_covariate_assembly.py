@@ -30,12 +30,12 @@ def test_past_observations_are_selected_by_both_event_and_availability_cutoffs()
     result, audit = attach_past_observation_table(
         origins, observations, SourceSpec("ana", ("flow_m3_s",), "2D")
     )
-    assert result["ana__flow_m3_s"].tolist() == [10.0, 20.0]
+    assert result["ana__flow_m3_s"].tolist() == [10.0, 30.0]
     assert audit["role"] == "past_observation"
     assert result.loc[0, "ana__event_time"] < result.loc[0, "forecast_origin"]
 
 
-def test_past_observation_rejects_future_event_selected_at_origin():
+def test_past_observation_excludes_future_event_not_available_at_origin():
     origins = pd.DataFrame({
         "entity_id": ["P1"],
         "forecast_origin": pd.to_datetime(["2026-01-01T00:00:00Z"]),
@@ -44,8 +44,10 @@ def test_past_observation_rejects_future_event_selected_at_origin():
         "entity_id": ["P1"], "event_time": pd.to_datetime(["2026-01-01T01:00:00Z"]),
         "available_at": pd.to_datetime(["2026-01-01T01:01:00Z"]), "rain_mm": [2.0],
     })
-    with pytest.raises(CovariateAssemblyError, match="event_time after"):
-        attach_past_observation_table(origins, source, SourceSpec("senamhi", ("rain_mm",), "2D"))
+    result, _ = attach_past_observation_table(
+        origins, source, SourceSpec("senamhi", ("rain_mm",), "2D")
+    )
+    assert pd.isna(result.loc[0, "senamhi__rain_mm"])
 
 
 def test_future_vintage_uses_latest_eligible_issue_and_exact_valid_time():
