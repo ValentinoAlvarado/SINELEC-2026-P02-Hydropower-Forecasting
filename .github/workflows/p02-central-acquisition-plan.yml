@@ -75,6 +75,41 @@ jobs:
           github-token: ${{ github.token }}
           path: restored-ana-pfafstetter
 
+      - name: Resolve latest successful central acquisition artefact
+        id: latest_central_plan
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { data } = await github.rest.actions.listWorkflowRuns({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: "p02-central-acquisition-plan.yml",
+              branch: "feature/coes-meter-export-ingestion-gate",
+              status: "completed",
+              per_page: 20
+            });
+            const latest = data.workflow_runs.find(
+              (run) => run.conclusion === "success"
+            );
+            if (!latest) {
+              core.info("No previous successful central-plan artifact; the independent source restore/acquisition steps remain available.");
+              core.setOutput("run_id", "");
+              return;
+            }
+            core.setOutput("run_id", String(latest.id));
+            core.info(`Reusing ANA/SENAMHI candidate evidence from central run ${latest.id}.`);
+
+      - name: Restore prior ANA/SENAMHI inventories and crosswalk evidence
+        if: steps.latest_central_plan.outputs.run_id != ''
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: p02-central-acquisition-plan-${{ steps.latest_central_plan.outputs.run_id }}
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.latest_central_plan.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: restored-prior-central
+
       - name: Restore previously acquired COES technical-sheet evidence
         uses: actions/download-artifact@v4
         continue-on-error: true
@@ -100,7 +135,35 @@ jobs:
         run: |
           mkdir -p data/raw/coes/technical_sheets data/interim/coes/technical_sheets
           mkdir -p data/raw/coes/sicoes_meter_list data/interim/coes/sicoes_probe
-          mkdir -p data/raw/ana/hydrographic_units_idep data/interim/ana/hydrographic_units data/manifests/ana
+          mkdir -p data/raw/ana/hydrographic_units_idep data/interim/ana/hydrographic_units data/interim/ana data/manifests/ana
+          mkdir -p data/raw/senamhi data/interim/senamhi data/manifests/senamhi
+          if [ -d restored-prior-central/raw/ana ]; then
+            cp -an restored-prior-central/raw/ana/. data/raw/ana/
+          fi
+          if [ -d restored-prior-central/interim/ana ]; then
+            cp -an restored-prior-central/interim/ana/. data/interim/ana/
+          fi
+          if [ -d restored-prior-central/manifests/ana ]; then
+            cp -an restored-prior-central/manifests/ana/. data/manifests/ana/
+          fi
+          if [ -d restored-prior-central/raw/senamhi ]; then
+            cp -an restored-prior-central/raw/senamhi/. data/raw/senamhi/
+          fi
+          if [ -d restored-prior-central/interim/senamhi ]; then
+            cp -an restored-prior-central/interim/senamhi/. data/interim/senamhi/
+          fi
+          if [ -d restored-prior-central/manifests/senamhi ]; then
+            cp -an restored-prior-central/manifests/senamhi/. data/manifests/senamhi/
+          fi
+          if [ -d restored-prior-central/raw/coes/technical_sheets ]; then
+            cp -an restored-prior-central/raw/coes/technical_sheets/. data/raw/coes/technical_sheets/
+          fi
+          if [ -d restored-prior-central/interim/coes/technical_sheets ]; then
+            cp -an restored-prior-central/interim/coes/technical_sheets/. data/interim/coes/technical_sheets/
+          fi
+          if [ -d restored-prior-central/interim/coes/sicoes_probe ]; then
+            cp -an restored-prior-central/interim/coes/sicoes_probe/. data/interim/coes/sicoes_probe/
+          fi
           if [ -d restored-ana-pfafstetter/raw/ana/hydrographic_units_idep ]; then
             cp -an restored-ana-pfafstetter/raw/ana/hydrographic_units_idep/. data/raw/ana/hydrographic_units_idep/
           fi
@@ -148,10 +211,14 @@ jobs:
             echo "No validated COES central JSON payloads; technical-ficha signals remain unavailable."
           fi
 
-      - name: Acquire ANA national and Mantaro station inventories
+      - name: Reuse acquired ANA station inventory or acquire if absent
         continue-on-error: true
         run: |
-          python scripts/acquire_ana_station_catalogs.py --source all --batch-size 500
+          if compgen -G "data/interim/ana/ana_station_candidates_*.csv" > /dev/null; then
+            echo "Using previously acquired ANA station candidate catalogue."
+          else
+            python scripts/acquire_ana_station_catalogs.py --source all --batch-size 500
+          fi
 
       - name: Reuse acquired ANA Pfafstetter catalogue or acquire from IDEP
         continue-on-error: true
@@ -162,14 +229,18 @@ jobs:
             python scripts/acquire_ana_hydrographic_units_idep.py --page-size 25 --timeout 120
           fi
 
-      - name: Acquire SENAMHI public station inventory
+      - name: Reuse acquired SENAMHI station inventory or acquire if absent
         continue-on-error: true
         run: |
-          python scripts/acquire_senamhi_station_catalogue.py \
-            --max-layers 20 \
-            --page-size 1000 \
-            --max-features 10000 \
-            --timeout 90
+          if compgen -G "data/interim/senamhi/senamhi_station_candidates_*.csv" > /dev/null; then
+            echo "Using previously acquired SENAMHI WFS station candidate catalogue."
+          else
+            python scripts/acquire_senamhi_station_catalogue.py \
+              --max-layers 20 \
+              --page-size 1000 \
+              --max-features 10000 \
+              --timeout 90
+          fi
 
       - name: Acquire COES SICOES generation profile snapshot
         continue-on-error: true
