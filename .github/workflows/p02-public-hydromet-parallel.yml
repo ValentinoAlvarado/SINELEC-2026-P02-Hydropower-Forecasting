@@ -50,7 +50,7 @@ jobs:
             data/manifests/pisco/**
           if-no-files-found: warn
           compression-level: 0
-          retention-days: 14
+          retention-days: 30
 
       - name: Acquire PISCO-ARNOVIC v1.1 simulated daily discharge and geospatial network
         id: arnovic
@@ -66,7 +66,7 @@ jobs:
             data/manifests/pisco_arnovic/**
           if-no-files-found: warn
           compression-level: 0
-          retention-days: 14
+          retention-days: 30
 
       - name: Acquire ANA official Pfafstetter polygons from public IDEP FeatureServer
         id: ana_basins
@@ -84,7 +84,7 @@ jobs:
             data/manifests/ana/**
           if-no-files-found: warn
           compression-level: 0
-          retention-days: 14
+          retention-days: 30
 
       - name: Acquire public SENAMHI WFS station inventory (bounded layer scope)
         id: senamhi_wfs
@@ -101,7 +101,7 @@ jobs:
             data/manifests/senamhi/**
           if-no-files-found: warn
           compression-level: 0
-          retention-days: 14
+          retention-days: 30
 
       - name: Report acquisition outcomes
         if: always()
