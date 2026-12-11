@@ -87,6 +87,8 @@ Los reportes principales se escriben bajo outputs/p02_local_data_pipeline/:
 | sicoes_daily_target_availability/ | Auditoría fila a fila, por serie y excepciones de los perfiles de generación. |
 | sicoes_interval_semantics/ | Diagnóstico de las relaciones entre los 96 slots y el total publicado. |
 | sicoes_missingness/ | Periodos y series con total diario ausente. |
+| station_basin_candidates/ | Candidatos ANA/SENAMHI a cuenca por punto-en-polígono, sin promoción a crosswalk. |
+| station_observation_requests/ | Cola CSV priorizada de solicitudes oficiales, con variable/unidad/frecuencia que deben verificarse. |
 | pisco_arnovic_network/ | Topología, aristas, componentes, ciclos y validación de nodos. |
 
 Los Parquet se guardan bajo:
@@ -103,7 +105,7 @@ Ambos productos conservan hashes y manifiestos de procedencia. PISCO-ARNOVIC se 
 El pipeline no inventa las series que no vienen en los inventarios:
 
 - **ANA/SNIRH/ONRH:** el inventario de estaciones y los polígonos no incluyen los históricos de caudal/nivel. Debes obtener un export oficial autenticado o una descarga pública revisada, con unidad, estación y fechas. El importador institucional ya está implementado.
-- **SENAMHI:** el WFS es inventario, no lluvia ni temperatura observada. Se implementó un wrapper local Garúa 0.32.0 que abre el navegador oficial. Instálalo y consulta estaciones:
+- **SENAMHI:** el WFS es inventario, no lluvia ni temperatura observada. La cola station_observation_requests/ limita la búsqueda a candidatos con geometría compatible y registra la metadata pendiente. Se implementó un wrapper local Garúa 0.32.0 que abre el navegador oficial. Instálalo y consulta estaciones:
 
   ~~~powershell
   python -m pip install "garua==0.32.0"
@@ -117,7 +119,7 @@ El pipeline no inventa las series que no vienen en los inventarios:
 - **ERA5-Land:** requiere cuenta/token CDS, aceptación de términos y AOI. Se mantiene como sensibilidad, no como pronóstico meteorológico.
 - **NWP:** la covariable futura requiere hindcasts/vintages con issue_time, available_at y valid_time; la reanálisis no sustituye ese archivo.
 
-El registro exacto está en data/reference/required_external_data_register.csv y el estado detectado localmente se genera como missing_data_requirements.csv.
+La cola station_observation_acquisition_queue.csv sirve como guía de exportación por estación-variable; todas las filas quedan en HOLD hasta revisar código oficial, parámetro, unidad, periodo, derechos y publicación. El registro exacto está en data/reference/required_external_data_register.csv y el estado detectado localmente se genera como missing_data_requirements.csv.
 
 ## Condición para Gold y entrenamiento
 
