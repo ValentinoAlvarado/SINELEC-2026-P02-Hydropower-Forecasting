@@ -7,6 +7,70 @@ target:
   entity_grain: match_verified_gold_unit_or_plant
   training_authorized: false
 
+acquisition_evidence:
+  cutoff_date: "2026-12-11"
+  public_hydromet_workflow_run_id: 48423494447
+  central_acquisition_workflow_run_id: 48542732801
+  artifacts:
+    ana_pfafstetter_artifact_id: 16343901949
+    piscop_v3_artifact_id: 16343399337
+    pisco_arnovic_v1_1_artifact_id: 16342702670
+    senamhi_station_inventory_artifact_id: 16343359614
+    central_acquisition_plan_artifact_id: 16404408795
+  acquired_datasets:
+    ana_station_inventory:
+      candidate_rows: 2266
+      hydrometric_candidates: 586
+      pluviometric_candidates: 736
+      climatic_candidates: 944
+      historical_observation_series: NOT_ACQUIRED
+    ana_pfafstetter:
+      features: 462
+      unique_hydrographic_codes: 231
+      plant_crosswalk: NOT_VALIDATED
+    senamhi_station_inventory:
+      features: 5343
+      layers: 9
+      historical_observation_series: NOT_ACQUIRED
+    piscop_v3:
+      variable: precipitation
+      unit: mm
+      daily_steps: 16436
+      declared_period: "1981-2025"
+      raw_netcdf: ACQUIRED
+      silver_basin_panel: NOT_BUILT
+    pisco_arnovic_v1_1:
+      variable: simulated_daily_discharge
+      unit: m3/s
+      daily_steps: 16436
+      comid_features: 11913
+      raw_netcdf_and_geopackages: ACQUIRED
+      modelled_not_observed: true
+    coes_sicoes_generation_profiles:
+      rows: 5100
+      measurement_points: 170
+      date_start: "2026-11-01"
+      date_end: "2026-11-30"
+      profiles_with_96_source_slots: 5100
+      reported_daily_totals_missing: 659
+      target_semantics: UNVERIFIED
+    coes_technical_fichas:
+      central_fichas: 77
+      generating_unit_fichas: 156
+      central_dictionary_fields: 44
+      effective_capacity_p46_present: 77
+      guaranteed_capacity_p1483_present: 77
+      rendimiento_p932_present: 77
+      turbinated_flow_p1972_present: 9
+      daily_hourly_reservoir_volume_limits_p2270_p2271_present: 12
+      central_type_p1488_present: 59
+      operation_start_date_p1977_present: 50
+  crosswalk_and_gold_state:
+    validated_institutional_crosswalk_rows_in_central_plan: 0
+    centrals_with_validated_source_links: 0
+    gold_authorized: false
+    training_authorized: false
+
 baseline:
   model_input:
     target_history: native_autoregressive_context
@@ -81,18 +145,18 @@ families:
       - source: ana_snirh_station_observations
         variable: streamflow
         expected_unit: m3/s
-        current_status: panel_eligible_false
-        gate: source-native export, station-to-basin-to-target crosswalk and historical available_at
+        current_status: station_inventory_acquired_2266_candidates_historical_observation_series_not_acquired_crosswalk_not_validated
+        gate: source-native observed series, station-to-basin-to-target crosswalk, unit and historical available_at
       - source: coes_sicoes_historical_hydrology
         variable: natural_inflow
         expected_unit: source_declared
-        current_status: historical_export_required
-        gate: point identity, measurement-or-estimate type, unit, publication time and hydraulic linkage
+        current_status: no_natural_inflow_series_in_acquired_sicoes_generation_profile_export
+        gate: distinct SICOES hydrology export; point identity, measurement-or-estimate type, unit, publication time and hydraulic linkage
       - source: coes_sicoes_historical_hydrology
         variable: turbinated_flow
         expected_unit: source_declared
-        current_status: historical_export_required
-        gate: unit-or-plant point identity, source semantics and available_at
+        current_status: static_fiche_design_point_p1972_acquired_9_of_77_daily_flow_series_not_acquired
+        gate: distinguish ficha design point from dated operating flow; unit identity, source semantics and available_at
       - source: coes_sicoes_historical_hydrology
         variable: reservoir_volume
         expected_unit: source_declared
@@ -127,7 +191,7 @@ families:
       - source: senamhi_station_observations
         variable: precipitation
         expected_unit: mm
-        current_status: panel_eligible_false
+        current_status: senamhi_wfs_inventory_acquired_5343_features_historical_station_observations_not_acquired_crosswalk_not_validated
         gate: station export, station-to-basin crosswalk, daily period and publication availability
       - source: senamhi_station_observations
         variable: temperature_max
@@ -142,13 +206,20 @@ families:
       - source: senamhi_piscop_v3_daily_precipitation
         variable: precipitation
         expected_unit: mm
-        current_status: retrospective_only
-        gate: source vintage, spatial aggregation, historical availability and reuse review
+        current_status: raw_netcdf_acquired_16436_daily_steps_1981_2025_silver_basin_panel_not_built
+        gate: source vintage, spatial aggregation to approved basin AOI, historical availability and reuse review
+      - source: senamhi_pisco_arnovic_v1_1_daily_simulated_streamflow
+        variable: simulated_daily_discharge
+        expected_unit: m3/s
+        current_status: raw_netcdf_and_geopackages_acquired_16436_daily_steps_11913_comid_modelled_not_observed
+        gate: COMID-to-river-to-basin crosswalk, Silver extraction and sensitivity-only label; never describe as gauged flow
     selection_rule: >
       Use one precipitation product as the primary operational covariate per basin.
       Tmax and Tmin may be retained as a native pair; do not add a mean calculated
-      from those same extremes. PISCO/ERA5/IMERG remain sensitivity datasets until
-      operational release vintages are demonstrated.
+      from those same extremes. The PISCOp NetCDF is already acquired and may be
+      processed as a retrospective gridded sensitivity product; its basin Silver
+      aggregation and historical available_at are still pending. ERA5/IMERG remain
+      separate sensitivity products and are not silently substituted.
 
   operations:
     priority: 1
@@ -180,7 +251,7 @@ families:
       - source: coes_central_technical_fiche
         field: p46_effective_power
         expected_unit: MW
-        current_status: 77_central_snapshot_historical_vintage_hold
+        current_status: coes_p46_acquired_77_of_77_mw_declared_current_snapshot_historical_vintage_hold
         preferred_over:
           - p1483_guaranteed_power
           - minem_installed_capacity_snapshot
@@ -191,6 +262,26 @@ families:
         current_status: snapshot_vintage_hold
         alternative: net_head
         gate: hydraulic boundary, head definition, plant linkage and validity
+      - source: coes_central_technical_fiche
+        field: p932_rendimiento
+        expected_unit: MW_per_m3_s
+        current_status: acquired_77_of_77_declared_unit_formula_dependency_review
+        gate: inspect ficha definition and verify dependence on p46/p1972 before adding alongside capacity or flow
+      - source: coes_central_technical_fiche
+        field: p1972_turbinated_flow_at_effective_power
+        expected_unit: m3/s
+        current_status: acquired_9_of_77_static_technical_point_not_daily_operational_flow
+        gate: confirm whether value is design/operating point and keep as a subset-only static parameter
+      - source: coes_central_technical_fiche
+        field: p2270_p2271_daily_hourly_reservoir_volume_limits
+        expected_unit: hm3
+        current_status: acquired_12_of_77_max_min_operating_limits_not_observed_storage
+        gate: reconcile reservoir identity, max/min semantics and validity before computing a useful-volume range
+      - source: coes_central_technical_fiche
+        field: p1977_operation_start_date
+        expected_unit: date
+        current_status: acquired_50_of_77_current_snapshot
+        gate: verify official commissioning date and its vintage; derive age per target timestamp with missingness preserved
       - source: coes_central_technical_fiche
         field: p1488_central_type
         expected_unit: category
@@ -213,6 +304,27 @@ families:
       - p932_performance_until_numerator_denominator_and_units_are_defined
       - total_turbine_count_when_it_is_the_sum_of_type_counts
       - central_capacity_repeated_as_unit_capacity_without_verified_allocation
+
+spatial_reference:
+  status: ACQUIRED_CANDIDATE_INVENTORIES_NOT_MODEL_FEATURES
+  ana_pfafstetter:
+    features: 462
+    unique_codes: 231
+    use: basin_aoi_construction_and_crosswalk_support
+    validated_plant_links: 0
+  ana_station_inventory:
+    candidates: 2266
+    hydrometric: 586
+    pluviometric: 736
+    climatic: 944
+    use: station_discovery_and_crosswalk_support
+  senamhi_station_inventory:
+    features: 5343
+    layers: 9
+    use: station_discovery_and_crosswalk_support
+  policy: >
+    Inventory geometries are not daily observations and do not populate model covariates.
+    The central plan must restore the acquired Pfafstetter artifact before matching basin candidates.
 
   known_future:
     priority: 3
