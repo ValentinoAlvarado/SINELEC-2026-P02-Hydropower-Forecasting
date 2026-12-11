@@ -11,6 +11,16 @@ El primer modelo debe aprender de la historia del propio objetivo y de un conjun
 
 El baseline activo usa la historia endógena de `generation_energy_mwh` de AutoGluon más una representación cíclica mínima del calendario. No se crean `gen_mwh_lag_1/2/3/7` como covariables: son transformaciones de la misma historia del target que el predictor de series temporales ya recibe. Las exógenas se añadirán únicamente después de adquirir y aprobar sus registros reales.
 
+## 2. Baseline tabular frente a AutoGluon TimeSeries
+
+No se deben aplicar las mismas reglas de rezagos a ambos estimadores:
+
+- **AutoGluon TimeSeries:** el target se entrega como serie temporal; los rezagos explícitos no se vuelven a añadir como covariables. Su baseline no requiere features exógenas todavía.
+- **Benchmark tabular directo:** el estimador recibe una fila supervisada por origen y horizonte; aquí sí necesita historia explícita. El conjunto mínimo actual es `lag_1d`, `lag_7d` y `rolling_mean_7d`, más los cuatro términos cíclicos semanal/anual.
+- Se eliminan `lag_14d`, `lag_28d`, `rolling_mean_14d` y `rolling_mean_28d`: las ventanas más largas se anidan y solapan con la ventana de siete días, sin justificación de valor incremental preespecificada. También se elimina el par mensual porque el ciclo anual ya está representado por día del año.
+- `persistence_lag_1` y `seasonal_naive_lag_7` se conservan únicamente como pronósticos de referencia; no forman parte de la matriz de entrada del ExtraTrees.
+- `source_series_id` es un identificador/grupo y, al codificarse, funciona como efecto fijo de la cohorte conocida, no como variable física. La partición cronológica evalúa las mismas series en fechas futuras; no demuestra generalización a unidades no vistas. Para esa pregunta hace falta un experimento leave-one-entity-out o retirar el identificador.
+
 ## 2. Shortlist física priorizada
 
 | Prioridad | Variable física | Rol | Unidad orientativa | Criterio para incorporarla |
