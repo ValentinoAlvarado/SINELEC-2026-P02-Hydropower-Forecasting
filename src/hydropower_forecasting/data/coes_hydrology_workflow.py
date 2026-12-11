@@ -96,6 +96,7 @@ def run_coes_hydrology_workflow(
     config_path: str | Path,
     *,
     python_executable: str | None = None,
+    source_dir_override: str | Path | None = None,
 ) -> dict[str, Any]:
     root = Path(root).expanduser().resolve()
     config_path = _resolve(root, config_path).resolve()
@@ -104,7 +105,11 @@ def run_coes_hydrology_workflow(
         raise COESHydrologyWorkflowError("Workflow configuration must be a YAML mapping.")
     python = python_executable or sys.executable
 
-    source_dir = _resolve(root, config["source_dir"])
+    source_dir = (
+        Path(source_dir_override).expanduser().resolve()
+        if source_dir_override is not None
+        else _resolve(root, config["source_dir"])
+    )
     conversion_manifest = _resolve(root, config["conversion_manifest"])
     inventory_dir = _resolve(root, config["inventory_dir"])
     inventory_json = inventory_dir / "coes_hydrology_raw_inventory.json"
