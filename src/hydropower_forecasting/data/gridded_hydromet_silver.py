@@ -103,7 +103,7 @@ def _load_verified_inputs(
             # Acquisition manifests produced on GitHub Actions record an absolute
             # runner path. Restore those immutable bytes under the same repo-relative
             # data/ path instead of trusting the stale CI filesystem location.
-            normalized = raw_text.replace("\\\\", "/")
+            normalized = raw_text.replace(chr(92), "/")
             normalized_parts = normalized.split("/")
             data_positions = [
                 index for index, part in enumerate(normalized_parts)
