@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import json
 
 from scripts.validate_coes_meter_identity_crosswalk import validate_crosswalk
 
@@ -40,7 +41,6 @@ def _row(series_id: str, *, status: str = "VALIDATED", point_id: str = "101",
         "parameter_id": "4",
         "parameter_label": "Energía activa entregada",
         "information_type_id": "1",
-        "information_type_id": "1",
         "information_type_label": "Activa",
         "company_id": company_id,
         "company_name": "Empresa de Generación",
@@ -73,12 +73,23 @@ def _row(series_id: str, *, status: str = "VALIDATED", point_id: str = "101",
 def _write_inputs(tmp_path, candidates, rows):
     candidate_path = tmp_path / "candidates.csv"
     by_id = {str(row["source_series_id"]): row for row in rows}
-    for candidate in candidates:
+    for index, candidate in enumerate(candidates):
         source_id = str(candidate["source_series_id"])
-        candidate.setdefault(
-            "source_column_mappings",
-            by_id[source_id]["source_column_mappings"],
-        )
+        source_row = by_id.get(source_id)
+        if "source_column_mappings" not in candidate:
+            if source_row is not None:
+                candidate["source_column_mappings"] = source_row["source_column_mappings"]
+            else:
+                # A candidate without a crosswalk row exists only in negative-coverage
+                # tests; its source mapping is irrelevant to the missing-row assertion.
+                position = index + 2
+                label = str(candidate["source_series_label_candidate"])
+                candidate["source_column_mappings"] = json.dumps([
+                    {"source_file": "2018-2019.csv", "source_column_position": position,
+                     "source_header": label},
+                    {"source_file": "2020-2021.csv", "source_column_position": position,
+                     "source_header": label},
+                ], sort_keys=True)
     with candidate_path.open("w", encoding="utf-8", newline="") as stream:
         writer = csv.DictWriter(
             stream,
