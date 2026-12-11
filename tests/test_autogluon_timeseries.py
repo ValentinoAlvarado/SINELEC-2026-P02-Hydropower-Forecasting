@@ -1095,3 +1095,31 @@ def test_quality_control_fails_when_daily_external_feature_provenance_is_missing
         issue.startswith(f"missing_source_provenance_columns:{DAILY_PAST[0]}")
         for issue in report["blocking_issues"]
     )
+
+
+def test_daily_autoregressive_profile_allows_no_external_past_covariates():
+    config = config_daily()
+    config["covariates"]["past"]["selected"] = []
+    result, past, known = validate_experiment_frame(frame_daily(), config)
+
+    assert len(result) == 6
+    assert past == []
+    assert known == DAILY_KNOWN
+    assert result["generation_energy_mwh"].notna().all()
+
+
+def test_daily_profile_yaml_does_not_activate_unverified_or_mismatched_exogenous_features():
+    project_root = Path(__file__).resolve().parents[1]
+    config = yaml.safe_load(
+        (project_root / "configs" / "experiment_daily_mwh_autogluon.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+
+    assert config["covariates"]["past"]["selected"] == []
+    assert config["covariates"]["known"]["deterministic"] == [
+        "calendar__day_of_week_sin",
+        "calendar__day_of_week_cos",
+        "calendar__day_of_year_sin",
+        "calendar__day_of_year_cos",
+    ]
