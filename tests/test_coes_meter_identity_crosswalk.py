@@ -261,7 +261,8 @@ def test_one_meter_point_cannot_map_to_conflicting_canonical_units(tmp_path):
     ]
     rows = [
         _row("S1", point_id="101", canonical_unit_id="UNIT-1", position=2),
-        _row("S2", point_id="101", canonical_unit_id="UNIT-2", position=3),
+        _row("S2", point_id="101", canonical_unit_id="UNIT-2",
+             label="HIDRO G2", position=3),
     ]
     candidate_path, crosswalk_path = _write_inputs(tmp_path, candidates, rows)
 
