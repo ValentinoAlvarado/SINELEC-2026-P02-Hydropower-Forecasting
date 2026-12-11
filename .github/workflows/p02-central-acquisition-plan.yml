@@ -191,12 +191,18 @@ jobs:
             cp -an restored-coes-sicoes/interim/coes/sicoes_probe/. data/interim/coes/sicoes_probe/
           fi
 
-      - name: Acquire COES central and generating-unit technical sheets
+      - name: Reuse COES technical-sheet originals or acquire only when absent
         continue-on-error: true
         run: |
-          python scripts/acquire_coes_hydro_static.py \
-            --timeout 120 \
-            --pause-seconds 0.5
+          json_count=$(find data/raw/coes/technical_sheets/json -maxdepth 1 -name 'coes_hydro_*.json' -type f 2>/dev/null | wc -l)
+          if [ "$json_count" -ge 70 ] && [ -s data/interim/coes/technical_sheets/coes_hydro_technical_items_long.csv ]; then
+            echo "Reusing $json_count acquired COES technical JSON files and extracted long table."
+          else
+            echo "COES technical evidence incomplete ($json_count JSON files); running the source acquisition adapter."
+            python scripts/acquire_coes_hydro_static.py \
+              --timeout 120 \
+              --pause-seconds 0.5
+          fi
 
       - name: Extract COES central technical variables
         if: always()
