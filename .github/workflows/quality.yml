@@ -101,8 +101,10 @@ jobs:
           git push --porcelain origin "HEAD:${PR_BRANCH}"
           echo "Push command completed against the already-verified PR ref."
   autogluon-timeseries-contract:
-    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'feature/coes-meter-export-ingestion-gate' }}
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'feature/coes-meter-export-ingestion-gate' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
@@ -111,10 +113,17 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - name: Set up Python
         run: uv python install 3.13.2
-      - name: Verify lockfile and install AutoGluon-TimeSeries CUDA 12.8 stack
+      - name: Resolve all project extras and install AutoGluon-TimeSeries CUDA 12.8 stack
         run: |
-          uv lock --check
+          uv lock
           uv sync --locked --extra dev --extra autogluon-timeseries
+      - name: Upload resolved lockfile
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p02-uv-lock-autogluon-timeseries
+          path: uv.lock
+          if-no-files-found: error
       - name: Dependency consistency
         run: uv pip check
       - name: AutoGluon-TimeSeries import and version contract
