@@ -79,6 +79,19 @@ def test_schema_evolution_reports_duplicate_physical_positions_and_encoding_sugg
     assert bool(encoding.loc[0, "automatic_repair_applied"]) is False
 
 
+def test_schema_evolution_holds_when_expected_partition_is_absent_from_bronze_catalogue(tmp_path):
+    bronze_path, silver_path = _write_inputs(tmp_path)
+
+    report = audit_coes_schema_evolution(
+        bronze_path, silver_path, ["p1.csv", "p2.csv", "p3.csv"], tmp_path / "audit"
+    )
+
+    assert report["status"] == "HOLD_SCHEMA_AUDIT_PARTITION_INVENTORY_MISMATCH"
+    assert report["partition_inventory_pass"] is False
+    assert report["missing_partition_files"] == ["p3.csv"]
+    assert report["promotion"]["training_authorized"] is False
+
+
 def test_schema_evolution_holds_when_a_bronze_source_column_is_unmapped(tmp_path):
     bronze_path, silver_path = _write_inputs(tmp_path)
     silver = pd.read_csv(silver_path, dtype=str, keep_default_na=False)

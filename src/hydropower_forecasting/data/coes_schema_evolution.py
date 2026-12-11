@@ -325,8 +325,10 @@ def audit_coes_schema_evolution(
             )
         candidate_presence_rows.append(row)
 
+    inventory_pass = not missing_files and not unexpected_files
     mapping_pass = (
-        not missing_silver_mappings
+        inventory_pass
+        and not missing_silver_mappings
         and not extra_silver_mappings
         and not header_mismatches
         and not malformed_mappings
@@ -334,7 +336,9 @@ def audit_coes_schema_evolution(
     )
     review_required = bool(transitions or duplicate_rows or encoding_rows)
     status = (
-        "HOLD_BRONZE_SILVER_COLUMN_MAPPING_INCONSISTENCY"
+        "HOLD_SCHEMA_AUDIT_PARTITION_INVENTORY_MISMATCH"
+        if not inventory_pass
+        else "HOLD_BRONZE_SILVER_COLUMN_MAPPING_INCONSISTENCY"
         if not mapping_pass
         else "REVIEW_REQUIRED_SCHEMA_DRIFT_DUPLICATES_OR_ENCODING"
         if review_required
@@ -381,6 +385,9 @@ def audit_coes_schema_evolution(
         "dataset_id": "P02_COES_HEADER_SCHEMA_EVOLUTION_AUDIT",
         "status": status,
         "partition_order": partition_order,
+        "partition_inventory_pass": inventory_pass,
+        "missing_partition_files": missing_files,
+        "unexpected_partition_files": unexpected_files,
         "bronze_measurement_columns": len(bronze),
         "silver_candidate_series": len(silver),
         "silver_source_mapping_count": len(silver_by_position),
