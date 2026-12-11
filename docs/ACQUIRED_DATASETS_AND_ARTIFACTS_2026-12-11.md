@@ -26,9 +26,9 @@ Por tanto, `panel_eligible=false` no significa que el archivo no se haya adquiri
 | SENAMHI WFS station inventory | 48423494447 | 16343359614 | 11.2 MB | 5,343 features geoespaciales de inventario distribuidos en capas WFS; catálogo CSV y capabilities XML. |
 | COES central acquisition plan | 48542732801 | 16404408795 | 19.2 MB | Originales y extracción de fichas técnicas; inventario COES, perfiles SICOES, catálogos ANA/SENAMHI y plan por central. |
 
-Ejecuciones: [adquisición hidrometeorológica paralela](https://github.com/ValentinoAlvarado/SINELEC-2026-P02-Hydropower-Forecasting/actions/runs/48423494447) · [adquisición y plan por central](https://github.com/ValentinoAlvarado/SINELEC-2026-P02-Hydropower-Forecasting/actions/runs/48542732801).
+Ejecuciones: [adquisición hidrometeorológica paralela del 9 de diciembre](https://github.com/ValentinoAlvarado/SINELEC-2026-P02-Hydropower-Forecasting/actions/runs/48423494447) · [adquisición hidrometeorológica renovada del 11 de diciembre](https://github.com/ValentinoAlvarado/SINELEC-2026-P02-Hydropower-Forecasting/actions/runs/48723265189) · [plan por central del 10 de diciembre](https://github.com/ValentinoAlvarado/SINELEC-2026-P02-Hydropower-Forecasting/actions/runs/48542732801).
 
-Los cuatro artefactos del run 48423494447 se crearon el 9 de diciembre y su retención original de 14 días los hacía expirar el 23 de diciembre de 2026. El workflow público se actualizó a 30 días para las próximas ejecuciones. El artefacto central del 10 de diciembre tiene retención de 30 días y expira el 9 de enero de 2027. Los artefactos de Actions no son archivos versionados dentro del repositorio Git; deben restaurarse o conservarse en almacenamiento persistente antes de su vencimiento.
+El run 48423494447 creó un primer juego de artefactos con retención de 14 días que expiran el 23 de diciembre de 2026. Se actualizó el workflow público a 30 días y se ejecutó de nuevo con éxito el 11 de diciembre: el juego vigente del run 48723265189 expira el 10 de enero de 2027. El artefacto central del 10 de diciembre expira el 9 de enero de 2027. Los artefactos de Actions no son archivos versionados dentro del repositorio Git; deben restaurarse o conservarse en almacenamiento persistente antes de su vencimiento.
 
 ## 3. Qué datos contienen realmente
 
