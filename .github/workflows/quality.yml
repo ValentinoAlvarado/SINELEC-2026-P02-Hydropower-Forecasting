@@ -53,6 +53,10 @@ jobs:
           python -m py_compile scripts/parse_coes_sicoes_meter_html.py
           python -m py_compile scripts/build_sicoes_hydro_daily_profiles.py
           python -m py_compile scripts/prepare_sicoes_hydro_intervals.py
+      - name: Compile heterogeneous covariate assembly and run focused contracts
+        run: |
+          python -m py_compile src/hydropower_forecasting/data/covariate_assembly.py
+          python -m pytest -q tests/test_covariate_assembly.py tests/test_daily_covariates.py tests/test_daily_causal_covariates.py
       - name: Run full test suite
         run: python -m pytest -q
       - name: Validate data pipeline state
