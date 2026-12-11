@@ -331,12 +331,90 @@ def assess_missing_data() -> dict[str, Any]:
     }
 
 
+
+
+def _resolve_config_path(root: Path, value: str | Path) -> Path:
+    candidate = Path(value).expanduser()
+    return candidate.resolve() if candidate.is_absolute() else (root / candidate).resolve()
+
+
+def _coes_hydrology_readiness() -> dict[str, Any]:
+    """Check for a prior immutable conversion manifest or all five original workbooks."""
+    if not COES_HYDRO_CONFIG.is_file():
+        return {
+            "status": "CONFIG_NOT_FOUND",
+            "config_path": str(COES_HYDRO_CONFIG),
+            "missing_workbooks": list(COES_HYDRO_EXPECTED_STEMS),
+            "ready": False,
+        }
+    try:
+        config = yaml.safe_load(COES_HYDRO_CONFIG.read_text(encoding="utf-8"))
+        if not isinstance(config, dict):
+            raise ValueError("COES hydrology config must be a YAML mapping.")
+        source_dir = _resolve_config_path(ROOT, config["source_dir"])
+        conversion_manifest = _resolve_config_path(ROOT, config["conversion_manifest"])
+    except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as exc:
+        return {
+            "status": "CONFIG_INVALID",
+            "config_path": str(COES_HYDRO_CONFIG),
+            "error": f"{type(exc).__name__}: {exc}",
+            "ready": False,
+        }
+
+    found: dict[str, str] = {}
+    if source_dir.is_dir():
+        for candidate in source_dir.iterdir():
+            if (
+                candidate.is_file()
+                and candidate.suffix.casefold() in COES_HYDRO_EXTENSIONS
+                and not candidate.name.startswith("~$")
+            ):
+                found[candidate.stem.casefold()] = str(candidate.resolve())
+    missing = [
+        stem for stem in COES_HYDRO_EXPECTED_STEMS
+        if stem.casefold() not in found
+    ]
+    manifest_exists = conversion_manifest.is_file()
+    ready = manifest_exists or not missing
+    status = (
+        "REUSE_EXISTING_CONVERSION_MANIFEST"
+        if manifest_exists
+        else "ALL_FIVE_SOURCE_WORKBOOKS_PRESENT"
+        if not missing
+        else "SOURCE_WORKBOOKS_PARTIAL_OR_MISSING"
+    )
+    return {
+        "status": status,
+        "config_path": str(COES_HYDRO_CONFIG),
+        "source_dir": str(source_dir),
+        "conversion_manifest": str(conversion_manifest),
+        "conversion_manifest_exists": manifest_exists,
+        "source_workbook_count": len(found),
+        "source_workbooks": found,
+        "missing_workbooks": missing,
+        "ready": ready,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--skip-restore", action="store_true")
     parser.add_argument("--skip-heavy", action="store_true", help="Skip full-resolution PISCO/ARNOVIC Parquet materialization.")
     parser.add_argument("--skip-network", action="store_true")
     parser.add_argument("--skip-sicoes-audits", action="store_true")
+    parser.add_argument(
+        "--acquire-coes-sicoes-history",
+        action="store_true",
+        help="Explicitly request missing COES generation-meter months; requires COES_COOKIE and numeric COES_COMPANIES.",
+    )
+    parser.add_argument("--coes-date-from", default="2018-01-01")
+    parser.add_argument("--coes-date-to", default="2026-11-30")
+    parser.add_argument("--coes-max-pages", type=int, default=500)
+    parser.add_argument(
+        "--include-era5-land",
+        action="store_true",
+        help="Build candidate Silver for already-acquired ERA5-Land manifests. Never downloads ERA5 data.",
+    )
     parser.add_argument("--keep-artifact-archives", action="store_true")
     parser.add_argument("--overwrite-conflicting-raw", action="store_true")
     parser.add_argument("--chunk-days", type=int, default=64)
@@ -344,6 +422,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--allow-low-disk", action="store_true")
     parser.add_argument("--timeout-seconds", type=int, default=21600)
     args = parser.parse_args(argv)
+    try:
+        coes_start = datetime.strptime(args.coes_date_from, "%Y-%m-%d").date()
+        coes_end = datetime.strptime(args.coes_date_to, "%Y-%m-%d").date()
+    except ValueError:
+        parser.error("--coes-date-from and --coes-date-to must use YYYY-MM-DD.")
+    if coes_end < coes_start:
+        parser.error("--coes-date-to must be on or after --coes-date-from.")
+    if args.coes_max_pages < 1:
+        parser.error("--coes-max-pages must be positive.")
 
     OUTPUT.mkdir(parents=True, exist_ok=True)
     disk = shutil.disk_usage(ROOT)
@@ -492,6 +579,58 @@ def main(argv: list[str] | None = None) -> int:
         prerequisites=[ROOT / "data/raw/coes/technical_sheets"],
     )
 
+    coes_hydro_state = _coes_hydrology_readiness()
+    report["coes_hydrology_source_readiness"] = coes_hydro_state
+    if coes_hydro_state.get("ready"):
+        report["stages"].append(run_stage(
+            "ingest_coes_hydrology_caudal_and_volume_exports",
+            [
+                python, "scripts/run_coes_hydrology_ingestion.py",
+                "--root", str(ROOT),
+                "--config", str(COES_HYDRO_CONFIG),
+            ],
+            timeout_seconds=common_timeout,
+        ))
+    else:
+        report["stages"].append(skipped_stage(
+            "ingest_coes_hydrology_caudal_and_volume_exports",
+            (
+                f"Conversion manifest absent and required original workbooks are missing: "
+                f"{coes_hydro_state.get('missing_workbooks', [])}; "
+                f"configured source directory: {coes_hydro_state.get('source_dir')}"
+            ),
+        ))
+
+    if args.acquire_coes_sicoes_history:
+        if not has_coes_session_cookie:
+            report["stages"].append(skipped_stage(
+                "acquire_coes_sicoes_generation_history",
+                "COES_COOKIE is not configured in the local process environment.",
+            ))
+        elif not coes_companies:
+            report["stages"].append(skipped_stage(
+                "acquire_coes_sicoes_generation_history",
+                "COES_COMPANIES must contain explicit numeric company IDs, comma-separated.",
+            ))
+        else:
+            report["stages"].append(run_stage(
+                "acquire_coes_sicoes_generation_history",
+                [
+                    python, "scripts/acquire_coes_hydro_history.py",
+                    "--date-from", coes_start.isoformat(),
+                    "--date-to", coes_end.isoformat(),
+                    "--companies", ",".join(company_tokens),
+                    "--output-dir", str(ROOT / "data/raw/coes/sicoes_meter_list"),
+                    "--max-pages", str(args.coes_max_pages),
+                ],
+                timeout_seconds=common_timeout,
+            ))
+    else:
+        report["stages"].append(skipped_stage(
+            "acquire_coes_sicoes_generation_history",
+            "Explicit opt-in required: --acquire-coes-sicoes-history. Existing central-plan profiles remain reused.",
+        ))
+
     if args.skip_sicoes_audits:
         for name in ("audit_sicoes_availability", "audit_sicoes_interval_semantics", "audit_sicoes_missingness"):
             report["stages"].append(skipped_stage(name, "--skip-sicoes-audits"))
@@ -525,6 +664,48 @@ def main(argv: list[str] | None = None) -> int:
                 "--output-dir", str(OUTPUT / "sicoes_missingness"),
             ],
         )
+
+
+    if not args.include_era5_land:
+        report["stages"].append(skipped_stage(
+            "build_era5_land_candidate_silver",
+            "No implicit ERA5 download/materialization; pass --include-era5-land to process already-acquired monthly manifests.",
+        ))
+    elif not basin_aois.is_file():
+        report["stages"].append(skipped_stage(
+            "build_era5_land_candidate_silver",
+            f"Official ANA basin AOIs are missing: {basin_aois}",
+        ))
+    else:
+        era5_manifest_dir = ROOT / "data/manifests/era5_land"
+        era5_files = [
+            path for path in sorted(era5_manifest_dir.glob("*.json"))
+            if path.name not in {"acquisition_status.json", "acquisition_error.json"}
+        ] if era5_manifest_dir.is_dir() else []
+        if not era5_files:
+            report["stages"].append(skipped_stage(
+                "build_era5_land_candidate_silver",
+                f"No monthly ERA5-Land manifests found in {era5_manifest_dir}; acquisition is a separate credential/terms-controlled task.",
+            ))
+        else:
+            for variable, temporal_mode in ERA5_VARIABLE_MODES.items():
+                stage_if(
+                    f"build_era5_land_{variable}_basin_silver",
+                    "scripts/build_gridded_hydromet_silver.py",
+                    prerequisites=[basin_aois],
+                    extra_args=[
+                        "--source-type", "era5_land",
+                        "--manifest-dir", str(era5_manifest_dir),
+                        "--aoi", str(basin_aois),
+                        "--variable", variable,
+                        "--temporal-mode", temporal_mode,
+                        "--minimum-spatial-coverage", "0.95",
+                        "--output-dir", str(
+                            ROOT / "data/interim/external/gridded_silver/era5_land" / variable
+                        ),
+                    ],
+                    timeout=common_timeout,
+                )
 
     report["stages"].append(run_stage(
         "summarize_hydromet_acquisition",
@@ -580,6 +761,10 @@ def main(argv: list[str] | None = None) -> int:
         "ana_observation_exports": requirements["ana_observation_export_count"],
         "senamhi_observation_exports": requirements["senamhi_observation_export_count"],
         "coes_hydrology_exports": requirements["coes_hydrology_export_count"],
+        "coes_caudal_candidate_rows": requirements["coes_caudal_candidate_rows"],
+        "coes_volumen_candidate_rows": requirements["coes_volumen_candidate_rows"],
+        "era5_land_manifest_count": requirements["era5_land_manifest_count"],
+        "era5_land_raw_files_present": requirements["era5_land_raw_files_present"],
     }
     report["status"] = (
         "PROCESSING_COMPLETED_EXTERNAL_DATA_REQUIRED"
