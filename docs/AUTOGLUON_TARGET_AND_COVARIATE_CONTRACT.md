@@ -190,7 +190,7 @@ Los modelos A/B/C deben usar exactamente las mismas entidades, timestamps de tes
 - `configs/experiment_15min_multisource.yaml`: target exploratorio `active_power_mw_15min`, MW/15 min, horizonte principal de 96 pasos (24 h), con sensibilidades 1, 4, 8, 24 y 96 pasos.
 - `configs/autogluon_target_registry.yaml`: catálogo consolidado de los perfiles y de las covariables disponibles/candidatas.
 
-Un `TimeSeriesPredictor` tiene un único target y un único `prediction_length`. El CLI permite seleccionar un horizonte solo si está incluido en la lista preespecificada del perfil. Cada combinación target/horizonte produce una ejecución y un directorio de artefactos distinto. El comando predeterminado usa el target diario MWh.
+Un `TimeSeriesPredictor` tiene un único target y un único `prediction_length`. El CLI permite seleccionar un horizonte solo si está incluido en la lista preespecificada del perfil. Cada combinación target/horizonte produce una ejecución y un directorio de artefactos distinto. La CLI predeterminada usa el perfil exploratorio de potencia activa active_power_mw_15min (MW a 15 min), definido en configs/experiment_15min_multisource.yaml. Para entrenar el target primario diario generation_energy_mwh (MWh/día), se debe indicar explícitamente --config configs/experiment_daily_mwh_autogluon.yaml.
 
 La energía diaria MWh puede obtenerse de datos de potencia únicamente si se confirma que cada valor es potencia media del intervalo, la frontera de medición es la misma, la unidad MW está certificada y la cobertura temporal del día es completa. Para intervalos de 15 min, la integración sería `sum(P_interval_average_MW * 0.25 h)` sobre los 96 intervalos. No se integra potencia instantánea ni se imputan huecos para fabricar MWh.
 

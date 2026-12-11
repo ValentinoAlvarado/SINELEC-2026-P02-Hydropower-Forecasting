@@ -120,6 +120,6 @@ La reserva de una sola ventana terminal es una comprobación inicial de alineaci
 Una vez obtenidas las evidencias primarias y validadas todas las compuertas del archivo configs/build_daily_mwh_panel.yaml, ejecutar:
 
     python scripts/build_daily_mwh_panel.py
-    python scripts/train_autogluon_timeseries.py --all-horizons
+    python scripts/train_autogluon_timeseries.py --config configs/experiment_daily_mwh_autogluon.yaml --all-horizons
 
 El constructor debe permanecer en HOLD mientras existan compuertas false. El estado actual del repositorio no contiene una cohorte aprobada ni series originales de ANA/SENAMHI enlazadas con las centrales; por tanto, no hay autorización para producir métricas empíricas del SEIN.
