@@ -7,6 +7,8 @@ import pandas as pd
 import pytest
 import yaml
 
+from scripts.audit_autogluon_runtime import runtime_blockers
+
 from hydropower_forecasting.models.timeseries_trainer import (
     TimeSeriesExperimentError,
     _annotate_and_select_horizon_lead,
@@ -361,6 +363,64 @@ def test_15min_autogluon_profile_uses_chronos_candidates_and_weighted_ensemble()
     ]
     assert candidates[1]["fine_tune_mode"] == "lora"
     assert candidates[1]["fine_tune_steps"] == 300
+
+
+def _runtime_contract_fixture():
+    return {
+        "expected_autogluon": "1.6.3",
+        "expected_python": "3.13",
+        "expected_torch": "2.10.0",
+        "expected_torchvision": "0.25.0",
+        "expected_cuda_runtime": "12.8",
+        "versions": {
+            "autogluon.timeseries": "1.6.3",
+            "torch": "2.10.0+cu128",
+            "torchvision": "0.25.0+cu128",
+            "pandas": "2.3.3",
+            "numpy": "2.5.5",
+        },
+        "torch_info": {
+            "cuda_available": True,
+            "cuda_runtime_version": "12.8",
+            "devices": [{"index": 0, "free_vram_gib": 4.0}],
+        },
+        "ram": {"ram_available_gib": 8.0},
+        "minimum_ram": 2.5,
+        "minimum_vram": 1.5,
+        "require_cuda": True,
+        "required_gpu_count": 1,
+        "python_version": "3.13.2",
+    }
+
+
+def test_runtime_preflight_accepts_exact_pinned_cuda_stack():
+    assert runtime_blockers(**_runtime_contract_fixture()) == []
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "expected_blocker"),
+    [
+        ("expected_torch", "2.9.0", "PYTORCH_VERSION_MISMATCH"),
+        ("expected_torchvision", "0.24.0", "TORCHVISION_VERSION_MISMATCH"),
+        ("expected_cuda_runtime", "12.4", "CUDA_RUNTIME_MISMATCH"),
+        ("required_gpu_count", 2, "CUDA_DEVICE_COUNT_1_BELOW_REQUIRED_2"),
+    ],
+)
+def test_runtime_preflight_blocks_mismatched_cuda_stack(field, value, expected_blocker):
+    contract = _runtime_contract_fixture()
+    contract[field] = value
+    blockers = runtime_blockers(**contract)
+    assert any(expected_blocker in item for item in blockers)
+
+
+def test_runtime_preflight_checks_cuda_zero_vram_not_other_devices():
+    contract = _runtime_contract_fixture()
+    contract["torch_info"]["devices"] = [
+        {"index": 0, "free_vram_gib": 1.0},
+        {"index": 1, "free_vram_gib": 12.0},
+    ]
+    blockers = runtime_blockers(**contract)
+    assert any("INSUFFICIENT_FREE_VRAM_1.00_GIB" in item for item in blockers)
 
 
 def test_accepts_explicit_past_and_generated_known_covariates_for_15min_mw():

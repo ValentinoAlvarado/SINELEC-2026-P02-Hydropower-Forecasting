@@ -78,6 +78,92 @@ def package_version(distribution: str) -> str | None:
         return None
 
 
+def runtime_blockers(
+    *,
+    expected_autogluon: str,
+    expected_python: str,
+    expected_torch: str,
+    expected_torchvision: str,
+    expected_cuda_runtime: str,
+    versions: dict[str, str | None],
+    torch_info: dict[str, Any],
+    ram: dict[str, float | None],
+    minimum_ram: float,
+    minimum_vram: float,
+    require_cuda: bool,
+    required_gpu_count: int,
+    python_version: str,
+) -> list[str]:
+    """Return deterministic blockers for the pinned AutoGluon CUDA runtime."""
+    blockers: list[str] = []
+    if versions.get("autogluon.timeseries") is None:
+        blockers.append("AUTOGLUON_TIMESERIES_NOT_INSTALLED")
+    elif expected_autogluon and versions["autogluon.timeseries"] != expected_autogluon:
+        blockers.append(
+            f"AUTOGLUON_VERSION_MISMATCH_EXPECTED_{expected_autogluon}_"
+            f"FOUND_{versions['autogluon.timeseries']}"
+        )
+
+    if not python_version.startswith(expected_python):
+        blockers.append(
+            f"PYTHON_VERSION_MISMATCH_EXPECTED_{expected_python}_FOUND_{python_version}"
+        )
+
+    torch_version = versions.get("torch")
+    if torch_version is None:
+        blockers.append("PYTORCH_NOT_INSTALLED")
+    elif expected_torch and not torch_version.startswith(expected_torch):
+        blockers.append(
+            f"PYTORCH_VERSION_MISMATCH_EXPECTED_{expected_torch}_FOUND_{torch_version}"
+        )
+
+    torchvision_version = versions.get("torchvision")
+    if torchvision_version is None:
+        blockers.append("TORCHVISION_NOT_INSTALLED")
+    elif expected_torchvision and not torchvision_version.startswith(expected_torchvision):
+        blockers.append(
+            f"TORCHVISION_VERSION_MISMATCH_EXPECTED_{expected_torchvision}_"
+            f"FOUND_{torchvision_version}"
+        )
+
+    if require_cuda:
+        if not torch_info.get("cuda_available"):
+            blockers.append("CUDA_REQUIRED_BUT_NOT_AVAILABLE")
+        devices = torch_info.get("devices", [])
+        if len(devices) < required_gpu_count:
+            blockers.append(
+                f"CUDA_DEVICE_COUNT_{len(devices)}_BELOW_REQUIRED_{required_gpu_count}"
+            )
+        actual_cuda = torch_info.get("cuda_runtime_version")
+        if actual_cuda is None:
+            blockers.append("PYTORCH_CUDA_RUNTIME_NOT_AVAILABLE")
+        elif expected_cuda_runtime and actual_cuda != expected_cuda_runtime:
+            blockers.append(
+                f"CUDA_RUNTIME_MISMATCH_EXPECTED_{expected_cuda_runtime}_FOUND_{actual_cuda}"
+            )
+
+        available_ram = ram.get("ram_available_gib")
+        if available_ram is not None and available_ram < minimum_ram:
+            blockers.append(
+                f"INSUFFICIENT_FREE_RAM_{available_ram:.2f}_GIB_BELOW_{minimum_ram:.2f}_GIB"
+            )
+
+        # The trainer selects cuda:0, so preflight must check that exact device.
+        if devices:
+            free_vram = float(devices[0]["free_vram_gib"])
+            if free_vram < minimum_vram:
+                blockers.append(
+                    f"INSUFFICIENT_FREE_VRAM_{free_vram:.2f}_GIB_BELOW_{minimum_vram:.2f}_GIB"
+                )
+    else:
+        available_ram = ram.get("ram_available_gib")
+        if available_ram is not None and available_ram < minimum_ram:
+            blockers.append(
+                f"INSUFFICIENT_FREE_RAM_{available_ram:.2f}_GIB_BELOW_{minimum_ram:.2f}_GIB"
+            )
+    return blockers
+
+
 def audit(config_path: Path, output_dir: Path) -> dict[str, Any]:
     if not config_path.is_file():
         raise FileNotFoundError(config_path)
@@ -92,6 +178,12 @@ def audit(config_path: Path, output_dir: Path) -> dict[str, Any]:
     minimum_ram = float(runtime_cfg.get("minimum_free_ram_gib", 2.5))
     minimum_vram = float(runtime_cfg.get("minimum_free_vram_gib", 1.5))
     require_cuda = bool(runtime_cfg.get("require_cuda", model_cfg.get("device") == "cuda"))
+    expected_torch = str(runtime_cfg.get("expected_torch_version", "2.10.0"))
+    expected_torchvision = str(runtime_cfg.get("expected_torchvision_version", "0.25.0"))
+    expected_cuda = str(runtime_cfg.get("expected_cuda_runtime_version", "12.8"))
+    required_gpu_count = int(model_cfg.get("num_gpus", 1))
+    if required_gpu_count < 1:
+        raise ValueError("model.num_gpus must be a positive integer.")
 
     versions = {
         "autogluon.timeseries": package_version("autogluon.timeseries"),
@@ -107,6 +199,7 @@ def audit(config_path: Path, output_dir: Path) -> dict[str, Any]:
         "cuda_device_count": 0,
         "devices": [],
     }
+    autogluon_info: dict[str, Any] = {"import_status": "NOT_AVAILABLE"}
     try:
         import torch
 
@@ -129,47 +222,46 @@ def audit(config_path: Path, output_dir: Path) -> dict[str, Any]:
     except (ImportError, OSError, RuntimeError) as exc:
         torch_info["import_error"] = f"{type(exc).__name__}: {exc}"
 
+    try:
+        from autogluon.timeseries import TimeSeriesDataFrame, TimeSeriesPredictor
+
+        autogluon_info.update({
+            "import_status": "AVAILABLE",
+            "timeseries_dataframe": TimeSeriesDataFrame.__name__,
+            "timeseries_predictor": TimeSeriesPredictor.__name__,
+        })
+    except (ImportError, OSError, RuntimeError) as exc:
+        autogluon_info.update({
+            "import_status": "FAILED",
+            "import_error": f"{type(exc).__name__}: {exc}",
+        })
+
     ram = memory_status()
-    blockers: list[str] = []
+    blockers = runtime_blockers(
+        expected_autogluon=expected_ag,
+        expected_python=expected_python,
+        expected_torch=expected_torch,
+        expected_torchvision=expected_torchvision,
+        expected_cuda_runtime=expected_cuda,
+        versions=versions,
+        torch_info=torch_info,
+        ram=ram,
+        minimum_ram=minimum_ram,
+        minimum_vram=minimum_vram,
+        require_cuda=require_cuda,
+        required_gpu_count=required_gpu_count,
+        python_version=platform.python_version(),
+    )
+    if autogluon_info["import_status"] != "AVAILABLE":
+        blockers.append("AUTOGLUON_TIMESERIES_IMPORT_FAILED")
     warnings: list[str] = []
-
-    if versions["autogluon.timeseries"] is None:
-        blockers.append("AUTOGLUON_TIMESERIES_NOT_INSTALLED")
-    elif expected_ag and versions["autogluon.timeseries"] != expected_ag:
-        blockers.append(
-            f"AUTOGLUON_VERSION_MISMATCH_EXPECTED_{expected_ag}_FOUND_{versions['autogluon.timeseries']}"
-        )
-    if expected_python and not platform.python_version().startswith(expected_python):
-        blockers.append(
-            f"PYTHON_VERSION_MISMATCH_EXPECTED_{expected_python}_FOUND_{platform.python_version()}"
-        )
-    if require_cuda and not torch_info["cuda_available"]:
-        blockers.append("CUDA_REQUIRED_BUT_NOT_AVAILABLE")
-    if require_cuda and torch_info["cuda_available"] and not torch_info["devices"]:
-        blockers.append("CUDA_DEVICE_ENUMERATION_FAILED")
-
-    available_ram = ram.get("ram_available_gib")
-    if available_ram is not None and available_ram < minimum_ram:
-        blockers.append(
-            f"INSUFFICIENT_FREE_RAM_{available_ram:.2f}_GIB_BELOW_{minimum_ram:.2f}_GIB"
-        )
-    if require_cuda and torch_info["devices"]:
-        free_vram = min(item["free_vram_gib"] for item in torch_info["devices"])
-        if free_vram < minimum_vram:
-            blockers.append(
-                f"INSUFFICIENT_FREE_VRAM_{free_vram:.2f}_GIB_BELOW_{minimum_vram:.2f}_GIB"
-            )
-    if versions["torch"] is None:
-        blockers.append("PYTORCH_NOT_INSTALLED")
-    if versions["torchvision"] is None:
-        warnings.append("TORCHVISION_NOT_INSTALLED")
 
     gates = config.get("scientific_gates", {})
     training_gates_pass = bool(gates) and all(value is True for value in gates.values())
     output_dir.mkdir(parents=True, exist_ok=True)
     config_sha = sha256_file(config_path)
     report = {
-        "audit_version": "1.0.0",
+        "audit_version": "1.1.0",
         "generated_at_utc": datetime.now(UTC).isoformat(),
         "status": "READY" if not blockers else "BLOCKED",
         "training_authorized_by_scientific_gates": training_gates_pass,
@@ -179,6 +271,10 @@ def audit(config_path: Path, output_dir: Path) -> dict[str, Any]:
             "sha256": config_sha,
             "expected_autogluon_version": expected_ag or None,
             "expected_python_prefix": expected_python,
+            "expected_torch_version": expected_torch,
+            "expected_torchvision_version": expected_torchvision,
+            "expected_cuda_runtime_version": expected_cuda,
+            "required_gpu_count": required_gpu_count,
             "model": model_cfg.get("model"),
             "frequency": config.get("project", {}).get("target_frequency"),
             "horizons_days": (
@@ -195,11 +291,13 @@ def audit(config_path: Path, output_dir: Path) -> dict[str, Any]:
             "logical_cpu_count": os.cpu_count(),
             "packages": versions,
             "torch": torch_info,
+            "autogluon_timeseries_api": autogluon_info,
             **ram,
         },
         "thresholds": {
             "minimum_free_ram_gib": minimum_ram,
             "minimum_free_vram_gib": minimum_vram,
+            "required_gpu_count": required_gpu_count,
         },
         "blockers": blockers,
         "warnings": warnings,

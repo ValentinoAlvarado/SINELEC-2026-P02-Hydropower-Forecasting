@@ -159,6 +159,14 @@ metrics:
   quantiles: [0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95]
   report: [MAE, RMSE, PinballLoss, WQL, coverage_50, coverage_80, coverage_90, interval_width_50, interval_width_80, interval_width_90, quantile_crossing_rate]
 
+runtime:
+  require_cuda: true
+  minimum_free_ram_gib: 2.5
+  minimum_free_vram_gib: 1.5
+  expected_torch_version: "2.10.0"
+  expected_torchvision_version: "0.25.0"
+  expected_cuda_runtime_version: "12.8"
+
 scientific_gates:
   target_unit_confirmed: false
   point_crosswalk_approved: false
