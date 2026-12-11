@@ -86,15 +86,20 @@ def test_hydrology_workflow_reuses_conversion_manifest_and_writes_hold_report(
     assert (tmp_path / "outputs/workflow.json").is_file()
 
 
-def test_daily_manifest_reuse_requires_all_output_checksums(tmp_path: Path):
+def test_daily_manifest_reuse_requires_source_and_output_checksums(tmp_path: Path):
     output = tmp_path / "daily/coes_hydrology_caudal_daily_long.csv.gz"
     output.parent.mkdir(parents=True)
     output.write_bytes(b"daily-source-native-candidate")
     import hashlib
 
+    conversion_manifest = tmp_path / "conversion_manifest.json"
+    conversion_manifest.write_text(json.dumps({"files": []}), encoding="utf-8")
+    conversion_sha = hashlib.sha256(conversion_manifest.read_bytes()).hexdigest()
+
     manifest_path = tmp_path / "daily/coes_hydrology_daily_build_manifest.json"
     manifest_path.write_text(json.dumps({
         "status": "BUILT_CANDIDATE",
+        "conversion_manifest_sha256": conversion_sha,
         "datasets": [{
             "variable": "caudal",
             "rows": 10,
@@ -106,9 +111,19 @@ def test_daily_manifest_reuse_requires_all_output_checksums(tmp_path: Path):
         "training_authorized": False,
     }), encoding="utf-8")
 
-    reusable = workflow._reusable_daily_manifest(manifest_path, tmp_path)
+    reusable = workflow._reusable_daily_manifest(
+        manifest_path, tmp_path, conversion_manifest
+    )
     assert reusable is not None
     assert reusable["execution_status"] == "REUSED_VALID_DAILY_MANIFEST"
 
     output.write_bytes(b"changed-after-build")
-    assert workflow._reusable_daily_manifest(manifest_path, tmp_path) is None
+    assert workflow._reusable_daily_manifest(
+        manifest_path, tmp_path, conversion_manifest
+    ) is None
+
+    output.write_bytes(b"daily-source-native-candidate")
+    conversion_manifest.write_text(json.dumps({"files": [{"changed": True}]}), encoding="utf-8")
+    assert workflow._reusable_daily_manifest(
+        manifest_path, tmp_path, conversion_manifest
+    ) is None
