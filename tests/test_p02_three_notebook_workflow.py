@@ -32,6 +32,9 @@ def test_notebook_01_contains_all_source_audit_workflows() -> None:
 
     required = (
         "scripts/run_coes_interval_workflow.py",
+        "scripts/run_coes_static_ficha_audit.py",
+        "scripts/run_coes_hydrology_ingestion.py",
+        "configs/coes_hydrology_manual_exports.yaml",
         "scripts/acquire_coes_hydro_static.py",
         "--extract-only",
         "scripts/profile_coes_central_ficha.py",
