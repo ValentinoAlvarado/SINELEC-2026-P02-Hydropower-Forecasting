@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import nbformat
+import yaml
 
 
 NOTEBOOK_01 = Path("notebooks/01_raw_bronze_silver.ipynb")
