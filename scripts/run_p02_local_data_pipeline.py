@@ -353,6 +353,20 @@ def main(argv: list[str] | None = None) -> int:
         "build_ana_senamhi_station_basin_candidates",
         "scripts/build_station_basin_candidates.py",
         prerequisites=candidate_prerequisites,
+        extra_args=["--output-dir", str(OUTPUT / "station_basin_candidates")],
+    )
+    stage_if(
+        "build_station_observation_acquisition_queue",
+        "scripts/build_station_observation_acquisition_queue.py",
+        prerequisites=[
+            OUTPUT / "station_basin_candidates/ana_station_basin_spatial_candidates.csv",
+            OUTPUT / "station_basin_candidates/senamhi_station_basin_spatial_candidates.csv",
+        ],
+        extra_args=[
+            "--ana", str(OUTPUT / "station_basin_candidates/ana_station_basin_spatial_candidates.csv"),
+            "--senamhi", str(OUTPUT / "station_basin_candidates/senamhi_station_basin_spatial_candidates.csv"),
+            "--output-dir", str(OUTPUT / "station_observation_requests"),
+        ],
     )
 
     if args.skip_heavy:
