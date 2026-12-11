@@ -26,6 +26,7 @@ from hydropower_forecasting.data.coes_interval_workflow import (  # noqa: E402
 from hydropower_forecasting.data.coes_partition_audit import (  # noqa: E402
     audit_partition_contract,
     audit_raw_fingerprint_alignment,
+    resolve_partition_audit_status,
     generate_identity_crosswalk_template,
 )
 
@@ -310,13 +311,11 @@ def main(argv: list[str] | None = None) -> int:
             for item in bronze_report.get("files", [])
         }
     )
-    status = (
-        "PASS_BRONZE_SILVER_LINEAGE_CANDIDATES_READY_FOR_IDENTITY_REVIEW"
-        if partition_report["status"] == "PASS_PARTITION_COVERAGE"
-        and lineage_report["status"] == "PASS_LINEAGE_RECONCILED_CANDIDATE_IDENTITIES_ONLY"
-        and silver_integrity_pass
-        and raw_fingerprints_match
-        else "HOLD_BRONZE_SILVER_RECONCILIATION_REQUIRED"
+    status = resolve_partition_audit_status(
+        partition_report["status"],
+        lineage_report["status"],
+        silver_integrity_pass,
+        raw_fingerprint_audit["status"],
     )
     report = {
         "dataset_id": "P02_COES_FIVE_PARTITION_END_TO_END_AUDIT",

@@ -10,6 +10,7 @@ import yaml
 from hydropower_forecasting.data.coes_partition_audit import (
     audit_partition_contract,
     audit_raw_fingerprint_alignment,
+    resolve_partition_audit_status,
     generate_identity_crosswalk_template,
 )
 
@@ -159,6 +160,36 @@ def test_raw_fingerprint_alignment_holds_if_silver_does_not_cover_every_partitio
 
     assert result["status"] == "HOLD_RAW_FINGERPRINT_MISMATCH"
     assert result["checks"]["current_raw_names_match_silver"] is False
+
+
+def test_partition_audit_status_distinguishes_stale_raw_hashes_from_lineage_failure():
+    result = resolve_partition_audit_status(
+        "PASS_PARTITION_COVERAGE",
+        "PASS_LINEAGE_RECONCILED_CANDIDATE_IDENTITIES_ONLY",
+        True,
+        "HOLD_RAW_FINGERPRINT_MISMATCH",
+    )
+    assert result == "HOLD_RAW_FINGERPRINT_MISMATCH"
+
+
+def test_partition_audit_status_keeps_lineage_failure_distinct_from_raw_hash_mismatch():
+    result = resolve_partition_audit_status(
+        "PASS_PARTITION_COVERAGE",
+        "HOLD_LINEAGE_REVIEW_REQUIRED",
+        True,
+        "PASS_RAW_BRONZE_SILVER_FINGERPRINTS_MATCH",
+    )
+    assert result == "HOLD_BRONZE_SILVER_RECONCILIATION_REQUIRED"
+
+
+def test_partition_audit_status_passes_only_when_every_technical_gate_passes():
+    result = resolve_partition_audit_status(
+        "PASS_PARTITION_COVERAGE",
+        "PASS_LINEAGE_RECONCILED_CANDIDATE_IDENTITIES_ONLY",
+        True,
+        "PASS_RAW_BRONZE_SILVER_FINGERPRINTS_MATCH",
+    )
+    assert result == "PASS_BRONZE_SILVER_LINEAGE_CANDIDATES_READY_FOR_IDENTITY_REVIEW"
 
 
 def test_crosswalk_template_preserves_source_mappings_and_stays_on_hold(tmp_path):

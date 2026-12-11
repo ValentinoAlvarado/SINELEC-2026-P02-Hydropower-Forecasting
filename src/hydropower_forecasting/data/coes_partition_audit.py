@@ -236,6 +236,22 @@ def audit_partition_contract(
     }
 
 
+def resolve_partition_audit_status(
+    partition_status: str,
+    lineage_status: str,
+    silver_integrity_pass: bool,
+    raw_fingerprint_status: str,
+) -> str:
+    """Keep structural, lineage and current-RAW freshness blockers distinguishable."""
+    structural_pass = partition_status == "PASS_PARTITION_COVERAGE"
+    lineage_pass = lineage_status == "PASS_LINEAGE_RECONCILED_CANDIDATE_IDENTITIES_ONLY"
+    if not structural_pass or not lineage_pass or not silver_integrity_pass:
+        return "HOLD_BRONZE_SILVER_RECONCILIATION_REQUIRED"
+    if raw_fingerprint_status != "PASS_RAW_BRONZE_SILVER_FINGERPRINTS_MATCH":
+        return "HOLD_RAW_FINGERPRINT_MISMATCH"
+    return "PASS_BRONZE_SILVER_LINEAGE_CANDIDATES_READY_FOR_IDENTITY_REVIEW"
+
+
 def audit_raw_fingerprint_alignment(
     current_raw_inventory: list[dict[str, Any]],
     bronze_manifest: dict[str, Any],
