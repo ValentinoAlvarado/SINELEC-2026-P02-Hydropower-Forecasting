@@ -50,7 +50,7 @@ def test_station_queue_does_not_promote_point_in_polygon_to_validated_link(tmp_p
     ana_row = next(row for row in rows if row["source_system"] == "ANA")
     sen_row = next(row for row in rows if row["source_system"] == "SENAMHI")
     assert ana_row["variable_candidate"] == "water_level"
-    assert ana_row["unit_candidate"] == "m"
+    assert ana_row["unit_candidate"] == "UNRESOLVED"
     assert ana_row["crosswalk_status"] == "CANDIDATE_NOT_VALIDATED"
     assert sen_row["variable_candidate"] == "UNRESOLVED_FROM_WFS_INVENTORY"
     assert "VERIFY_EXACT_STATION_CODE" in sen_row["required_review"]
