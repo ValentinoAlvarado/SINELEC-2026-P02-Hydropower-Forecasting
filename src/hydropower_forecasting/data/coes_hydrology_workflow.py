@@ -19,7 +19,13 @@ def _resolve(root: Path, value: str | Path) -> Path:
     return path if path.is_absolute() else root / path
 
 
-def _run(command: list[str], root: Path, accepted_codes: tuple[int, ...]) -> dict[str, Any]:
+def _run(
+    command: list[str],
+    root: Path,
+    accepted_codes: tuple[int, ...],
+    *,
+    parse_json: bool = True,
+) -> dict[str, Any]:
     process = subprocess.run(
         command, cwd=root, text=True, capture_output=True,
         encoding="utf-8", errors="replace",
@@ -71,7 +77,7 @@ def run_coes_hydrology_workflow(
                 python, str(converter),
                 "--source-dir", str(source_dir),
                 "--project-root", str(root),
-            ], root, (0,))
+            ], root, (0,), parse_json=False)
         else:
             conversion_result = {
                 "status": "HOLD_SOURCE_DIRECTORY_NOT_FOUND",
