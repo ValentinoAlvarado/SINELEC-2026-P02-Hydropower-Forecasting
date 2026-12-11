@@ -105,7 +105,10 @@ def _persist_run_failure(
         "error_message": str(error)[:4000],
         "failed_at_utc": datetime.now(UTC).isoformat(),
         "metrics": None,
-        "artifacts": [],
+        "artifacts": [
+            name for name in ("predictor/", "holdout_forecasts.csv", "autogluon_leaderboard.csv")
+            if (output_dir / name.rstrip("/")).exists()
+        ],
     }
     manifest_path = output_dir / "run_manifest.json"
     temporary_path = output_dir / "run_manifest.json.tmp"
@@ -1937,7 +1940,8 @@ def run_experiment(
         "config_sha256": config_sha256,
         "data_sha256": data_sha256,
         "scientific_gates": gates,
-        "training_started": True,
+        "started_at_utc": datetime.now(UTC).isoformat(),
+        "training_started": False,
         "training_completed": False,
         "metrics": None,
         "output_directory": str(output.relative_to(project_root)),
@@ -1957,6 +1961,7 @@ def run_experiment(
         torch.cuda.synchronize()
         allocated_before = int(torch.cuda.memory_allocated())
         torch.cuda.reset_peak_memory_stats()
+        failure_context["training_started"] = True
         predictor.fit(
             train_data=train_ts,
             presets=config["model"].get("presets", "medium_quality"),
