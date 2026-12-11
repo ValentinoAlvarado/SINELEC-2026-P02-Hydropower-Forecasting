@@ -234,7 +234,6 @@ class _TorchRuntime:
         self.cuda = cuda
 
 
-@pytest.mark.parametrize("cuda_runtime", [_CudaUnavailable(), _CudaDeviceNotEnumerated()])
 def test_failed_autogluon_stage_persists_run_manifest(tmp_path):
     manifest_path = _persist_run_failure(
         tmp_path,
@@ -259,6 +258,7 @@ def test_failed_autogluon_stage_persists_run_manifest(tmp_path):
     assert manifest["metrics"] is None
 
 
+@pytest.mark.parametrize("cuda_runtime", [_CudaUnavailable(), _CudaDeviceNotEnumerated()])
 def test_cuda_preflight_fails_closed_with_model_specific_diagnostic(cuda_runtime):
     with pytest.raises(
         TimeSeriesExperimentError,
