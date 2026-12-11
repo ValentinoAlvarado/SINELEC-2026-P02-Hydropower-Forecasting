@@ -514,3 +514,15 @@ Después del inventario general, inspecciona los errores locales de PISCOp, el p
     python scripts/inspect_local_hydromet_assets.py --output outputs/local_hydromet_diagnostic.json
 
 El diagnóstico no lee filas de observaciones, no muestra atributos de estaciones ni extrae ZIP a disco. Documentación: [docs/LOCAL_HYDROMET_DIAGNOSTIC.md](docs/LOCAL_HYDROMET_DIAGNOSTIC.md).
+
+
+## Pipeline local integral de datos P02
+
+Para restaurar los artefactos adquiridos, procesar PISCOp/PISCO-ARNOVIC a Parquet, construir candidatos estación–cuenca y ejecutar las auditorías COES/SICOES con un solo comando, consulta docs/P02_LOCAL_DATA_PIPELINE.md:
+
+~~~powershell
+python -m pip install -e ".[dev,hydromet]"
+python scripts/run_p02_local_data_pipeline.py
+~~~
+
+El pipeline no realiza entrenamiento ni inventa observaciones/crosswalks faltantes. Deja un reporte de ejecución y un registro accionable de requisitos externos.
