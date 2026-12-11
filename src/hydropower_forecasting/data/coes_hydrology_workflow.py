@@ -52,6 +52,40 @@ def _run(
     return payload
 
 
+def _reusable_daily_manifest(path: Path) -> dict[str, Any] | None:
+    """Reuse an existing daily build only when every emitted compressed dataset matches its SHA."""
+    if not path.is_file():
+        return None
+    try:
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        datasets = manifest.get("datasets")
+        if not isinstance(datasets, list) or not datasets:
+            return None
+        for dataset in datasets:
+            if int(dataset.get("rows", 0) or 0) <= 0:
+                continue
+            output_text = str(dataset.get("output_path") or "").strip()
+            expected_sha = str(dataset.get("output_sha256") or "").strip().lower()
+            expected_bytes = int(dataset.get("output_bytes", -1))
+            if not output_text or len(expected_sha) != 64:
+                return None
+            output_path = Path(output_text).expanduser()
+            if not output_path.is_absolute():
+                output_path = path.parent.parent.parent.parent / output_path
+            if (
+                not output_path.is_file()
+                or output_path.stat().st_size != expected_bytes
+            ):
+                return None
+            digest = hashlib.sha256(output_path.read_bytes()).hexdigest()
+            if digest != expected_sha:
+                return None
+        manifest["execution_status"] = "REUSED_VALID_DAILY_MANIFEST"
+        return manifest
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        return None
+
+
 def run_coes_hydrology_workflow(
     root: str | Path,
     config_path: str | Path,
@@ -107,14 +141,23 @@ def run_coes_hydrology_workflow(
     daily_result: dict[str, Any] = {"status": "HOLD_CONVERSION_MANIFEST_NOT_FOUND"}
     daily_manifest_doc = {}
     if conversion_manifest.is_file() and daily_builder.is_file():
-        daily_result = _run([
-            python, str(daily_builder),
-            "--manifest", str(conversion_manifest),
-            "--output-dir", str(daily_output_dir),
-            "--project-root", str(root),
-        ], root, (0, 1))
-        if daily_manifest.is_file():
-            daily_manifest_doc = json.loads(daily_manifest.read_text(encoding="utf-8"))
+        cached_daily = _reusable_daily_manifest(daily_manifest)
+        if cached_daily is not None:
+            daily_manifest_doc = cached_daily
+            daily_result = {
+                "status": cached_daily.get("status", "REUSED_VALID_DAILY_MANIFEST"),
+                "execution_status": "REUSED_VALID_DAILY_MANIFEST",
+                "manifest": str(daily_manifest),
+            }
+        else:
+            daily_result = _run([
+                python, str(daily_builder),
+                "--manifest", str(conversion_manifest),
+                "--output-dir", str(daily_output_dir),
+                "--project-root", str(root),
+            ], root, (0, 1))
+            if daily_manifest.is_file():
+                daily_manifest_doc = json.loads(daily_manifest.read_text(encoding="utf-8"))
     elif not daily_builder.is_file():
         daily_result = {"status": "FAIL_DAILY_BUILDER_SCRIPT_NOT_FOUND"}
 
