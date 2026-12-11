@@ -1,0 +1,89 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import yaml
+
+from scripts import run_p02_local_data_pipeline as pipeline
+
+
+def _write_config(tmp_path: Path, source_dir: Path, manifest: Path) -> Path:
+    config_path = tmp_path / "configs/coes_hydrology_manual_exports.yaml"
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    config_path.write_text(
+        yaml.safe_dump({
+            "source_dir": str(source_dir),
+            "conversion_manifest": str(manifest),
+            "inventory_dir": "data/interim/coes/hydrology_raw_inventory",
+            "daily_output_dir": "data/interim/coes/hydrology_daily",
+            "workflow_report": "outputs/coes_hydrology_ingestion/workflow_report.json",
+        }),
+        encoding="utf-8",
+    )
+    return config_path
+
+
+def test_coes_readiness_requires_exact_five_workbooks_before_first_conversion(
+    tmp_path: Path, monkeypatch
+):
+    source_dir = tmp_path / "Downloads/New folder"
+    source_dir.mkdir(parents=True)
+    monkeypatch.setattr(pipeline, "ROOT", tmp_path)
+    config = _write_config(
+        tmp_path,
+        source_dir,
+        tmp_path / "data/manifests/coes/hydrology_excel_to_csv_manifest.json",
+    )
+    monkeypatch.setattr(pipeline, "COES_HYDRO_CONFIG", config)
+
+    (source_dir / "2018-2021_Caudal.xlsx").write_bytes(b"original-1")
+    (source_dir / "2022-2026_Caudal.xlsx").write_bytes(b"original-2")
+    partial = pipeline._coes_hydrology_readiness()
+    assert partial["status"] == "SOURCE_WORKBOOKS_PARTIAL_OR_MISSING"
+    assert partial["ready"] is False
+    assert partial["missing_workbooks"] == [
+        "2019-2020_Volumen",
+        "2021-2023_Volumen",
+        "2024-2026_Volumen",
+    ]
+
+    for stem in partial["missing_workbooks"]:
+        (source_dir / f"{stem}.xlsx").write_bytes(f"original-{stem}".encode())
+    complete = pipeline._coes_hydrology_readiness()
+    assert complete["status"] == "ALL_FIVE_SOURCE_WORKBOOKS_PRESENT"
+    assert complete["ready"] is True
+    assert complete["source_workbook_count"] == 5
+
+
+def test_existing_coes_conversion_manifest_is_sufficient_for_reuse(
+    tmp_path: Path, monkeypatch
+):
+    source_dir = tmp_path / "Downloads/New folder"
+    manifest = tmp_path / "data/manifests/coes/hydrology_excel_to_csv_manifest.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text("{}", encoding="utf-8")
+    config = _write_config(tmp_path, source_dir, manifest)
+    monkeypatch.setattr(pipeline, "ROOT", tmp_path)
+    monkeypatch.setattr(pipeline, "COES_HYDRO_CONFIG", config)
+
+    result = pipeline._coes_hydrology_readiness()
+    assert result["status"] == "REUSE_EXISTING_CONVERSION_MANIFEST"
+    assert result["ready"] is True
+    assert result["conversion_manifest_exists"] is True
+
+
+def test_latest_historical_sicoes_profile_is_preferred_without_overwriting_snapshot(
+    tmp_path: Path, monkeypatch
+):
+    root = tmp_path
+    snapshot = root / "data/interim/coes/sicoes_probe/coes_sicoes_daily_source_profiles.csv"
+    historical_dir = root / "data/interim/coes/sicoes_historical"
+    historical_dir.mkdir(parents=True)
+    historical = historical_dir / "sicoes_hydro_daily_profiles_2026.csv"
+    snapshot.parent.mkdir(parents=True)
+    snapshot.write_text("snapshot", encoding="utf-8")
+    historical.write_text("historical", encoding="utf-8")
+    monkeypatch.setattr(pipeline, "ROOT", root)
+    monkeypatch.setattr(pipeline, "PROFILE", snapshot)
+    assert pipeline._current_sicoes_profile() == historical
+    assert snapshot.read_text(encoding="utf-8") == "snapshot"
