@@ -174,6 +174,16 @@ def test_notebook_02_builds_exact_equicodi_point_candidates_without_promoting_id
     assert "punto de unidad ausente" in markdown.lower()
     assert "punto de central" in markdown.lower()
 
+def test_notebook_02_runs_manual_identity_crosswalk_validation_against_exact_point_bridge() -> None:
+    code = notebook_source(NOTEBOOK_02, "code")
+    markdown = notebook_source(NOTEBOOK_02, "markdown")
+    assert "scripts/validate_coes_meter_identity_crosswalk.py" in code
+    assert '"--point-bridge"' in code
+    assert "COES_IDENTITY_CROSSWALK_PATH" in code
+    assert "COES_IDENTITY_VALIDATION_PATH" in code
+    assert "IDENTITY_CROSSWALK_VALIDATED" in markdown
+    assert "nacen con todas las filas" in markdown.lower()
+
 def test_notebook_02_orchestrates_daily_external_panel_through_cli() -> None:
     code = notebook_source(NOTEBOOK_02, "code")
     markdown = notebook_source(NOTEBOOK_02, "markdown")
