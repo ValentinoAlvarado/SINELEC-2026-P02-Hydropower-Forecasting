@@ -100,3 +100,8 @@ The public COES WebApi schema explicitly describes `Ptomedicodi` as the measurem
 Official schema references:
 - COES `GET api/Mediciones`: https://appserver.coes.org.pe/waMediciones/Help/Api/GET-api-Mediciones
 - COES `GET api/Equipo`: https://appserver.coes.org.pe/waEquipamiento/Help/Api/GET-api-Equipo
+
+
+## Equicodi lineage from ListaEquipo to the point catalogue (2026-12-10)
+
+The series/unit bridge exposes `candidate_equicodi` only after it validates the unit row against the parent central RAW `ListaEquipo` record, including `Equicodi`, `Equipadre`, parent central, unit ficha 32, RAW hash and metadata. The point-catalogue bridge now consumes that explicit `candidate_equicodi` as its lookup key; it no longer uses `candidate_unit_element_id` as a proxy for the equipment code. It preserves three columns: `candidate_unit_element_id` (ficha element), `candidate_equicodi_from_unit_bridge` (COES equipment catalogue), and `unit_equicodi_candidate` (actual `Equicodi` returned on the matching `Ptomedicodi` row). The identity validator compares the first only with `coes_unit_element_id`, and both Equicodi fields only with `equipment_unit_id`.

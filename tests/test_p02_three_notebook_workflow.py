@@ -168,6 +168,7 @@ def test_notebook_02_builds_exact_equicodi_point_candidates_without_promoting_id
     assert 'POINT_CATALOG_BRIDGE_RESULT.get("execution_status") in {"BUILT", "REUSED_VALID_CACHE"}' in code
     assert "P02_COES_series_unit_point_candidate_bridge.csv" in code
     assert '"unit_equicodi_candidate"' in code
+    assert '"candidate_equicodi_from_unit_bridge"' in code
     assert "EXACT_INTEGER_MATCH" in bridge_module
     assert "measurement_boundary_verified" in bridge_module
     assert "punto de unidad ausente" in markdown.lower()

@@ -124,3 +124,6 @@ When `--point-bridge` is supplied, a row marked `VALIDATED` must match the uniqu
 
 
 **Identificadores separados:** el catálogo COES describe `Ptomedicodi` como código del punto y `Equicodi` como código del equipo. El crosswalk conserva `equipment_unit_id` para Equicodi y `coes_unit_element_id` para el elemento de unidad de ficha. El puente emite `unit_equicodi_candidate` a partir del valor real del catálogo, y el validador compara cada campo contra su espacio de identificadores correspondiente. Véanse los esquemas oficiales: https://appserver.coes.org.pe/waMediciones/Help/Api/GET-api-Mediciones y https://appserver.coes.org.pe/waEquipamiento/Help/Api/GET-api-Equipo.
+
+
+**Join de puntos:** el constructor usa `candidate_equicodi` del puente serie–unidad validado contra `ListaEquipo` como clave de consulta del catálogo de puntos. No toma `candidate_unit_element_id` como sustituto de Equicodi. La salida conserva `candidate_unit_element_id`, `candidate_equicodi_from_unit_bridge` y `unit_equicodi_candidate`; el validador exige la concordancia independiente de ambos Equicodi con `equipment_unit_id` y del ID de ficha con `coes_unit_element_id`.
