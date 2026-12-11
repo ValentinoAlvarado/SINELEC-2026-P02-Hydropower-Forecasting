@@ -56,7 +56,11 @@ La compatibilidad técnica del adaptador no significa que las estáticas deban e
 
 ## 5. Past-only — no confundir con known future
 
-ANA observado, estaciones SENAMHI observadas, PISCO retrospectivo, ERA5-Land reanálisis, nivel/almacenamiento/descarga observados y la historia del target son past-only. Cada observación debe tener `event_time` y `available_at`, ambos <= `forecast_origin`. En la configuración actual no hay exógenas past-only activas: todas siguen pendientes de habilitación explícita en el registro y en la selección de variables.
+ANA observado, estaciones SENAMHI observadas, PISCO retrospectivo, ERA5-Land reanálisis, nivel/almacenamiento/descarga observados y la historia del target son past-only. Cada observación debe tener `event_time` y `available_at`, ambos <= `forecast_origin`.
+
+Estado de adquisición: los catálogos ANA (2,266 candidatos) y SENAMHI WFS (5,343 features) ya fueron descargados, pero no son series de observaciones. PISCOp v3 (precipitación) y PISCO-ARNOVIC v1.1 (caudal simulado) también fueron descargados como RAW; requieren procesamiento Silver, agregación espacial versionada y evaluación de disponibilidad antes de servir como covariables retrospectivas. No se debe clasificar PISCO-ARNOVIC como aforo.
+
+Los perfiles SICOES de generación de noviembre de 2026 (5,100 perfiles/170 puntos) están adquiridos, pero no son una serie histórica hidrológica y sus totales/slots no tienen autorización metrológica para el target. No hay exógenas past-only activas hasta cerrar los contratos de series, crosswalk y causalidad; eso no significa que sus RAW estén pendientes de adquisición.
 
 ## 6. Implementación y pruebas
 
