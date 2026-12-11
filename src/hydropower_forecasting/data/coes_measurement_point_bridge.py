@@ -25,7 +25,7 @@ CENTRAL_BRIDGE_REQUIRED = {
 UNIT_BRIDGE_REQUIRED = {
     "source_series_id", "unit_static_bridge_status",
     "candidate_central_element_id", "candidate_unit_element_id",
-    "candidate_unit_ficha_id",
+    "candidate_equicodi", "candidate_unit_ficha_id",
 }
 METADATA_REQUIRED = {
     "entity_type", "entity_id", "entity_name", "company", "ficha_id",
@@ -279,6 +279,7 @@ def build_measurement_point_bridge(
     by_equipment = _point_rows_by_equipment(point_rows)
     attached_centrals: dict[int, set[str]] = defaultdict(set)
     attached_units: dict[int, dict[str, Any]] = {}
+    attached_unit_equicodis: dict[int, int] = {}
     for series_id, central_row in central_series.items():
         if str(central_row["static_bridge_status"]).strip() != CENTRAL_ATTACHED:
             continue
@@ -295,17 +296,28 @@ def build_measurement_point_bridge(
             unit_row["candidate_unit_element_id"],
             "unit_bridge.candidate_unit_element_id",
         )
+        equicodi = _as_int(
+            unit_row["candidate_equicodi"],
+            "unit_bridge.candidate_equicodi",
+        )
         central_id = _as_int(
             unit_row["candidate_central_element_id"],
             "unit_bridge.candidate_central_element_id",
         )
         if unit_id in attached_units:
             raise ValueError(
-                f"One COES unit is attached to multiple source series: {unit_id}."
+                f"One COES unit ficha element is attached to multiple source series: {unit_id}."
             )
+        if equicodi in attached_unit_equicodis:
+            raise ValueError(
+                "One COES Equicodi is attached to multiple source series: "
+                f"{equicodi} ({attached_unit_equicodis[equicodi]} and {series_id})."
+            )
+        attached_unit_equicodis[equicodi] = unit_id
         attached_units[unit_id] = {
             "source_series_id": series_id,
             "central_id": central_id,
+            "equicodi": equicodi,
             "unit_ficha_id": _as_int(
                 unit_row["candidate_unit_ficha_id"],
                 "unit_bridge.candidate_unit_ficha_id",
@@ -372,14 +384,15 @@ def build_measurement_point_bridge(
     unit_point_lookup: dict[int, dict[str, Any]] = {}
     for unit_id, unit_info in sorted(attached_units.items()):
         central_id = int(unit_info["central_id"])
+        equicodi = int(unit_info["equicodi"])
         metadata_row = unit_metadata.get(unit_id, {})
-        matches = by_equipment.get(unit_id, [])
+        matches = by_equipment.get(equicodi, [])
         status = "HOLD_NO_UNIT_POINT_CATALOG_RECORD"
         point_id = ""
         point_name = ""
         point_description = ""
         last_modified = ""
-        reason = "No point catalogue row has Equicodi equal to this unit equipment ID."
+        reason = "No point catalogue row has Equicodi equal to candidate_equicodi from ListaEquipo."
         if len(matches) > 1:
             status = "HOLD_MULTIPLE_POINT_CATALOG_RECORDS"
             reason = (
@@ -394,13 +407,15 @@ def build_measurement_point_bridge(
             point_description = str(match["point_description"])
             last_modified = str(match["last_modified_raw"])
             reason = (
-                "Exact Ptomedicodi catalogue row with Equicodi equal to the selected "
-                "unit ficha equipment ID. The catalogue relation does not prove meter "
+                "Exact Ptomedicodi catalogue row with Equicodi equal to candidate_equicodi "
+                "from the upstream COES ListaEquipo identity bridge. The catalogue relation "
+                "does not prove meter "
                 "boundary, active-power channel or historical validity."
             )
             unit_point_lookup[unit_id] = {
                 "ptomedicodi": point_id,
                 "equicodi": int(match["equicodi"]),
+                "candidate_equicodi": equicodi,
                 "status": status,
                 "point_name": point_name,
                 "point_description": point_description,
@@ -410,6 +425,7 @@ def build_measurement_point_bridge(
             "unit_ficha_id": unit_info["unit_ficha_id"],
             "central_element_id": central_id,
             "source_series_id": unit_info["source_series_id"],
+            "candidate_equicodi_from_unit_bridge": equicodi,
             "unit_name_from_ficha": metadata_row.get("entity_name", ""),
             "company_from_ficha": metadata_row.get("company", ""),
             "candidate_ptomedicodi": point_id,
@@ -446,6 +462,7 @@ def build_measurement_point_bridge(
             ),
             "candidate_central_element_id": central_id,
             "candidate_unit_element_id": unit_id,
+            "candidate_equicodi_from_unit_bridge": int(unit_row["candidate_equicodi"]),
             "unit_equicodi_candidate": unit_point.get("equicodi", ""),
             "candidate_unit_ficha_id": _as_int(
                 unit_row["candidate_unit_ficha_id"],

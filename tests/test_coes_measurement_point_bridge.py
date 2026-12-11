@@ -78,6 +78,7 @@ def _write_inputs(tmp_path, *, duplicate_central_point=False):
             "unit_static_bridge_status": UNIT_ATTACHED,
             "candidate_central_element_id": 277,
             "candidate_unit_element_id": 1001,
+            "candidate_equicodi": 1001,
             "candidate_unit_ficha_id": 32,
         },
         {
@@ -85,6 +86,7 @@ def _write_inputs(tmp_path, *, duplicate_central_point=False):
             "unit_static_bridge_status": UNIT_ATTACHED,
             "candidate_central_element_id": 1191,
             "candidate_unit_element_id": 1101,
+            "candidate_equicodi": 1101,
             "candidate_unit_ficha_id": 32,
         },
     ]).to_csv(unit_bridge, index=False)
@@ -154,6 +156,7 @@ def test_exact_equicodi_matches_are_kept_at_central_and_unit_scope(tmp_path):
     chimay_series = series.loc[series["source_series_id"].eq("s_chimay1")].iloc[0]
     assert str(mro_series["unit_ptomedicodi_candidate"]) == "901"
     assert str(mro_series["unit_equicodi_candidate"]) == "1001"
+    assert str(mro_series["candidate_equicodi_from_unit_bridge"]) == "1001"
     assert str(mro1["catalog_equicodi"]) == "1001"
     assert chimay_series["unit_ptomedicodi_candidate"] == ""
     assert str(chimay_series["parent_central_ptomedicodi_candidate"]) == "150"
@@ -162,6 +165,42 @@ def test_exact_equicodi_matches_are_kept_at_central_and_unit_scope(tmp_path):
     assert report["series_with_unit_point_candidate"] == 1
     assert report["measurement_boundary_verified"] is False
     assert report["training_authorized"] is False
+
+
+def test_point_catalogue_join_uses_candidate_equicodi_not_unit_ficha_element_id(tmp_path):
+    raw, central, unit, metadata = _write_inputs(tmp_path)
+    unit_frame = pd.read_csv(unit, keep_default_na=False)
+    unit_frame.loc[unit_frame["source_series_id"].eq("s_mro1"), "candidate_unit_element_id"] = 51001
+    unit_frame.to_csv(unit, index=False)
+    metadata_frame = pd.read_csv(metadata, keep_default_na=False)
+    metadata_frame.loc[
+        metadata_frame["entity_type"].eq("unit") & metadata_frame["entity_id"].eq(1001),
+        "entity_id",
+    ] = 51001
+    metadata_frame.to_csv(metadata, index=False)
+
+    output = tmp_path / "output"
+    build_measurement_point_bridge(raw, central, unit, metadata, output)
+
+    series = pd.read_csv(
+        output / "P02_COES_series_unit_point_candidate_bridge.csv",
+        keep_default_na=False,
+    )
+    mro = series.loc[series["source_series_id"].eq("s_mro1")].iloc[0]
+    assert str(mro["candidate_unit_element_id"]) == "51001"
+    assert str(mro["candidate_equicodi_from_unit_bridge"]) == "1001"
+    assert str(mro["unit_equicodi_candidate"]) == "1001"
+    assert str(mro["unit_ptomedicodi_candidate"]) == "901"
+
+
+def test_duplicate_equicodi_across_unit_rows_is_rejected(tmp_path):
+    raw, central, unit, metadata = _write_inputs(tmp_path)
+    unit_frame = pd.read_csv(unit, keep_default_na=False)
+    unit_frame.loc[unit_frame["source_series_id"].eq("s_chimay1"), "candidate_equicodi"] = 1001
+    unit_frame.to_csv(unit, index=False)
+
+    with pytest.raises(ValueError, match="One COES Equicodi is attached to multiple source series"):
+        build_measurement_point_bridge(raw, central, unit, metadata, tmp_path / "output")
 
 
 def test_ambiguous_central_equipment_match_is_held_not_selected(tmp_path):
