@@ -36,6 +36,11 @@ def main() -> int:
         action="store_true",
         help="Run every predeclared horizon sequentially from the same forecast origin.",
     )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Ignore completed-run cache and train a new run for every requested horizon.",
+    )
     args = parser.parse_args()
     if args.all_horizons and args.prediction_length_steps is not None:
         parser.error("--all-horizons cannot be combined with --prediction-length-steps.")
@@ -61,6 +66,7 @@ def main() -> int:
                     config_path,
                     prediction_length_steps=first_horizon,
                     anchor_horizon_steps=common_anchor,
+                    force=args.force,
                 )
             except (TimeSeriesExperimentError, FileNotFoundError, ValueError) as exc:
                 if optional_horizons and is_common_horizon_support_error(exc):
@@ -78,6 +84,7 @@ def main() -> int:
                             config_path,
                             prediction_length_steps=first_horizon,
                             anchor_horizon_steps=core_anchor,
+                            force=args.force,
                         )
                     except (TimeSeriesExperimentError, FileNotFoundError, ValueError) as retry_exc:
                         first_result = {
@@ -120,6 +127,7 @@ def main() -> int:
                             config_path,
                             prediction_length_steps=value,
                             anchor_horizon_steps=common_anchor,
+                            force=args.force,
                         )
                     except (TimeSeriesExperimentError, FileNotFoundError, ValueError) as exc:
                         run_result = {
@@ -156,6 +164,7 @@ def main() -> int:
             result = run_experiment(
                 config_path,
                 prediction_length_steps=args.prediction_length_steps,
+                force=args.force,
             )
     except (TimeSeriesExperimentError, FileNotFoundError, ValueError) as exc:
         print(json.dumps({"status": "BLOCKED", "reason": str(exc)}, indent=2))
