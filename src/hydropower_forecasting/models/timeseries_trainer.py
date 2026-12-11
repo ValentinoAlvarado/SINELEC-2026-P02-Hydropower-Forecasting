@@ -31,6 +31,15 @@ class TimeSeriesExperimentError(ValueError):
     """Scientific or data contract violation."""
 
 
+def sha256_file(path: str | Path) -> str:
+    """Compute a SHA-256 digest with bounded memory use."""
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def load_config(path: str | Path) -> dict[str, Any]:
     """Load an experiment YAML mapping."""
     config_path = Path(path)
@@ -283,13 +292,17 @@ def _build_native_static_feature_table(
     regime_column = str(static_spec.get("regulation_regime_column", "regulation_regime"))
     required_numeric = [str(value) for value in static_spec.get("numeric_columns", [])]
     required_categories = [regime_column]
-    optional_numeric = [
+    declared_optional_numeric = [
         str(value) for value in static_spec.get("optional_numeric_columns", [])
-        if str(value) in frame.columns
+    ]
+    declared_optional_categories = [
+        str(value) for value in static_spec.get("optional_categorical_columns", [])
+    ]
+    optional_numeric = [
+        column for column in declared_optional_numeric if column in frame.columns
     ]
     optional_categories = [
-        str(value) for value in static_spec.get("optional_categorical_columns", [])
-        if str(value) in frame.columns
+        column for column in declared_optional_categories if column in frame.columns
     ]
 
     for column in [*required_categories, *required_numeric]:
@@ -304,7 +317,11 @@ def _build_native_static_feature_table(
 
     selected_categories = list(required_categories)
     selected_numeric = list(required_numeric)
-    skipped_optional: dict[str, str] = {}
+    skipped_optional: dict[str, str] = {
+        column: "NOT_PRESENT_IN_TRAINING_PANEL"
+        for column in declared_optional_categories + declared_optional_numeric
+        if column not in frame.columns
+    }
     for column in optional_categories + optional_numeric:
         values = frame[column]
         if values.isna().any():
@@ -1292,6 +1309,8 @@ def run_experiment(
     config_path: str | Path,
     prediction_length_steps: int | None = None,
     anchor_horizon_steps: int | None = None,
+    *,
+    force: bool = False,
 ) -> dict[str, Any]:
     """Fit one Chronos-2 target profile with a common-origin chronological holdout."""
     started = time.monotonic()
@@ -1462,6 +1481,43 @@ def run_experiment(
                 f"minimum_training_steps={minimum_history}."
             )
 
+    output_root = (
+        project_root / config.get("output_dir", f"outputs/autogluon_{target}")
+    ).resolve()
+    config_sha256 = sha256_file(config_path)
+    data_sha256 = sha256_file(dataset_path)
+    model_name = str(config["model"].get("model", "Chronos2"))
+
+    if not force and output_root.is_dir():
+        reusable_manifests = sorted(
+            output_root.glob("*/run_manifest.json"),
+            key=lambda item: item.stat().st_mtime,
+            reverse=True,
+        )
+        for reusable_path in reusable_manifests:
+            try:
+                previous = json.loads(reusable_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            predictor_dir = reusable_path.parent / "predictor"
+            if (
+                previous.get("status") == "COMPLETED"
+                and previous.get("model") == model_name
+                and previous.get("prediction_length_steps") == horizon
+                and previous.get("config_sha256") == config_sha256
+                and previous.get("data_sha256") == data_sha256
+                and predictor_dir.is_dir()
+                and any(predictor_dir.iterdir())
+                and (reusable_path.parent / "holdout_forecasts.csv").is_file()
+            ):
+                return {
+                    **previous,
+                    "status": "COMPLETED",
+                    "reused_completed_run": True,
+                    "training_performed": False,
+                    "reused_manifest": str(reusable_path),
+                }
+
     try:
         import torch
         from autogluon.timeseries import TimeSeriesDataFrame, TimeSeriesPredictor
@@ -1471,7 +1527,8 @@ def run_experiment(
         ) from exc
     if not torch.cuda.is_available() or torch.cuda.device_count() < 1:
         raise TimeSeriesExperimentError(
-            "CUDA-only Chronos2 experiment blocked: no CUDA GPU is visible."
+            f"CUDA-only AutoGluon TimeSeries experiment ({model_config.get('model')}) "
+            "blocked: no CUDA GPU is visible."
         )
 
     train_model = train[
@@ -1492,15 +1549,11 @@ def run_experiment(
         static_features_df=native_static_features,
     )
 
-    output_root = (
-        project_root / config.get("output_dir", f"outputs/autogluon_{target}")
-    ).resolve()
     run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ") + "_" + uuid.uuid4().hex[:8]
     output = output_root / run_id
     model_path = output / "predictor"
     output.mkdir(parents=True, exist_ok=False)
 
-    model_name = str(config["model"].get("model", "Chronos2"))
     hyperparameters = config["model"].get("hyperparameters", {})
     if not isinstance(hyperparameters, dict):
         raise TimeSeriesExperimentError("model.hyperparameters must be a mapping.")
@@ -1738,8 +1791,8 @@ def run_experiment(
             "row_missingness_path": qc_artifacts["row_missingness"],
             "calendar_gaps_path": qc_artifacts["calendar_gaps"],
         },
-        "data_sha256": hashlib.sha256(dataset_path.read_bytes()).hexdigest(),
-        "config_sha256": hashlib.sha256(config_path.read_bytes()).hexdigest(),
+        "data_sha256": data_sha256,
+        "config_sha256": config_sha256,
         "cuda": {
             "verified": True,
             "device": torch.cuda.get_device_name(0),
