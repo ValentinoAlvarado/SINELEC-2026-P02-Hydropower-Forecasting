@@ -236,6 +236,97 @@ def audit_partition_contract(
     }
 
 
+def audit_raw_fingerprint_alignment(
+    current_raw_inventory: list[dict[str, Any]],
+    bronze_manifest: dict[str, Any],
+    silver_manifest: dict[str, Any],
+) -> dict[str, Any]:
+    """Require current RAW bytes, Bronze and Silver to share the same SHA-256 set."""
+    current: dict[str, dict[str, Any]] = {}
+    duplicate_current_names: list[str] = []
+    for item in current_raw_inventory:
+        filename = Path(str(item.get("file") or "")).name
+        if filename in current:
+            duplicate_current_names.append(filename)
+        current[filename] = item
+
+    bronze: dict[str, dict[str, Any]] = {}
+    duplicate_bronze_names: list[str] = []
+    for item in bronze_manifest.get("files", []):
+        filename = str(item.get("source_file") or Path(str(item.get("file") or "")).name)
+        if filename in bronze:
+            duplicate_bronze_names.append(filename)
+        bronze[filename] = item
+
+    silver: dict[str, dict[str, Any]] = {}
+    duplicate_silver_names: list[str] = []
+    for item in silver_manifest.get("input_files", []):
+        filename = str(item.get("file") or Path(str(item.get("source_file") or "")).name)
+        if filename in silver:
+            duplicate_silver_names.append(filename)
+        silver[filename] = item
+
+    all_names = sorted(set(current) | set(bronze) | set(silver))
+    rows = []
+    for filename in all_names:
+        current_item = current.get(filename, {})
+        bronze_item = bronze.get(filename, {})
+        silver_item = silver.get(filename, {})
+        current_hash = str(current_item.get("sha256") or "").upper()
+        bronze_hash = str(bronze_item.get("sha256") or "").upper()
+        silver_hash = str(silver_item.get("sha256") or "").upper()
+        current_bytes = current_item.get("bytes")
+        bronze_bytes = bronze_item.get("bytes")
+        silver_bytes = silver_item.get("bytes")
+        rows.append({
+            "file": filename,
+            "present_in_current_raw": filename in current,
+            "present_in_bronze_manifest": filename in bronze,
+            "present_in_silver_manifest": filename in silver,
+            "current_raw_sha256": current_hash or None,
+            "bronze_sha256": bronze_hash or None,
+            "silver_sha256": silver_hash or None,
+            "current_raw_bytes": current_bytes,
+            "bronze_bytes": bronze_bytes,
+            "silver_bytes": silver_bytes,
+            "hashes_match": bool(current_hash) and current_hash == bronze_hash == silver_hash,
+            "bytes_match": (
+                current_bytes is not None
+                and bronze_bytes is not None
+                and silver_bytes is not None
+                and int(current_bytes) == int(bronze_bytes) == int(silver_bytes)
+            ),
+        })
+    checks = {
+        "current_raw_inventory_nonempty": bool(current),
+        "bronze_manifest_inventory_nonempty": bool(bronze),
+        "silver_manifest_inventory_nonempty": bool(silver),
+        "current_raw_names_match_bronze": set(current) == set(bronze),
+        "current_raw_names_match_silver": set(current) == set(silver),
+        "no_duplicate_current_raw_names": not duplicate_current_names,
+        "no_duplicate_bronze_manifest_names": not duplicate_bronze_names,
+        "no_duplicate_silver_manifest_names": not duplicate_silver_names,
+        "all_raw_hashes_match_bronze_and_silver": bool(rows) and all(row["hashes_match"] for row in rows),
+        "all_raw_bytes_match_bronze_and_silver": bool(rows) and all(row["bytes_match"] for row in rows),
+    }
+    return {
+        "status": "PASS_RAW_BRONZE_SILVER_FINGERPRINTS_MATCH"
+        if all(checks.values()) else "HOLD_RAW_FINGERPRINT_MISMATCH",
+        "checks": checks,
+        "current_raw_file_count": len(current),
+        "bronze_manifest_file_count": len(bronze),
+        "silver_manifest_file_count": len(silver),
+        "duplicate_current_raw_names": sorted(set(duplicate_current_names)),
+        "duplicate_bronze_manifest_names": sorted(set(duplicate_bronze_names)),
+        "duplicate_silver_manifest_names": sorted(set(duplicate_silver_names)),
+        "files": rows,
+        "interpretation": (
+            "PASS means current RAW bytes match both the Bronze and Silver source manifests. "
+            "It does not validate physical meter identity, units or measurement semantics."
+        ),
+    }
+
+
 def generate_identity_crosswalk_template(
     silver_catalog_path: str | Path,
     output_path: str | Path,

@@ -9,6 +9,7 @@ import yaml
 
 from hydropower_forecasting.data.coes_partition_audit import (
     audit_partition_contract,
+    audit_raw_fingerprint_alignment,
     generate_identity_crosswalk_template,
 )
 
@@ -109,6 +110,55 @@ def test_header_schema_changes_are_reported_but_not_promoted_to_identity():
     assert result["header_schema_drift_requires_manual_review"] is True
     assert result["cross_partition_header_keys_are_candidates_only"] is True
     assert result["schema_comparison"][2]["schema_drift_vs_previous_partition"] is True
+
+
+def _fingerprint_inputs():
+    current = [
+        {"file": "2018-2019.csv", "bytes": 10, "sha256": "a" * 64},
+        {"file": "2020-2021.csv", "bytes": 12, "sha256": "b" * 64},
+    ]
+    bronze = {
+        "files": [
+            {"source_file": "2018-2019.csv", "bytes": 10, "sha256": "a" * 64},
+            {"source_file": "2020-2021.csv", "bytes": 12, "sha256": "b" * 64},
+        ]
+    }
+    silver = {
+        "input_files": [
+            {"file": "2018-2019.csv", "bytes": 10, "sha256": "a" * 64},
+            {"file": "2020-2021.csv", "bytes": 12, "sha256": "b" * 64},
+        ]
+    }
+    return current, bronze, silver
+
+
+def test_raw_fingerprint_alignment_requires_current_bronze_and_silver_hashes_equal():
+    current, bronze, silver = _fingerprint_inputs()
+
+    result = audit_raw_fingerprint_alignment(current, bronze, silver)
+
+    assert result["status"] == "PASS_RAW_BRONZE_SILVER_FINGERPRINTS_MATCH"
+    assert all(result["checks"].values())
+
+
+def test_raw_fingerprint_alignment_holds_if_current_raw_changed_after_build():
+    current, bronze, silver = _fingerprint_inputs()
+    current[0]["sha256"] = "c" * 64
+
+    result = audit_raw_fingerprint_alignment(current, bronze, silver)
+
+    assert result["status"] == "HOLD_RAW_FINGERPRINT_MISMATCH"
+    assert result["checks"]["all_raw_hashes_match_bronze_and_silver"] is False
+
+
+def test_raw_fingerprint_alignment_holds_if_silver_does_not_cover_every_partition():
+    current, bronze, silver = _fingerprint_inputs()
+    silver["input_files"].pop()
+
+    result = audit_raw_fingerprint_alignment(current, bronze, silver)
+
+    assert result["status"] == "HOLD_RAW_FINGERPRINT_MISMATCH"
+    assert result["checks"]["current_raw_names_match_silver"] is False
 
 
 def test_crosswalk_template_preserves_source_mappings_and_stays_on_hold(tmp_path):

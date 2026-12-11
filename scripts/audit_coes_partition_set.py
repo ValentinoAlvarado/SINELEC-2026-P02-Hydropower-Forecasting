@@ -25,6 +25,7 @@ from hydropower_forecasting.data.coes_interval_workflow import (  # noqa: E402
 )
 from hydropower_forecasting.data.coes_partition_audit import (  # noqa: E402
     audit_partition_contract,
+    audit_raw_fingerprint_alignment,
     generate_identity_crosswalk_template,
 )
 
@@ -288,6 +289,15 @@ def main(argv: list[str] | None = None) -> int:
         root / args.crosswalk_template,
     )
 
+    raw_fingerprint_audit = audit_raw_fingerprint_alignment(
+        workflow.get("raw_inventory", []),
+        bronze_report,
+        silver_report,
+    )
+    raw_fingerprints_match = (
+        raw_fingerprint_audit["status"] == "PASS_RAW_BRONZE_SILVER_FINGERPRINTS_MATCH"
+    )
+
     silver_integrity_pass = (
         int(silver_report.get("duplicate_timestamp_count", -1)) == 0
         and int(silver_report.get("cadence_error_count", -1)) == 0
@@ -305,6 +315,7 @@ def main(argv: list[str] | None = None) -> int:
         if partition_report["status"] == "PASS_PARTITION_COVERAGE"
         and lineage_report["status"] == "PASS_LINEAGE_RECONCILED_CANDIDATE_IDENTITIES_ONLY"
         and silver_integrity_pass
+        and raw_fingerprints_match
         else "HOLD_BRONZE_SILVER_RECONCILIATION_REQUIRED"
     )
     report = {
@@ -321,6 +332,7 @@ def main(argv: list[str] | None = None) -> int:
             "manifest": str(bronze_manifest_path.relative_to(root)),
             "catalog": str(bronze_catalog_path.relative_to(root)),
             "partition_contract": partition_report,
+            "current_raw_fingerprint_alignment": raw_fingerprint_audit,
         },
         "silver": {
             "status": "PASS" if silver_integrity_pass else "HOLD",
@@ -343,8 +355,9 @@ def main(argv: list[str] | None = None) -> int:
             "training_authorized": False,
         },
         "decision": (
-            "A technical PASS validates partition coverage and Bronze/Silver source "
-            "lineage only. It does not establish physical point, unit, plant, quantity, "
+            "A technical PASS validates partition coverage, exact Bronze/Silver "
+            "column lineage, and current RAW SHA-256/byte agreement across both manifests. "
+            "It does not establish physical point, unit, plant, quantity, "
             "measurement boundary, or historical publication availability."
         ),
     }
@@ -356,6 +369,7 @@ def main(argv: list[str] | None = None) -> int:
         "bronze_partitions": partition_report["status"],
         "bronze_silver_lineage": lineage_report["status"],
         "silver_integrity": "PASS" if silver_integrity_pass else "HOLD",
+        "raw_fingerprint_alignment": raw_fingerprint_audit["status"],
         "candidate_series": crosswalk_template["rows"],
         "identity_crosswalk": crosswalk_template["status"],
         "gold_authorized": False,
