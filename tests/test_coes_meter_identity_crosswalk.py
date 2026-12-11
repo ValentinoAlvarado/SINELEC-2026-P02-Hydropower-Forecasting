@@ -188,6 +188,84 @@ def test_validated_crosswalk_requires_complete_numeric_coes_hierarchy(tmp_path):
     )
 
 
+def _write_point_bridge(tmp_path, **overrides):
+    bridge_path = tmp_path / "point_bridge.csv"
+    row = {
+        "source_series_id": "S1",
+        "candidate_central_element_id": "100",
+        "candidate_unit_element_id": "200",
+        "unit_ptomedicodi_candidate": "101",
+        "series_to_ptomedicodi_link_status": (
+            "CANDIDATE_UNIT_POINT_EQUICODI_MATCH_BOUNDARY_UNVERIFIED"
+        ),
+    }
+    row.update(overrides)
+    with bridge_path.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(row))
+        writer.writeheader()
+        writer.writerow(row)
+    return bridge_path
+
+
+def test_validated_crosswalk_must_match_exact_unit_point_bridge_ids(tmp_path):
+    candidate_path, crosswalk_path = _write_inputs(
+        tmp_path,
+        [{"source_series_id": "S1", "source_series_label_candidate": "HIDRO G1"}],
+        [_row("S1", point_id="101", central_id="100", unit_element_id="200")],
+    )
+    point_bridge = _write_point_bridge(tmp_path)
+
+    result = validate_crosswalk(
+        candidate_path, crosswalk_path, point_catalog_bridge_path=point_bridge
+    )
+
+    assert result["status"] == "IDENTITY_CROSSWALK_VALIDATED"
+    assert result["point_catalogue_bridge_provided"] is True
+    assert result["point_catalogue_bridge_matches"] == 1
+
+
+def test_validated_crosswalk_is_invalid_when_point_id_disagrees_with_equicodi_bridge(tmp_path):
+    candidate_path, crosswalk_path = _write_inputs(
+        tmp_path,
+        [{"source_series_id": "S1", "source_series_label_candidate": "HIDRO G1"}],
+        [_row("S1", point_id="102", central_id="100", unit_element_id="200")],
+    )
+    point_bridge = _write_point_bridge(tmp_path)
+
+    result = validate_crosswalk(
+        candidate_path, crosswalk_path, point_catalog_bridge_path=point_bridge
+    )
+
+    assert result["status"] == "INVALID"
+    assert any(
+        item["error"] == "crosswalk_coes_ids_conflict_with_exact_equicodi_point_bridge"
+        for item in result["errors"]
+    )
+
+
+def test_validated_crosswalk_is_invalid_when_unit_point_bridge_is_held(tmp_path):
+    candidate_path, crosswalk_path = _write_inputs(
+        tmp_path,
+        [{"source_series_id": "S1", "source_series_label_candidate": "HIDRO G1"}],
+        [_row("S1", point_id="101", central_id="100", unit_element_id="200")],
+    )
+    point_bridge = _write_point_bridge(
+        tmp_path,
+        unit_ptomedicodi_candidate="",
+        series_to_ptomedicodi_link_status="HOLD_NO_UNIT_POINT_EQUICODI_MATCH",
+    )
+
+    result = validate_crosswalk(
+        candidate_path, crosswalk_path, point_catalog_bridge_path=point_bridge
+    )
+
+    assert result["status"] == "INVALID"
+    assert any(
+        item["error"] == "point_catalogue_bridge_has_no_unique_unit_point_candidate"
+        for item in result["errors"]
+    )
+
+
 def test_crosswalk_source_column_mapping_must_match_silver_candidate(tmp_path):
     row = _row("S1", position=2)
     candidate_mapping = json.dumps([

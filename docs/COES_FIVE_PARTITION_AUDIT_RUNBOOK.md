@@ -89,7 +89,7 @@ Un label como MANTARO MRO1 solo abre una revisión; no suministra el ID de unida
 Validador de identidad:
 
 ~~~powershell
-uv run python scripts/validate_coes_meter_identity_crosswalk.py --candidates data/processed/coes_interval_silver_2018_2026/silver_coes_series_catalog.csv --crosswalk data/interim/coes_meter_identity_crosswalk_2018_2026_unreviewed.csv --output outputs/coes_partition_set_audit_2018_2026/identity_validation.json
+uv run python scripts/validate_coes_meter_identity_crosswalk.py --candidates data/processed/coes_interval_silver_2018_2026/silver_coes_series_catalog.csv --crosswalk data/interim/coes_meter_identity_crosswalk_2018_2026_unreviewed.csv --point-bridge data/processed/coes_measurement_point_bridge_2018_2026/P02_COES_series_unit_point_candidate_bridge.csv --output outputs/coes_partition_set_audit_2018_2026/identity_validation.json
 ~~~
 
 El resultado esperado antes de la revisión documental es HOLD. Solo valida estructura, cobertura y coherencia de los IDs aportados; no concede autorización científica.
@@ -119,3 +119,5 @@ uv run python scripts/build_coes_measurement_point_bridge.py
 This step requires the local COES point-catalogue JSON, the central and unit static bridge CSVs, and the ficha metadata CSV. It matches `Ptomedicodi` to `Equicodi` only by exact integer equality and emits separate central and unit candidates plus the series-to-unit-point candidate bridge. It never substitutes a central point for a missing unit point. The builder fingerprints all four data inputs, both builder source files, and all four outputs; it returns `REUSED_VALID_CACHE` only when they match. `--force` explicitly rebuilds.
 
 Review `data/processed/coes_measurement_point_bridge_2018_2026/P02_COES_series_unit_point_candidate_bridge.csv` alongside the unreviewed source-column crosswalk. This is an equipment-code candidate bridge, not a validated measurement-point-to-time-series mapping. An exact match still leaves metering boundary, measurement quantity, engineering unit, interval statistic and historical validity unresolved.
+
+When `--point-bridge` is supplied, a row marked `VALIDATED` must match the unique unit-level candidate produced from the COES `Ptomedicodi` / `Equicodi` catalogue and the central/unit ficha IDs. If the unit point is absent/ambiguous or any ID disagrees, validation is `INVALID`. This consistency check still does not certify the metering boundary or measurement quantity.

@@ -201,9 +201,15 @@ def _register_temporal_identity(
 def validate_crosswalk(
     candidates_path: str | Path,
     crosswalk_path: str | Path,
+    *,
+    point_catalog_bridge_path: str | Path | None = None,
 ) -> dict[str, Any]:
     candidates_file = Path(candidates_path).expanduser().resolve()
     crosswalk_file = Path(crosswalk_path).expanduser().resolve()
+    point_bridge_file = (
+        Path(point_catalog_bridge_path).expanduser().resolve()
+        if point_catalog_bridge_path is not None else None
+    )
     candidate_headers, candidates = _read_csv(candidates_file)
     required_candidate = {"source_series_id", "source_series_label_candidate"}
     missing_candidate = sorted(required_candidate - set(candidate_headers))
@@ -214,6 +220,36 @@ def validate_crosswalk(
     missing_crosswalk = sorted(CROSSWALK_COLUMNS - set(crosswalk_headers))
     if missing_crosswalk:
         raise ValueError(f"COES meter crosswalk lacks columns: {missing_crosswalk}")
+
+    point_bridge_by_series: dict[str, dict[str, str]] | None = None
+    if point_bridge_file is not None:
+        point_bridge_headers, point_bridge_rows = _read_csv(point_bridge_file)
+        required_point_bridge = {
+            "source_series_id",
+            "candidate_central_element_id",
+            "candidate_unit_element_id",
+            "unit_ptomedicodi_candidate",
+            "series_to_ptomedicodi_link_status",
+        }
+        absent_point_bridge = sorted(required_point_bridge - set(point_bridge_headers))
+        if absent_point_bridge:
+            raise ValueError(
+                f"COES point-catalogue bridge lacks columns: {absent_point_bridge}"
+            )
+        point_bridge_ids = [
+            str(item.get("source_series_id") or "").strip()
+            for item in point_bridge_rows
+        ]
+        if any(not value for value in point_bridge_ids):
+            raise ValueError("COES point-catalogue bridge contains empty source_series_id.")
+        if len(point_bridge_ids) != len(set(point_bridge_ids)):
+            raise ValueError(
+                "COES point-catalogue bridge contains duplicate source_series_id values."
+            )
+        point_bridge_by_series = {
+            str(item["source_series_id"]).strip(): item
+            for item in point_bridge_rows
+        }
 
     candidate_ids = [str(row["source_series_id"]).strip() for row in candidates]
     if any(not value for value in candidate_ids):
@@ -269,6 +305,8 @@ def validate_crosswalk(
     status_counts: dict[str, int] = {}
     source_mapping_matched = 0
     source_mapping_comparison_unavailable = 0
+    point_catalog_bridge_matched = 0
+    point_catalog_bridge_unavailable = 0
     for row_number, row in enumerate(rows, start=2):
         series_id = str(row.get("source_series_id") or "").strip()
         status = str(row.get("status") or "HOLD").strip().upper()
@@ -435,6 +473,77 @@ def validate_crosswalk(
             })
             continue
 
+        if point_bridge_by_series is not None:
+            point_bridge_row = point_bridge_by_series.get(series_id)
+            if point_bridge_row is None:
+                errors.append({
+                    "row": row_number,
+                    "source_series_id": series_id,
+                    "error": "validated_mapping_missing_from_point_catalogue_bridge",
+                })
+                continue
+            bridge_status = str(
+                point_bridge_row.get("series_to_ptomedicodi_link_status") or ""
+            ).strip().upper()
+            bridge_point = str(
+                point_bridge_row.get("unit_ptomedicodi_candidate") or ""
+            ).strip()
+            if (
+                bridge_status
+                != "CANDIDATE_UNIT_POINT_EQUICODI_MATCH_BOUNDARY_UNVERIFIED"
+                or not bridge_point
+            ):
+                errors.append({
+                    "row": row_number,
+                    "source_series_id": series_id,
+                    "error": "point_catalogue_bridge_has_no_unique_unit_point_candidate",
+                    "bridge_status": bridge_status,
+                })
+                continue
+            try:
+                bridge_central_id = _positive_coes_id(
+                    point_bridge_row.get("candidate_central_element_id"),
+                    "point_bridge.candidate_central_element_id",
+                )
+                bridge_unit_id = _positive_coes_id(
+                    point_bridge_row.get("candidate_unit_element_id"),
+                    "point_bridge.candidate_unit_element_id",
+                )
+                bridge_point_id = _positive_coes_id(
+                    bridge_point, "point_bridge.unit_ptomedicodi_candidate"
+                )
+            except ValueError as exc:
+                errors.append({
+                    "row": row_number,
+                    "source_series_id": series_id,
+                    "error": "invalid_point_catalogue_bridge_identifier:" + str(exc),
+                })
+                continue
+            if (
+                bridge_point_id != point_id
+                or bridge_central_id != central_id
+                or bridge_unit_id != unit_element_id
+            ):
+                errors.append({
+                    "row": row_number,
+                    "source_series_id": series_id,
+                    "error": "crosswalk_coes_ids_conflict_with_exact_equicodi_point_bridge",
+                    "crosswalk_ids": {
+                        "measurement_point_id": point_id,
+                        "coes_central_element_id": central_id,
+                        "coes_unit_element_id": unit_element_id,
+                    },
+                    "point_bridge_ids": {
+                        "unit_ptomedicodi_candidate": bridge_point_id,
+                        "candidate_central_element_id": bridge_central_id,
+                        "candidate_unit_element_id": bridge_unit_id,
+                    },
+                })
+                continue
+            point_catalog_bridge_matched += 1
+        else:
+            point_catalog_bridge_unavailable += 1
+
         identity = (
             company_id,
             central_id,
@@ -520,6 +629,9 @@ def validate_crosswalk(
         "source_column_mapping_matches": source_mapping_matched,
         "source_column_mapping_comparison_unavailable": source_mapping_comparison_unavailable,
         "source_column_mapping_unique": True if not errors else False,
+        "point_catalogue_bridge_provided": point_bridge_file is not None,
+        "point_catalogue_bridge_matches": point_catalog_bridge_matched,
+        "point_catalogue_bridge_comparison_unavailable": point_catalog_bridge_unavailable,
         "status_counts": status_counts,
         "errors": errors,
         "gold_authorized": False,
@@ -540,6 +652,13 @@ def validate_crosswalk(
                 "bytes": crosswalk_file.stat().st_size,
                 "sha256": sha256_file(crosswalk_file),
             },
+            **({
+                point_bridge_file.name: {
+                    "path": str(point_bridge_file),
+                    "bytes": point_bridge_file.stat().st_size,
+                    "sha256": sha256_file(point_bridge_file),
+                }
+            } if point_bridge_file is not None else {}),
         },
     }
 
@@ -557,12 +676,26 @@ def main(argv: list[str] | None = None) -> int:
         default=Path("data/interim/coes_meter_identity_crosswalk.csv"),
     )
     parser.add_argument(
+        "--point-bridge",
+        type=Path,
+        default=None,
+        help=(
+            "Optional exact Ptomedicodi/Equicodi candidate bridge from "
+            "build_coes_measurement_point_bridge.py. If supplied, each VALIDATED "
+            "row must match its unique unit-level point, central and unit IDs."
+        ),
+    )
+    parser.add_argument(
         "--output",
         type=Path,
         default=Path("outputs/coes_meter_identity_crosswalk_validation.json"),
     )
     args = parser.parse_args(argv)
-    report = validate_crosswalk(ROOT / args.candidates, ROOT / args.crosswalk)
+    report = validate_crosswalk(
+        ROOT / args.candidates,
+        ROOT / args.crosswalk,
+        point_catalog_bridge_path=(ROOT / args.point_bridge if args.point_bridge else None),
+    )
     output = ROOT / args.output
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
