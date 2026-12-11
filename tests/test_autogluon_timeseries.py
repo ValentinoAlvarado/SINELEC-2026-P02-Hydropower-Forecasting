@@ -643,3 +643,36 @@ def test_tft_profile_yaml_matches_autogluon_16_model_contract():
     assert params["lr"] == pytest.approx(0.0005)
     assert "epochs" not in params
     assert "learning_rate" not in params
+
+
+
+def test_native_static_quality_control_validates_but_does_not_expand_static_columns():
+    config = config_daily()
+    config["covariates"]["known"]["static_metadata"]["delivery_mode"] = "native_static"
+    report, _, _ = quality_control_panel(frame_daily(), config)
+
+    assert report["checks"]["static_regulation_metadata"]["status"] == "PASS"
+    assert report["checks"]["static_regulation_metadata"]["generated_known_covariates"] == []
+    assert report["model_ready"] is True
+
+
+def test_native_static_registry_rejects_metadata_that_changes_within_entity():
+    config = config_daily()
+    spec = config["covariates"]["known"]["static_metadata"]
+    spec["delivery_mode"] = "native_static"
+    data = frame_daily()
+    data.loc[3:, "effective_capacity_mw"] = 55.0
+
+    with pytest.raises(TimeSeriesExperimentError, match="changes within an entity"):
+        _build_native_static_feature_table(data, spec)
+
+
+def test_native_static_registry_rejects_missing_required_features():
+    config = config_daily()
+    spec = config["covariates"]["known"]["static_metadata"]
+    spec["delivery_mode"] = "native_static"
+    data = frame_daily()
+    data.loc[2, "gross_head_m"] = np.nan
+
+    with pytest.raises(TimeSeriesExperimentError, match="contains missing values"):
+        _build_native_static_feature_table(data, spec)
