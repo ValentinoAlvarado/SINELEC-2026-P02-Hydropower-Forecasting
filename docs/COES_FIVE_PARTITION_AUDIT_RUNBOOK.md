@@ -127,3 +127,23 @@ When `--point-bridge` is supplied, a row marked `VALIDATED` must match the uniqu
 
 
 **Join de puntos:** el constructor usa `candidate_equicodi` del puente serie–unidad validado contra `ListaEquipo` como clave de consulta del catálogo de puntos. No toma `candidate_unit_element_id` como sustituto de Equicodi. La salida conserva `candidate_unit_element_id`, `candidate_equicodi_from_unit_bridge` y `unit_equicodi_candidate`; el validador exige la concordancia independiente de ambos Equicodi con `equipment_unit_id` y del ID de ficha con `coes_unit_element_id`.
+
+
+## Auditoría de evolución de esquema y continuidad de series candidatas
+
+Después del PASS Bronze/Silver, ejecuta la auditoría de esquema sobre los catálogos existentes:
+
+~~~powershell
+uv run python scripts/audit_coes_schema_evolution.py
+~~~
+
+El script no reconstruye Bronze/Silver ni lee/modifica observaciones RAW. Genera:
+
+- `outputs/coes_schema_evolution_2018_2026/schema_partition_summary.csv`
+- `outputs/coes_schema_evolution_2018_2026/schema_transition_events.csv`
+- `outputs/coes_schema_evolution_2018_2026/duplicate_header_positions.csv`
+- `outputs/coes_schema_evolution_2018_2026/header_encoding_suspects.csv`
+- `outputs/coes_schema_evolution_2018_2026/candidate_series_partition_presence.csv`
+- `outputs/coes_schema_evolution_2018_2026/schema_evolution_audit.json`
+
+Los cambios ADDED/REMOVED significan presencia o ausencia de una clave de encabezado en particiones consecutivas; no prueban puesta en servicio, retiro, transferencia de empresa ni sustitución de medidor. Los duplicados incluyen posiciones físicas separadas. Los posibles mojibake llevan `repair_candidate_only`; el script nunca modifica el encabezado original. El diagnóstico vuelve a exigir mapeo uno-a-uno Bronze/Silver por archivo y posición. Si falta o sobra un mapping, el estado es `HOLD_BRONZE_SILVER_COLUMN_MAPPING_INCONSISTENCY`; si la trazabilidad pasa pero existen cambios/duplicados/codificación a revisar, el estado es `REVIEW_REQUIRED_SCHEMA_DRIFT_DUPLICATES_OR_ENCODING`.

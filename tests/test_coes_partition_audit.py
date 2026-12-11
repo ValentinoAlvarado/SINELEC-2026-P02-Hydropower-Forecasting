@@ -233,6 +233,96 @@ def test_crosswalk_template_refuses_to_overwrite_existing_review(tmp_path):
         generate_identity_crosswalk_template(catalog_path, output)
 
 
+
+def _write_schema_audit_inputs(tmp_path):
+    bronze_path = tmp_path / "bronze_series_catalog.csv"
+    silver_path = tmp_path / "silver_coes_series_catalog.csv"
+    bronze = pd.DataFrame([
+        {"source_file": "p1.csv", "source_column_position": 2, "source_series_id": "raw-1", "source_series_label": "PLANT G1"},
+        {"source_file": "p1.csv", "source_column_position": 3, "source_series_id": "raw-2", "source_series_label": "PLANT G1"},
+        {"source_file": "p1.csv", "source_column_position": 4, "source_series_id": "raw-3", "source_series_label": "HIDROMARAÃ±ON G1"},
+        {"source_file": "p2.csv", "source_column_position": 2, "source_series_id": "raw-4", "source_series_label": "PLANT G1"},
+        {"source_file": "p2.csv", "source_column_position": 3, "source_series_id": "raw-5", "source_series_label": "PLANT G2"},
+    ])
+    silver_rows = [
+        {
+            "source_series_id": "s-plant-g1",
+            "source_series_label_candidate": "PLANT G1",
+            "source_column_mappings": json.dumps([
+                {"source_file": "p1.csv", "source_column_position": 2, "source_header": "PLANT G1"},
+                {"source_file": "p2.csv", "source_column_position": 2, "source_header": "PLANT G1"},
+            ]),
+        },
+        {
+            "source_series_id": "s-plant-g1-duplicate",
+            "source_series_label_candidate": "PLANT G1",
+            "source_column_mappings": json.dumps([
+                {"source_file": "p1.csv", "source_column_position": 3, "source_header": "PLANT G1"},
+            ]),
+        },
+        {
+            "source_series_id": "s-mojibake",
+            "source_series_label_candidate": "HIDROMARAÃ±ON G1",
+            "source_column_mappings": json.dumps([
+                {"source_file": "p1.csv", "source_column_position": 4, "source_header": "HIDROMARAÃ±ON G1"},
+            ]),
+        },
+        {
+            "source_series_id": "s-plant-g2",
+            "source_series_label_candidate": "PLANT G2",
+            "source_column_mappings": json.dumps([
+                {"source_file": "p2.csv", "source_column_position": 3, "source_header": "PLANT G2"},
+            ]),
+        },
+    ]
+    bronze.to_csv(bronze_path, index=False, encoding="utf-8-sig")
+    pd.DataFrame(silver_rows).to_csv(silver_path, index=False, encoding="utf-8-sig")
+    return bronze_path, silver_path
+
+
+def test_schema_evolution_audit_reports_duplicate_positions_and_mojibake_without_repair(tmp_path):
+    from hydropower_forecasting.data.coes_schema_evolution import audit_coes_schema_evolution
+
+    bronze_path, silver_path = _write_schema_audit_inputs(tmp_path)
+    output = tmp_path / "audit"
+
+    report = audit_coes_schema_evolution(
+        bronze_path, silver_path, ["p1.csv", "p2.csv"], output
+    )
+
+    assert report["status"] == "REVIEW_REQUIRED_SCHEMA_DRIFT_DUPLICATES_OR_ENCODING"
+    assert report["exact_bronze_silver_source_columns"] == 5
+    assert report["duplicate_header_groups"] == 1
+    assert report["schema_transition_events"] == 2
+    assert report["mojibake_suspect_columns"] == 1
+    assert report["automatic_header_repairs_applied"] == 0
+
+    duplicates = pd.read_csv(output / "duplicate_header_positions.csv", encoding="utf-8-sig")
+    assert duplicates.loc[0, "source_column_positions"] == "2;3"
+    assert duplicates.loc[0, "identity_resolution"] == "HOLD_DUPLICATE_HEADER"
+
+    encoding = pd.read_csv(output / "header_encoding_suspects.csv", encoding="utf-8-sig")
+    assert encoding.loc[0, "repair_candidate_only"] == "HIDROMARAñON G1"
+    assert bool(encoding.loc[0, "automatic_repair_applied"]) is False
+
+
+def test_schema_evolution_audit_holds_when_silver_mapping_is_missing(tmp_path):
+    from hydropower_forecasting.data.coes_schema_evolution import audit_coes_schema_evolution
+
+    bronze_path, silver_path = _write_schema_audit_inputs(tmp_path)
+    silver = pd.read_csv(silver_path, dtype=str, keep_default_na=False)
+    silver = silver.loc[silver["source_series_id"].ne("s-plant-g2")]
+    silver.to_csv(silver_path, index=False, encoding="utf-8-sig")
+
+    report = audit_coes_schema_evolution(
+        bronze_path, silver_path, ["p1.csv", "p2.csv"], tmp_path / "audit"
+    )
+
+    assert report["status"] == "HOLD_BRONZE_SILVER_COLUMN_MAPPING_INCONSISTENCY"
+    assert report["missing_silver_mappings"] == 1
+    assert report["promotion"]["training_authorized"] is False
+
+
 def test_integrated_runner_records_missing_raw_partitions_without_replacing_them(tmp_path):
     from scripts.audit_coes_partition_set import main
 

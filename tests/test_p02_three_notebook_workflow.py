@@ -140,6 +140,19 @@ def test_notebook_01_runs_five_partition_identity_audit_without_rebuilding_silve
     assert "encabezados sean ids físicos" in markdown.lower()
 
 
+def test_notebook_01_runs_schema_evolution_audit_from_existing_catalogues() -> None:
+    code = notebook_source(NOTEBOOK_01, "code")
+    markdown = notebook_source(NOTEBOOK_01, "markdown")
+    assert "scripts/audit_coes_schema_evolution.py" in code
+    assert "SCHEMA_EVOLUTION_REPORT_PATH" in code
+    assert "schema_transition_events.csv" in code
+    assert "duplicate_header_positions.csv" in code
+    assert "header_encoding_suspects.csv" in code
+    assert "candidate_series_partition_presence.csv" in code
+    assert "no se aplican automáticamente" in markdown.lower()
+    assert "no demuestra entrada/salida de servicio" in markdown.lower()
+
+
 def test_notebook_01_uses_versioned_cli_workflows() -> None:
     code = notebook_source(NOTEBOOK_01, "code")
     interval_module = Path(
