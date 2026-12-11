@@ -18,6 +18,7 @@ def _write(path: Path, source: str, rows: list[dict]) -> Path:
 
 def test_station_queue_does_not_promote_point_in_polygon_to_validated_link(tmp_path):
     ana = _write(tmp_path / "ana.csv", "ANA", [{
+        "source_system": "ANA",
         "station_id": "A1", "station_name": "Gauge 1", "candidate_basin_id": "01",
         "candidate_basin_name": "Basin", "spatial_match_status": "UNIQUE_INTERIOR_CONTAINMENT_CANDIDATE",
         "station_status_source": "ACTIVO", "source_station_type": "HIDROMETRICA",
@@ -26,6 +27,7 @@ def test_station_queue_does_not_promote_point_in_polygon_to_validated_link(tmp_p
         "source_id": "ana", "source_properties_json": "{}",
     }])
     sen = _write(tmp_path / "sen.csv", "SENAMHI", [{
+        "source_system": "SENAMHI",
         "station_id": "S1", "station_name": "Station 1", "candidate_basin_id": "02",
         "candidate_basin_name": "Basin 2", "spatial_match_status": "UNIQUE_INTERIOR_CONTAINMENT_CANDIDATE",
         "station_status_source": "", "source_station_type": "", "source_station_subtype": "",
