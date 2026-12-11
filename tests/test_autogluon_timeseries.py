@@ -663,7 +663,7 @@ def test_native_static_registry_rejects_metadata_that_changes_within_entity():
     data = frame_daily()
     data.loc[3:, "effective_capacity_mw"] = 55.0
 
-    with pytest.raises(TimeSeriesExperimentError, match="changes within an entity"):
+    with pytest.raises(TimeSeriesExperimentError, match="constant within each item_id"):
         _build_native_static_feature_table(data, spec)
 
 
