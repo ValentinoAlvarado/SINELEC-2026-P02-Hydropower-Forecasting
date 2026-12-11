@@ -554,11 +554,11 @@ def audit_coes_schema_evolution(
 
     input_paths = [bronze_path, silver_path]
     if raw_files:
-        input_paths.extend(
-            path.expanduser().resolve()
-            for path in (Path(item) for item in raw_files)
-            if path.expanduser().is_file()
-        )
+        raw_input_paths = [
+            Path(item).expanduser().resolve()
+            for item in raw_files
+        ]
+        input_paths.extend(path for path in raw_input_paths if path.is_file())
     output_paths = [
         output / "schema_partition_summary.csv",
         output / "schema_transition_events.csv",

@@ -22,7 +22,7 @@ def _write_inputs(tmp_path):
         (200, "BETA GENERACION", "C.H. BETA", "G2", "22.000", "22.100"),
     ]:
         slot_value_day1 = float(total1) / 24.0
-        slot_value_day2 = (float(total2) if total2 else 12.0) / 24.0
+        slot_value_day2 = ((float(total2) + 0.1) if total2 else 12.0) / 24.0
         profiles.extend([
             {
                 "measurement_date": "01/11/2026",

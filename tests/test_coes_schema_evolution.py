@@ -120,6 +120,20 @@ def test_schema_evolution_compares_duplicate_raw_columns_without_merging(tmp_pat
     assert samples.iloc[0]["right_value_raw"] == "2.5"
 
 
+def test_schema_evolution_holds_when_duplicate_header_raw_file_is_missing(tmp_path):
+    bronze_path, silver_path = _write_inputs(tmp_path)
+    report = audit_coes_schema_evolution(
+        bronze_path,
+        silver_path,
+        ["p1.csv", "p2.csv"],
+        tmp_path / "audit",
+        raw_files=[tmp_path / "missing-p1.csv"],
+    )
+    assert report["status"] == "HOLD_DUPLICATE_RAW_FILES_MISSING"
+    assert report["duplicate_header_raw_files_missing"] == ["p1.csv"]
+    assert report["promotion"]["training_authorized"] is False
+
+
 def test_schema_evolution_holds_when_expected_partition_is_absent_from_bronze_catalogue(tmp_path):
     bronze_path, silver_path = _write_inputs(tmp_path)
 
