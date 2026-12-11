@@ -115,30 +115,28 @@ def test_notebook_01_uses_the_declared_cli_runner() -> None:
 
 
 
-def test_notebook_02_orchestrates_daily_external_panel_with_hash_cache() -> None:
+def test_notebook_02_orchestrates_daily_external_panel_through_cli() -> None:
     code = notebook_source(NOTEBOOK_02, "code")
     markdown = notebook_source(NOTEBOOK_02, "markdown")
-    for marker in (
-        "scripts/build_daily_external_candidate_panel.py",
-        "DAILY_EXTERNAL_TARGET_PATH",
-        "DAILY_EXTERNAL_OBSERVATION_FILES",
-        "DAILY_EXTERNAL_FORECAST_FILES",
-        "DAILY_EXTERNAL_REGISTRY_PATH",
-        "REGISTRY_BY_DATASET_ID",
-        "source_spatial_ids",
-        "basin_id",
-        "canonical_unit_id",
-        "canonical_plant_id",
-        "forecast_origin",
-        "daily_external_cache_is_valid",
-        "FORCE_REBUILD_DAILY_EXTERNAL_PANEL",
-        "REUSED_VALID_CACHE",
-    ):
-        assert marker in code
-    assert "no construye gold" in markdown.lower()
+    module = Path(
+        "src/hydropower_forecasting/data/daily_external_workflow.py"
+    ).read_text(encoding="utf-8")
+    config = yaml.safe_load(
+        Path("configs/daily_external_panel_workflow.yaml").read_text(encoding="utf-8")
+    )
+    assert "scripts/run_daily_external_panel_workflow.py" in code
+    assert "configs/daily_external_panel_workflow.yaml" in code
+    assert "FORCE_REBUILD_DAILY_EXTERNAL_WORKFLOW" in code
+    assert "_candidate_cache_valid" in module
+    assert "source_spatial_ids" in Path(
+        "src/hydropower_forecasting/data/daily_external_panel.py"
+    ).read_text(encoding="utf-8")
+    assert config["daily_external"]["static_files"] == []
+    assert config["daily_external"]["observation_files"] == []
+    assert config["daily_external"]["forecast_files"] == []
+    assert config["optional_stages"]["piscop_v3"]["enabled"] is False
     assert "crosswalk" in markdown.lower() and "evidencia" in markdown.lower()
-    assert "dataset_id" in markdown
-    assert "Early, Late y Final" in markdown and "IMERG" in markdown
+    assert "disponibilidad" in markdown.lower()
 
 
 def test_notebook_03_exposes_explicit_training_reuse_and_force_switch() -> None:
@@ -196,14 +194,21 @@ def test_notebooks_keep_static_and_time_varying_covariates_separate() -> None:
         assert entry.get("panel_eligible") is False
 
 
-def test_notebook_02_uses_three_distinct_external_record_lists() -> None:
-    code = notebook_source(NOTEBOOK_02, "code")
-    for marker in (
-        "DAILY_EXTERNAL_STATIC_FILES",
-        "DAILY_EXTERNAL_OBSERVATION_FILES",
-        "DAILY_EXTERNAL_FORECAST_FILES",
-        '"--static"',
-        '"--observation"',
-        '"--forecast"',
-    ):
-        assert marker in code
+def test_daily_external_workflow_keeps_static_observed_and_forecast_inputs_separate() -> None:
+    config = yaml.safe_load(
+        Path("configs/daily_external_panel_workflow.yaml").read_text(encoding="utf-8")
+    )
+    module = Path(
+        "src/hydropower_forecasting/data/daily_external_workflow.py"
+    ).read_text(encoding="utf-8")
+    cli = Path("scripts/run_daily_external_panel_workflow.py").read_text(encoding="utf-8")
+    assert set(config["daily_external"]) >= {
+        "static_files", "observation_files", "forecast_files"
+    }
+    assert "for path in static_files" in module
+    assert "for path in observation_files" in module
+    assert "for path in forecast_files" in module
+    assert '"--static"' in module
+    assert '"--observation"' in module
+    assert '"--forecast"' in module
+    assert "run_daily_external_workflow" in cli
