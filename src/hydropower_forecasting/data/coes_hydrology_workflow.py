@@ -53,12 +53,22 @@ def _run(
     return payload
 
 
-def _reusable_daily_manifest(path: Path, root: Path) -> dict[str, Any] | None:
+def _reusable_daily_manifest(
+    path: Path,
+    root: Path,
+    conversion_manifest_path: Path,
+) -> dict[str, Any] | None:
     """Reuse an existing daily build only when every emitted compressed dataset matches its SHA."""
     if not path.is_file():
         return None
     try:
         manifest = json.loads(path.read_text(encoding="utf-8"))
+        source_manifest_sha = hashlib.sha256()
+        with conversion_manifest_path.open("rb") as stream:
+            for block in iter(lambda: stream.read(1024 * 1024), b""):
+                source_manifest_sha.update(block)
+        if manifest.get("conversion_manifest_sha256") != source_manifest_sha.hexdigest():
+            return None
         datasets = manifest.get("datasets")
         if not isinstance(datasets, list) or not datasets:
             return None
@@ -151,7 +161,9 @@ def run_coes_hydrology_workflow(
     daily_result: dict[str, Any] = {"status": "HOLD_CONVERSION_MANIFEST_NOT_FOUND"}
     daily_manifest_doc = {}
     if conversion_manifest.is_file() and daily_builder.is_file():
-        cached_daily = _reusable_daily_manifest(daily_manifest, root)
+        cached_daily = _reusable_daily_manifest(
+            daily_manifest, root, conversion_manifest
+        )
         if cached_daily is not None:
             daily_manifest_doc = cached_daily
             daily_result = {
