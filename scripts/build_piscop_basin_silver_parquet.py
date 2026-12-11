@@ -60,6 +60,8 @@ def build_silver(
     time_coordinate: str = "Z1",
     latitude_coordinate: str = "latitude",
     longitude_coordinate: str = "longitude",
+    expected_aoi_count: int = 231,
+    expected_time_count: int = 16_436,
 ) -> dict[str, Any]:
     if not 0 < minimum_spatial_coverage <= 1:
         raise ValueError("minimum_spatial_coverage must be in (0, 1].")
@@ -106,8 +108,10 @@ def build_silver(
             "The current PISCOp acquisition does not declare the expected catalogue-layer daily-axis fallback."
         )
     aois = _load_aois(aoi_path)
-    if len(aois) != 231:
-        raise PiscopSilverError(f"Expected 231 unique official layer-8 basin AOIs; found {len(aois)}.")
+    if len(aois) != expected_aoi_count:
+        raise PiscopSilverError(
+            f"Expected {expected_aoi_count} unique official layer-8 basin AOIs; found {len(aois)}."
+        )
     if len({aoi["basin_id"] for aoi in aois}) != len(aois):
         raise PiscopSilverError("Basin AOI contains duplicate Pfafstetter basin identifiers.")
 
@@ -201,8 +205,10 @@ def build_silver(
                 raise PiscopSilverError(
                     "PISCOp axis was not processed through the expected explicit manifest fallback."
                 )
-            if len(times) != 16_436:
-                raise PiscopSilverError(f"Expected 16,436 daily records; found {len(times)}.")
+            if len(times) != expected_time_count:
+                raise PiscopSilverError(
+                    f"Expected {expected_time_count} daily records; found {len(times)}."
+                )
             latitude = np.asarray(
                 dataset[latitude_coordinate].values, dtype=np.float64
             )
@@ -382,6 +388,8 @@ def build_silver(
             "time_start": times[0].isoformat(),
             "time_end": times[-1].isoformat(),
             "time_count": len(times),
+            "expected_aoi_count": expected_aoi_count,
+            "expected_time_count": expected_time_count,
             "time_axis_status": time_axis_status,
             "variable": "precipitation",
             "unit": units,
