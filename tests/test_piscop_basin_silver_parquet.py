@@ -139,3 +139,72 @@ def test_piscop_rejects_raw_checksum_mismatch(tmp_path):
             expected_aoi_count=1,
             expected_time_count=2,
         )
+
+
+def test_negative_precipitation_is_held_and_out_of_grid_basin_is_retained(tmp_path):
+    raw, manifest, aoi_path = _source(tmp_path)
+    with xr.open_dataset(raw) as opened:
+        dataset = opened.load()
+    values = dataset["precipitation"].values.copy()
+    values[0, 0, 0] = -1.0
+    dataset["precipitation"] = (
+        ("Z1", "latitude", "longitude"),
+        values,
+        {"units": "mm", "long_name": "Daily precipitation"},
+    )
+    dataset.to_netcdf(raw, mode="w")
+    manifest_body = json.loads(manifest.read_text(encoding="utf-8"))
+    manifest_body["raw"]["bytes"] = raw.stat().st_size
+    manifest_body["raw"]["sha256"] = hashlib.sha256(raw.read_bytes()).hexdigest()
+    manifest.write_text(json.dumps(manifest_body), encoding="utf-8")
+
+    aoi_body = json.loads(aoi_path.read_text(encoding="utf-8"))
+    aoi_body["features"].append({
+        "type": "Feature",
+        "properties": {
+            "aoi_id": "ana_pfafstetter_l8_99",
+            "entity_id": "basin:99",
+            "basin_id": "99",
+            "crosswalk_status": "VALIDATED",
+            "crosswalk_id": "ANA_IDEP_PFAFSTETTER_L8:99",
+            "crosswalk_version": "ANA_IDEP_PFAFSTETTER_L8_v1",
+            "crosswalk_evidence_ref": "ana_manifest#layer=8&code=99",
+            "entity_mapping_method": "official_basin_polygon_v1",
+        },
+        "geometry": {
+            "type": "Polygon",
+            "coordinates": [[[20, 20], [22, 20], [22, 22], [20, 22], [20, 20]]],
+        },
+    })
+    aoi_path.write_text(json.dumps(aoi_body), encoding="utf-8")
+
+    result = build_silver(
+        manifest_path=manifest,
+        aoi_path=aoi_path,
+        repo_root=tmp_path,
+        output_dir=tmp_path / "silver_qc",
+        chunk_days=1,
+        expected_aoi_count=2,
+        expected_time_count=2,
+    )
+    assert result["status"] == "BUILT"
+    assert result["rows"] == 4
+    partition = Path(result["output_dir"]) / "year=1981" / "part-00000.parquet"
+    frame = pq.read_table(partition).to_pandas()
+    negative_day = frame.loc[
+        (frame["basin_id"] == "01")
+        & (frame["observed_at"] == pd.Timestamp("1981-01-01", tz="UTC"))
+    ].iloc[0]
+    assert pd.isna(negative_day["precipitation_mm"])
+    assert negative_day["quality_flag"] == "HOLD_NEGATIVE_SOURCE_PRECIPITATION"
+    assert int(negative_day["n_negative_grid_cells"]) == 1
+
+    outside = frame.loc[frame["basin_id"] == "99"]
+    assert len(outside) == 2
+    assert outside["quality_flag"].eq("HOLD_NO_GRID_INTERSECTION").all()
+    assert outside["precipitation_mm"].isna().all()
+    assert outside["n_grid_cells_intersecting_aoi"].eq(0).all()
+
+    output_manifest = json.loads(Path(result["manifest"]).read_text(encoding="utf-8"))
+    assert output_manifest["basins_without_grid_intersection"] == 1
+    assert output_manifest["basin_days_with_negative_precipitation_cells"] == 1
