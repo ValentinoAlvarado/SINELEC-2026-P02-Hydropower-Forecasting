@@ -20,7 +20,7 @@ from hydropower_forecasting.sources.base import AcquisitionWindow
 from hydropower_forecasting.sources.coes_sicoes import COESSICOESSource
 from hydropower_forecasting.sources.coes_sicoes_html import parse_sicoes_meter_html
 from hydropower_forecasting.sources.coes_sicoes_downloader import sha256_file
-from hydropower_forecasting.data.coes_sicoes_profiles import build_daily_profiles
+from scripts.build_sicoes_hydro_daily_profiles import build_daily_profiles
 
 
 def month_windows(start: date, end: date):
