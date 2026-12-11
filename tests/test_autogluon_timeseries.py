@@ -320,6 +320,16 @@ def test_chronos_lora_is_retained_when_series_and_history_thresholds_pass():
     assert report["active_candidate_count"] == 2
 
 
+@pytest.mark.parametrize(
+    ("statuses", "expected"),
+    [
+        (["COMPLETED", "COMPLETED"], "COMPLETED"),
+        (["HOLD", "HOLD"], "HOLD"),
+        (["BLOCKED", "BLOCKED"], "BLOCKED"),
+        (["COMPLETED", "BLOCKED"], "BLOCKED"),
+        (["FAIL", "BLOCKED"], "FAIL"),
+    ],
+)
 def test_required_horizon_status_aggregation_preserves_hold_blocked_and_fail(
     statuses, expected
 ):
