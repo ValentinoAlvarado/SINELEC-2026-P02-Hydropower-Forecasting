@@ -293,7 +293,7 @@ def test_schema_evolution_audit_reports_duplicate_positions_and_mojibake_without
     assert report["status"] == "REVIEW_REQUIRED_SCHEMA_DRIFT_DUPLICATES_OR_ENCODING"
     assert report["exact_bronze_silver_source_columns"] == 5
     assert report["duplicate_header_groups"] == 1
-    assert report["schema_transition_events"] == 2
+    assert report["schema_transition_events"] == 3
     assert report["mojibake_suspect_columns"] == 1
     assert report["automatic_header_repairs_applied"] == 0
 

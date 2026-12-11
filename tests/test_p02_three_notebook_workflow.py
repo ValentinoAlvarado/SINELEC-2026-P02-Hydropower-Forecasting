@@ -149,7 +149,7 @@ def test_notebook_01_runs_schema_evolution_audit_from_existing_catalogues() -> N
     assert "duplicate_header_positions.csv" in code
     assert "header_encoding_suspects.csv" in code
     assert "candidate_series_partition_presence.csv" in code
-    assert "no se aplican automáticamente" in markdown.lower()
+    assert "nunca se aplican automáticamente" in markdown.lower()
     assert "no demuestra entrada/salida de servicio" in markdown.lower()
 
 
