@@ -80,31 +80,9 @@ covariates:
       - calendar__day_of_year_cos
     external_selected: []
     # Static features stay contract-gated; they are not inferred from labels or snapshots.
-    static_metadata:
-      delivery_mode: time_expanded_known
-      regulation_regime_column: regulation_regime
-      regulation_regime_status_column: regulation_regime_status
-      metadata_available_at_column: metadata_available_at
-      metadata_valid_from_column: metadata_valid_from
-      metadata_valid_to_column: metadata_valid_to
-      metadata_status_column: metadata_status
-      regulation_regime_source_ref_column: regulation_regime_source_ref
-      regulation_regime_rationale_column: regulation_regime_classification_rationale
-      metadata_source_ref_column: metadata_source_ref
-      regulation_regime_levels:
-        - run_of_river
-        - intraday_pondage
-        - short_term_reservoir
-        - seasonal_reservoir
-        - multiannual_reservoir
-      numeric_columns:
-        - effective_capacity_mw
-        - gross_head_m
-      encoding: one_hot_regime_plus_positive_numeric_metadata
-      native_autogluon_static_features: false
-      availability_rule: metadata_available_at <= forecast_origin
-      validity_rule: metadata_valid_from <= target_date <= metadata_valid_to
-      within_entity_policy: metadata_constant_per_entity_or_split_entity_by_validity_epoch
+    # Pure autoregressive/calendar baseline: no static ficha is mandatory.
+    # Static-vintage ablation is isolated in experiment_daily_mwh_autogluon_tft.yaml.
+    static_metadata: {}
     future_vintage_candidates:
       - senamhi_nwp_daily__precipitation_forecast_mm
       - senamhi_nwp_daily__air_temperature_forecast_c
