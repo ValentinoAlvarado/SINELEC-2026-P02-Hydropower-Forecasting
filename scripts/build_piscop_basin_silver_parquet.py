@@ -297,10 +297,10 @@ def build_silver(
                             coverage_value = float(spatial_coverage[pos])
                             if len(entry["weights"]) == 0:
                                 quality = "HOLD_NO_GRID_INTERSECTION"
-                            elif coverage_value < minimum_spatial_coverage:
-                                quality = "HOLD_LOW_SPATIAL_COVERAGE"
                             elif int(negative_cell_count[pos]) > 0:
                                 quality = "HOLD_NEGATIVE_SOURCE_PRECIPITATION"
+                            elif coverage_value < minimum_spatial_coverage:
+                                quality = "HOLD_LOW_SPATIAL_COVERAGE"
                             elif not license_eligible and time_axis_status != "CF_COORDINATE":
                                 quality = "HOLD_TIME_AXIS_FALLBACK_AND_INFERRED_LICENSE"
                             elif not license_eligible:
