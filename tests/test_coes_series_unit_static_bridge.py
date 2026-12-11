@@ -156,6 +156,7 @@ def test_attaches_unit_static_candidate_with_source_integrity_and_keeps_meter_un
         "ATTACHED_UNIT_STATIC_CANDIDATE_POINT_AND_METER_UNVERIFIED"
     )
     assert str(mro["candidate_unit_element_id"]) == "9001"
+    assert str(mro["candidate_equicodi"]) == "9001"
     assert str(mro["candidate_unit_ficha_id"]) == "32"
     assert mro["candidate_osinergcodi"] == "G0036"
     assert float(mro["unit_static_attribute__p46_potencia_efectiva"]) == 107.2

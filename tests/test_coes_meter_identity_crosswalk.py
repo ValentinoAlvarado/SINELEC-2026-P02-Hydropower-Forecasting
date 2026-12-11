@@ -194,6 +194,7 @@ def _write_point_bridge(tmp_path, **overrides):
         "source_series_id": "S1",
         "candidate_central_element_id": "100",
         "candidate_unit_element_id": "200",
+        "candidate_equicodi_from_unit_bridge": "20",
         "unit_equicodi_candidate": "20",
         "unit_ptomedicodi_candidate": "101",
         "series_to_ptomedicodi_link_status": (
@@ -265,6 +266,33 @@ def test_validated_crosswalk_compares_equicodi_separately_from_unit_element_id(t
 
     assert result["status"] == "IDENTITY_CROSSWALK_VALIDATED"
     assert result["point_catalogue_bridge_matches"] == 1
+
+
+def test_validated_crosswalk_is_invalid_when_upstream_lista_equipo_equicodi_disagrees(tmp_path):
+    candidate_path, crosswalk_path = _write_inputs(
+        tmp_path,
+        [{"source_series_id": "S1", "source_series_label_candidate": "HIDRO G1"}],
+        [_row(
+            "S1", point_id="101", equipment_id="20",
+            central_id="100", unit_element_id="200",
+        )],
+    )
+    point_bridge = _write_point_bridge(
+        tmp_path,
+        candidate_equicodi_from_unit_bridge="21",
+        unit_equicodi_candidate="20",
+    )
+
+    result = validate_crosswalk(
+        candidate_path, crosswalk_path, point_catalog_bridge_path=point_bridge
+    )
+
+    assert result["status"] == "INVALID"
+    assert any(
+        item["error"] == "crosswalk_ids_conflict_with_point_catalogue_and_ficha_bridge"
+        and item["point_bridge_ids"]["candidate_equicodi_from_unit_bridge"] == "21"
+        for item in result["errors"]
+    )
 
 
 def test_validated_crosswalk_is_invalid_when_equicodi_disagrees_even_if_unit_element_matches(tmp_path):

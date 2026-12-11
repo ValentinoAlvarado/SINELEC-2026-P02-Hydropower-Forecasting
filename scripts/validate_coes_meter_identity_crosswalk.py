@@ -228,6 +228,7 @@ def validate_crosswalk(
             "source_series_id",
             "candidate_central_element_id",
             "candidate_unit_element_id",
+            "candidate_equicodi_from_unit_bridge",
             "unit_equicodi_candidate",
             "unit_ptomedicodi_candidate",
             "series_to_ptomedicodi_link_status",
@@ -510,7 +511,11 @@ def validate_crosswalk(
                     point_bridge_row.get("candidate_unit_element_id"),
                     "point_bridge.candidate_unit_element_id",
                 )
-                bridge_equipment_id = _positive_coes_id(
+                bridge_upstream_equicodi = _positive_coes_id(
+                    point_bridge_row.get("candidate_equicodi_from_unit_bridge"),
+                    "point_bridge.candidate_equicodi_from_unit_bridge",
+                )
+                bridge_catalog_equicodi = _positive_coes_id(
                     point_bridge_row.get("unit_equicodi_candidate"),
                     "point_bridge.unit_equicodi_candidate",
                 )
@@ -528,7 +533,8 @@ def validate_crosswalk(
                 bridge_point_id != point_id
                 or bridge_central_id != central_id
                 or bridge_unit_element_id != unit_element_id
-                or bridge_equipment_id != equipment_id
+                or bridge_upstream_equicodi != equipment_id
+                or bridge_catalog_equicodi != equipment_id
             ):
                 errors.append({
                     "row": row_number,
@@ -544,7 +550,8 @@ def validate_crosswalk(
                         "unit_ptomedicodi_candidate": bridge_point_id,
                         "candidate_central_element_id": bridge_central_id,
                         "candidate_unit_element_id": bridge_unit_element_id,
-                        "unit_equicodi_candidate": bridge_equipment_id,
+                        "candidate_equicodi_from_unit_bridge": bridge_upstream_equicodi,
+                        "unit_equicodi_candidate": bridge_catalog_equicodi,
                     },
                 })
                 continue
