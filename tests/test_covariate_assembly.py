@@ -154,3 +154,35 @@ def test_non_numeric_model_covariates_are_rejected_not_silently_encoded():
         attach_past_observation_table(
             origins, source, SourceSpec("ana", ("status_text",), "2D")
         )
+
+def test_build_feature_matrix_adds_future_vintage_columns_with_distinct_family():
+    panel = pd.DataFrame({
+        "entity_id": ["P1"], "timestamp": pd.to_datetime(["2026-01-03T00:00:00Z"]),
+        "forecast_origin": pd.to_datetime(["2026-01-02T00:00:00Z"]), "y": [12.0],
+    })
+    grid = panel[["entity_id", "timestamp", "forecast_origin"]].copy()
+    vintages = pd.DataFrame({
+        "entity_id": ["P1"], "issue_time": pd.to_datetime(["2026-01-01T00:00:00Z"]),
+        "available_at": pd.to_datetime(["2026-01-01T01:00:00Z"]),
+        "valid_time": pd.to_datetime(["2026-01-03T00:00:00Z"]), "rain_fcst": [4.5],
+    })
+    result, report = build_feature_matrix(
+        panel, future_sources={"nwp": (vintages, ("rain_fcst",))}, future_grid=grid,
+    )
+    assert result.loc[0, "nwp__rain_fcst"] == 4.5
+    assert report["feature_roles"]["nwp__rain_fcst"] == "known_future_vintage"
+
+
+def test_build_feature_matrix_rejects_deterministic_feature_collision():
+    panel = pd.DataFrame({
+        "entity_id": ["P1"], "timestamp": pd.to_datetime(["2026-01-02T00:00:00Z"]),
+        "forecast_origin": pd.to_datetime(["2026-01-01T23:59:00Z"]),
+    })
+    static = pd.DataFrame({"entity_id": ["P1"], "cap_mw": [100.0]})
+    deterministic = panel[["entity_id", "timestamp"]].assign(cap_mw=[0.5])
+    with pytest.raises(CovariateAssemblyError, match="collisions"):
+        build_feature_matrix(
+            panel,
+            static_dimensions={"plant": (static, ("cap_mw",), None)},
+            deterministic_known=deterministic,
+        )
