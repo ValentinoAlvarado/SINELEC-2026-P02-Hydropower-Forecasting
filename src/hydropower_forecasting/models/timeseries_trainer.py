@@ -1392,8 +1392,9 @@ def validate_experiment_frame(
         )
     static_source_columns = _static_known_source_columns(static_spec)
     external_known = list(known_config.get("external_selected", []))
-    if not past_features:
-        raise TimeSeriesExperimentError("At least one selected past covariate is required.")
+    # Target history is already part of the AutoGluon TimeSeries item series.
+    # External past covariates are optional and are enabled only after their
+    # source identity, unit, crosswalk and as-of availability have been approved.
     if not known_features:
         raise TimeSeriesExperimentError("At least one deterministic known covariate is required.")
     if external_known:
