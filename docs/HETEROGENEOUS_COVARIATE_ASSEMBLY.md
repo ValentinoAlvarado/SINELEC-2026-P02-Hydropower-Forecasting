@@ -37,7 +37,7 @@ The latest eligible vintage is selected separately for every entity and valid ti
 
 ## Static-variable policy
 
-The static dimension has one row per entity. A duplicated entity is not resolved by keeping the last row. If capacity, head, turbine configuration, regulation regime or reservoir descriptors change, create a documented validity epoch/entity version. The assembler rejects duplicate entity rows rather than silently resolving them.
+The static dimension has one row per entity. If it includes metadata_available_at, metadata_valid_from and metadata_valid_to, the assembler checks publication time against each forecast_origin and validates that the target timestamp lies inside the effective interval. A duplicated entity is not resolved by keeping the last row. If capacity, head, turbine configuration, regulation regime or reservoir descriptors change, create a documented validity epoch/entity version.
 
 Required static fields and evidence remain governed by the existing P02 plant cohort and static metadata contracts. Optional columns are not imputed or inferred from names. Categorical encodings must be fitted inside the chronological training fold.
 
@@ -50,7 +50,7 @@ Required static fields and evidence remain governed by the existing P02 plant co
 - `attach_future_forecast_vintage`: exact-valid-time latest eligible forecast selection;
 - `build_feature_matrix`: explicit family composition and feature-role/coverage report.
 
-Each source family must be configured explicitly. The assembler does not infer whether a variable is past, known or static from its name. Nulls are retained; no imputation, row deletion or fabricated values occur. Provenance/time diagnostics are reported separately from model feature columns.
+Each source family must be configured explicitly. The assembler does not infer whether a variable is past, known or static from its name. Nulls are retained; no imputation, row deletion or fabricated values occur. Provenance/time diagnostics are reported separately from model feature columns. Static columns repeated over the panel are not AutoGluon native static_features: the existing TFT adapter must still build the separate one-row-per-item table.
 
 ## Recommended ablation
 
