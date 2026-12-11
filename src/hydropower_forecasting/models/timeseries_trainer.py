@@ -1985,130 +1985,130 @@ def run_experiment(
 
     try:
         future_template = predictor.make_future_data_frame(train_ts)
-    future_frame = (
-        future_template.reset_index()
-        if isinstance(future_template.index, pd.MultiIndex)
-        else future_template.copy()
-    )
-    if not {AG_ID_COLUMN, AG_TIME_COLUMN}.issubset(future_frame.columns):
-        raise TimeSeriesExperimentError(
-            "AutoGluon future template lacks item_id/timestamp columns."
+        future_frame = (
+            future_template.reset_index()
+            if isinstance(future_template.index, pd.MultiIndex)
+            else future_template.copy()
         )
-    future_frame = _calendar_features(
-        future_frame,
-        AG_TIME_COLUMN,
-        str(config.get("project", {}).get("timezone", "America/Lima")),
-    )
-    if static_spec and static_delivery_mode == "time_expanded_known":
-        static_lookup = (
-            data[[ID_COLUMN, *static_source_columns]]
-            .drop_duplicates(subset=[ID_COLUMN])
-            .rename(columns={ID_COLUMN: AG_ID_COLUMN})
-        )
-        static_lookup[AG_ID_COLUMN] = static_lookup[AG_ID_COLUMN].astype("string")
-        future_frame[AG_ID_COLUMN] = future_frame[AG_ID_COLUMN].astype("string")
-        future_frame = future_frame.merge(
-            static_lookup,
-            on=AG_ID_COLUMN,
-            how="left",
-            validate="many_to_one",
-        )
-        if future_frame[static_source_columns].isna().any().any():
+        if not {AG_ID_COLUMN, AG_TIME_COLUMN}.issubset(future_frame.columns):
             raise TimeSeriesExperimentError(
-                "Static regulation metadata is missing for at least one future entity."
+                "AutoGluon future template lacks item_id/timestamp columns."
             )
-        future_frame, future_static_names = _expand_static_known_features(
+        future_frame = _calendar_features(
             future_frame,
-            static_spec,
-            entity_column=AG_ID_COLUMN,
+            AG_TIME_COLUMN,
+            str(config.get("project", {}).get("timezone", "America/Lima")),
+        )
+        if static_spec and static_delivery_mode == "time_expanded_known":
+            static_lookup = (
+                data[[ID_COLUMN, *static_source_columns]]
+                .drop_duplicates(subset=[ID_COLUMN])
+                .rename(columns={ID_COLUMN: AG_ID_COLUMN})
+            )
+            static_lookup[AG_ID_COLUMN] = static_lookup[AG_ID_COLUMN].astype("string")
+            future_frame[AG_ID_COLUMN] = future_frame[AG_ID_COLUMN].astype("string")
+            future_frame = future_frame.merge(
+                static_lookup,
+                on=AG_ID_COLUMN,
+                how="left",
+                validate="many_to_one",
+            )
+            if future_frame[static_source_columns].isna().any().any():
+                raise TimeSeriesExperimentError(
+                    "Static regulation metadata is missing for at least one future entity."
+                )
+            future_frame, future_static_names = _expand_static_known_features(
+                future_frame,
+                static_spec,
+                entity_column=AG_ID_COLUMN,
+                timestamp_column=AG_TIME_COLUMN,
+                timezone=str(config.get("project", {}).get("timezone", "America/Lima")),
+                emit_features=True,
+            )
+            expected_static_names = _static_known_feature_names(static_spec)
+            if future_static_names != expected_static_names or not set(
+                future_static_names
+            ).issubset(known_features):
+                raise TimeSeriesExperimentError(
+                    "Future regulation known-covariate schema does not match training."
+                )
+        elif static_spec and static_delivery_mode == "native_static":
+            expected_items = set(train_ts.item_ids.astype(str))
+            future_items = set(future_frame[AG_ID_COLUMN].astype(str))
+            if expected_items != future_items or native_static_features is None:
+                raise TimeSeriesExperimentError(
+                    "Native AutoGluon static_features do not cover the forecast entities."
+                )
+        missing_future = set(known_features) - set(future_frame.columns)
+        if missing_future:
+            raise TimeSeriesExperimentError(
+                f"Future known-covariate frame is incomplete: {sorted(missing_future)}"
+            )
+
+        expected_test = test[[ID_COLUMN, timestamp_column]].rename(
+            columns={ID_COLUMN: AG_ID_COLUMN, timestamp_column: AG_TIME_COLUMN}
+        ).copy()
+        expected_test[AG_TIME_COLUMN] = _to_ag_timestamp(expected_test[AG_TIME_COLUMN])
+        expected_keys = {
+            (str(item_id), pd.Timestamp(timestamp))
+            for item_id, timestamp in expected_test[
+                [AG_ID_COLUMN, AG_TIME_COLUMN]
+            ].itertuples(index=False, name=None)
+        }
+        actual_keys = {
+            (str(item_id), pd.Timestamp(timestamp))
+            for item_id, timestamp in future_frame[
+                [AG_ID_COLUMN, AG_TIME_COLUMN]
+            ].itertuples(index=False, name=None)
+        }
+        if expected_keys != actual_keys:
+            raise TimeSeriesExperimentError(
+                "AutoGluon future timestamps do not exactly match the reserved test horizon."
+            )
+
+        known_ts = TimeSeriesDataFrame.from_data_frame(
+            future_frame[[AG_ID_COLUMN, AG_TIME_COLUMN, *known_features]],
+            id_column=AG_ID_COLUMN,
             timestamp_column=AG_TIME_COLUMN,
-            timezone=str(config.get("project", {}).get("timezone", "America/Lima")),
-            emit_features=True,
         )
-        expected_static_names = _static_known_feature_names(static_spec)
-        if future_static_names != expected_static_names or not set(
-            future_static_names
-        ).issubset(known_features):
+        # Omit the model argument intentionally: AutoGluon then uses predictor.model_best,
+        # which may be a weighted ensemble or the best named candidate variant.
+        best_model_name = str(predictor.model_best)
+        forecasts = predictor.predict(
+            train_ts,
+            known_covariates=known_ts,
+        ).reset_index()
+        forecasts = forecasts.rename(columns={
+            AG_ID_COLUMN: ID_COLUMN,
+            AG_TIME_COLUMN: timestamp_column,
+        })
+
+        actual = test[[ID_COLUMN, timestamp_column, target]].copy()
+        actual[timestamp_column] = _to_ag_timestamp(actual[timestamp_column])
+        predictions = actual.merge(
+            forecasts,
+            on=[ID_COLUMN, timestamp_column],
+            how="inner",
+            validate="one_to_one",
+        )
+        if len(predictions) != len(actual):
             raise TimeSeriesExperimentError(
-                "Future regulation known-covariate schema does not match training."
+                f"{model_name} forecast rows do not align one-to-one with holdout targets."
             )
-    elif static_spec and static_delivery_mode == "native_static":
-        expected_items = set(train_ts.item_ids.astype(str))
-        future_items = set(future_frame[AG_ID_COLUMN].astype(str))
-        if expected_items != future_items or native_static_features is None:
+        predictions, evaluated_predictions = _annotate_and_select_horizon_lead(
+            predictions,
+            horizon,
+            entity_column=ID_COLUMN,
+            timestamp_column=timestamp_column,
+        )
+
+        actual_values = evaluated_predictions[target].to_numpy(dtype=float)
+        quantile_frame = evaluated_predictions[[f"{q:g}" for q in quantiles]].copy()
+        if not np.isfinite(quantile_frame.to_numpy(dtype=float)).all():
             raise TimeSeriesExperimentError(
-                "Native AutoGluon static_features do not cover the forecast entities."
+                f"{model_name} returned non-finite quantile predictions."
             )
-    missing_future = set(known_features) - set(future_frame.columns)
-    if missing_future:
-        raise TimeSeriesExperimentError(
-            f"Future known-covariate frame is incomplete: {sorted(missing_future)}"
-        )
-
-    expected_test = test[[ID_COLUMN, timestamp_column]].rename(
-        columns={ID_COLUMN: AG_ID_COLUMN, timestamp_column: AG_TIME_COLUMN}
-    ).copy()
-    expected_test[AG_TIME_COLUMN] = _to_ag_timestamp(expected_test[AG_TIME_COLUMN])
-    expected_keys = {
-        (str(item_id), pd.Timestamp(timestamp))
-        for item_id, timestamp in expected_test[
-            [AG_ID_COLUMN, AG_TIME_COLUMN]
-        ].itertuples(index=False, name=None)
-    }
-    actual_keys = {
-        (str(item_id), pd.Timestamp(timestamp))
-        for item_id, timestamp in future_frame[
-            [AG_ID_COLUMN, AG_TIME_COLUMN]
-        ].itertuples(index=False, name=None)
-    }
-    if expected_keys != actual_keys:
-        raise TimeSeriesExperimentError(
-            "AutoGluon future timestamps do not exactly match the reserved test horizon."
-        )
-
-    known_ts = TimeSeriesDataFrame.from_data_frame(
-        future_frame[[AG_ID_COLUMN, AG_TIME_COLUMN, *known_features]],
-        id_column=AG_ID_COLUMN,
-        timestamp_column=AG_TIME_COLUMN,
-    )
-    # Omit the model argument intentionally: AutoGluon then uses predictor.model_best,
-    # which may be a weighted ensemble or the best named candidate variant.
-    best_model_name = str(predictor.model_best)
-    forecasts = predictor.predict(
-        train_ts,
-        known_covariates=known_ts,
-    ).reset_index()
-    forecasts = forecasts.rename(columns={
-        AG_ID_COLUMN: ID_COLUMN,
-        AG_TIME_COLUMN: timestamp_column,
-    })
-
-    actual = test[[ID_COLUMN, timestamp_column, target]].copy()
-    actual[timestamp_column] = _to_ag_timestamp(actual[timestamp_column])
-    predictions = actual.merge(
-        forecasts,
-        on=[ID_COLUMN, timestamp_column],
-        how="inner",
-        validate="one_to_one",
-    )
-    if len(predictions) != len(actual):
-        raise TimeSeriesExperimentError(
-            f"{model_name} forecast rows do not align one-to-one with holdout targets."
-        )
-    predictions, evaluated_predictions = _annotate_and_select_horizon_lead(
-        predictions,
-        horizon,
-        entity_column=ID_COLUMN,
-        timestamp_column=timestamp_column,
-    )
-
-    actual_values = evaluated_predictions[target].to_numpy(dtype=float)
-    quantile_frame = evaluated_predictions[[f"{q:g}" for q in quantiles]].copy()
-    if not np.isfinite(quantile_frame.to_numpy(dtype=float)).all():
-        raise TimeSeriesExperimentError(
-            f"{model_name} returned non-finite quantile predictions."
-        )
-    metrics = _interval_metrics(actual_values, quantile_frame, quantiles, unit)
+        metrics = _interval_metrics(actual_values, quantile_frame, quantiles, unit)
     except Exception as exc:
         failure_path = _persist_run_failure(
             output, failure_context, "forecast_and_evaluation", exc
