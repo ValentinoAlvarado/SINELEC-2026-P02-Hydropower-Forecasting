@@ -95,12 +95,39 @@ def _load_verified_inputs(
         expected_sha = str(raw.get("sha256") or "").lower()
         if not relative_path or len(expected_sha) != 64:
             raise GriddedHydrometError(f"Manifest lacks raw path/SHA-256: {manifest_path}")
-        raw_path = Path(str(relative_path))
-        if not raw_path.is_absolute():
-            raw_path = repo_root / raw_path
-        raw_path = raw_path.resolve()
-        if not raw_path.is_file():
-            raise FileNotFoundError(f"Manifest RAW file is missing: {raw_path}")
+        raw_text = str(relative_path).strip()
+        raw_path = Path(raw_text).expanduser()
+        if raw_path.is_file():
+            raw_path = raw_path.resolve()
+        else:
+            # Acquisition manifests produced on GitHub Actions record an absolute
+            # runner path. Restore those immutable bytes under the same repo-relative
+            # data/ path instead of trusting the stale CI filesystem location.
+            normalized = raw_text.replace("\\\\", "/")
+            normalized_parts = normalized.split("/")
+            data_positions = [
+                index for index, part in enumerate(normalized_parts)
+                if part.casefold() == "data"
+            ]
+            if raw_path.is_absolute() or normalized.startswith("/") or (
+                len(normalized_parts) > 1 and normalized_parts[0].endswith(":")
+            ):
+                if not data_positions:
+                    raise FileNotFoundError(
+                        f"Manifest RAW file is missing and its absolute path has no "
+                        f"recoverable repository data/ suffix: {raw_text}"
+                    )
+                relative_suffix = Path(*normalized_parts[data_positions[-1]:])
+                relocated = (repo_root / relative_suffix).resolve()
+                if not relocated.is_relative_to(repo_root.resolve()):
+                    raise GriddedHydrometError(
+                        f"Manifest RAW relocation escaped the repository root: {raw_text}"
+                    )
+                raw_path = relocated
+            else:
+                raw_path = (repo_root / raw_path).resolve()
+            if not raw_path.is_file():
+                raise FileNotFoundError(f"Manifest RAW file is missing: {raw_path}")
         if raw_path in seen:
             raise GriddedHydrometError(f"Duplicate NetCDF input in manifests: {raw_path}")
         seen.add(raw_path)
