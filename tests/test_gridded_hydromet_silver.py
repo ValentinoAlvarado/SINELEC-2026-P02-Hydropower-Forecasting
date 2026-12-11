@@ -249,3 +249,34 @@ def test_missing_variable_and_bad_hash_are_rejected(tmp_path):
             output_dir=tmp_path / "silver2",
             repo_root=tmp_path,
         )
+
+
+def test_github_actions_absolute_manifest_path_is_relocated_to_restored_data_tree(tmp_path):
+    times = pd.date_range("2020-01-01", periods=2, freq="D")
+    values = np.array([
+        [[1.0, 2.0], [3.0, 4.0]],
+        [[2.0, 3.0], [4.0, 5.0]],
+    ])
+    manifest = _write_manifest(tmp_path, "piscop_v3", _tiny_grid(times, values), "pisco.nc")
+    local_raw = tmp_path / "data/raw/pisco/pisco.nc"
+    local_raw.parent.mkdir(parents=True)
+    (tmp_path / "pisco.nc").replace(local_raw)
+
+    body = json.loads(manifest.read_text(encoding="utf-8"))
+    body["raw"]["relative_path"] = (
+        "/home/runner/work/p02/p02/data/raw/pisco/pisco.nc"
+    )
+    manifest.write_text(json.dumps(body), encoding="utf-8")
+    aoi = _write_aoi(tmp_path / "basins.geojson")
+
+    result = build_gridded_hydromet_silver(
+        source_type="piscop_v3",
+        variable="precipitation",
+        temporal_mode="daily_value",
+        aoi_path=aoi,
+        manifest_paths=[manifest],
+        output_dir=tmp_path / "silver",
+        repo_root=tmp_path,
+    )
+    assert result["status"] == "BUILT"
+    assert Path(result["output"]).is_file()
