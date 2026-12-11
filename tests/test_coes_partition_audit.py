@@ -1,0 +1,150 @@
+from __future__ import annotations
+
+import json
+
+import pandas as pd
+import pytest
+
+from hydropower_forecasting.data.coes_partition_audit import (
+    audit_partition_contract,
+    generate_identity_crosswalk_template,
+)
+
+
+def _expected():
+    return [
+        {
+            "file": f"part-{index}.csv",
+            "rows": 2,
+            "first_timestamp": f"2026-01-0{index}T00:15:00",
+            "last_timestamp": f"2026-01-0{index}T00:30:00",
+        }
+        for index in range(1, 6)
+    ]
+
+
+def _bronze_and_catalog(labels=None):
+    expected = _expected()
+    files = []
+    catalog = []
+    for index, item in enumerate(expected, start=1):
+        label = labels[index - 1] if labels else "PLANT G1"
+        files.append({
+            "source_file": item["file"],
+            "rows": 2,
+            "first_timestamp": item["first_timestamp"],
+            "last_timestamp": item["last_timestamp"],
+            "duplicate_timestamp_count": 0,
+            "cadence_error_count": 0,
+            "contiguous_with_previous_file": True,
+            "measurement_non_numeric_count": 0,
+            "measurement_missing_count": 0,
+            "measurement_zero_count": 0,
+            "measurement_negative_count": 0,
+            "measurement_columns": 1,
+            "bytes": 10,
+            "sha256": f"{index:064x}",
+        })
+        catalog.append({
+            "source_file": item["file"],
+            "source_column_position": 2,
+            "source_series_id": f"raw-{index}",
+            "source_series_label": label,
+        })
+    report = {
+        "files": files,
+        "rows_total": 10,
+        "bronze_integrity": "PASS",
+        "period_contiguity_pass": True,
+    }
+    return report, pd.DataFrame(catalog)
+
+
+def test_five_partition_contract_passes_only_when_order_bounds_and_rows_match():
+    bronze, catalog = _bronze_and_catalog()
+    result = audit_partition_contract(
+        bronze,
+        catalog,
+        expected_partitions=_expected(),
+        expected_total_rows=10,
+        expected_first_timestamp="2026-01-01T00:15:00",
+        expected_last_timestamp="2026-01-05T00:30:00",
+    )
+    assert result["status"] == "PASS_PARTITION_COVERAGE"
+    assert all(result["checks"].values())
+    assert result["physical_meter_identity_resolved"] is False
+    assert result["training_authorized"] is False
+
+
+def test_partition_order_mismatch_is_held():
+    bronze, catalog = _bronze_and_catalog()
+    bronze["files"] = list(reversed(bronze["files"]))
+    result = audit_partition_contract(
+        bronze,
+        catalog,
+        expected_partitions=_expected(),
+        expected_total_rows=10,
+        expected_first_timestamp="2026-01-01T00:15:00",
+        expected_last_timestamp="2026-01-05T00:30:00",
+    )
+    assert result["status"] == "HOLD_PARTITION_COVERAGE"
+    assert not result["checks"]["expected_partition_inventory_matches_order"]
+
+
+def test_header_schema_changes_are_reported_but_not_promoted_to_identity():
+    bronze, catalog = _bronze_and_catalog(
+        ["PLANT G1", "PLANT G1", "PLANT G2", "PLANT G1", "PLANT G1"]
+    )
+    result = audit_partition_contract(
+        bronze,
+        catalog,
+        expected_partitions=_expected(),
+        expected_total_rows=10,
+        expected_first_timestamp="2026-01-01T00:15:00",
+        expected_last_timestamp="2026-01-05T00:30:00",
+    )
+    assert result["status"] == "PASS_PARTITION_COVERAGE"
+    assert result["header_schema_drift_requires_manual_review"] is True
+    assert result["cross_partition_header_keys_are_candidates_only"] is True
+    assert result["schema_comparison"][2]["schema_drift_vs_previous_partition"] is True
+
+
+def test_crosswalk_template_preserves_source_mappings_and_stays_on_hold(tmp_path):
+    catalog_path = tmp_path / "silver_catalog.csv"
+    pd.DataFrame([{
+        "source_series_id": "s_candidate_1",
+        "source_series_label_candidate": "PLANT G1",
+        "source_column_mappings": json.dumps([
+            {"source_file": "2018-2019.csv", "source_column_position": 2, "source_header": "PLANT G1"},
+            {"source_file": "2020-2021.csv", "source_column_position": 4, "source_header": "PLANT G1"},
+        ]),
+    }]).to_csv(catalog_path, index=False)
+    output = tmp_path / "crosswalk.csv"
+
+    report = generate_identity_crosswalk_template(catalog_path, output)
+
+    frame = pd.read_csv(output, keep_default_na=False)
+    assert report["status"] == "HOLD_ONLY_REVIEW_TEMPLATE"
+    assert report["all_rows_hold"] is True
+    assert frame.loc[0, "status"] == "HOLD"
+    assert frame.loc[0, "measurement_point_id"] == ""
+    mappings = json.loads(frame.loc[0, "source_column_mappings"])
+    assert [(item["source_file"], item["source_column_position"]) for item in mappings] == [
+        ("2018-2019.csv", 2), ("2020-2021.csv", 4)
+    ]
+
+
+def test_crosswalk_template_refuses_to_overwrite_existing_review(tmp_path):
+    catalog_path = tmp_path / "silver_catalog.csv"
+    pd.DataFrame([{
+        "source_series_id": "s_candidate_1",
+        "source_series_label_candidate": "PLANT G1",
+        "source_column_mappings": json.dumps([
+            {"source_file": "2018-2019.csv", "source_column_position": 2, "source_header": "PLANT G1"}
+        ]),
+    }]).to_csv(catalog_path, index=False)
+    output = tmp_path / "crosswalk.csv"
+    output.write_text("reviewed,content\n", encoding="utf-8")
+
+    with pytest.raises(FileExistsError, match="Refusing to overwrite"):
+        generate_identity_crosswalk_template(catalog_path, output)

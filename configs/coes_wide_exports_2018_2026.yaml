@@ -14,6 +14,27 @@ output_dir: data/interim/coes_wide/bronze_2018_2026
 expected_first_timestamp: "2018-01-01 00:15"
 expected_last_timestamp: "2026-11-01 00:00"
 expected_rows_if_contiguous: 309696
+expected_partitions:
+  - file: 2018-2019.csv
+    rows: 70080
+    first_timestamp: "2018-01-01T00:15:00"
+    last_timestamp: "2020-01-01T00:00:00"
+  - file: 2020-2021.csv
+    rows: 70176
+    first_timestamp: "2020-01-01T00:15:00"
+    last_timestamp: "2022-01-01T00:00:00"
+  - file: 2022-2023.csv
+    rows: 70080
+    first_timestamp: "2022-01-01T00:15:00"
+    last_timestamp: "2024-01-01T00:00:00"
+  - file: 2024-2025.csv
+    rows: 70176
+    first_timestamp: "2024-01-01T00:15:00"
+    last_timestamp: "2026-01-01T00:00:00"
+  - file: 2026.csv
+    rows: 29184
+    first_timestamp: "2026-01-01T00:15:00"
+    last_timestamp: "2026-11-01T00:00:00"
 timestamp_convention: interval_end_candidate
 timezone: America/Lima_candidate
 generation_type: HIDROELÉCTRICA_candidate
