@@ -125,6 +125,8 @@ def assess_missing_data() -> dict[str, Any]:
     ] if coes_hydro_root.exists() else []
     ana_inventory = _latest("ana_station_candidates_*.csv", ROOT / "data/interim/ana")
     sen_inventory = _latest("senamhi_station_candidates_*.csv", ROOT / "data/interim/senamhi")
+    coes_ficha_json_dir = ROOT / "data/raw/coes/technical_sheets/json"
+    coes_ficha_json_count = len(list(coes_ficha_json_dir.glob("coes_hydro_*.json"))) if coes_ficha_json_dir.is_dir() else 0
     profile_exists = PROFILE.is_file()
     crosswalk = ROOT / "data/interim/institutional_crosswalk/institutional_crosswalk.csv"
     validated_crosswalks = 0
@@ -191,6 +193,9 @@ def assess_missing_data() -> dict[str, Any]:
         "REQ-009": "NETWORK_AUDITED_COMID_TO_BASIN_CROSSWALK_STILL_REQUIRED" if (
             OUTPUT / "pisco_arnovic_network/network_topology_audit.json"
         ).is_file() else "NETWORK_AUDIT_NOT_BUILT_NO_COMID_CROSSWALK",
+        "REQ-010": "COES_STATIC_FICHAS_ACQUIRED_CURRENT_SNAPSHOT_HISTORICAL_VINTAGE_HOLD" if coes_ficha_json_count >= 70 else (
+            "COES_TECHNICAL_FICHA_SNAPSHOT_MISSING_OR_PARTIAL"
+        ),
         "REQ-011": "PISCO_RAW_ACQUIRED_LICENCE_AND_VINTAGE_HOLD" if (
             (ROOT / "data/manifests/pisco/piscop_v3_daily.json").is_file()
             and (ROOT / "data/raw/pisco/PISCOp_d_v3.0_1981-2025.nc").is_file()
@@ -198,13 +203,11 @@ def assess_missing_data() -> dict[str, Any]:
         "REQ-012": "CDS_CREDENTIALS_AVAILABLE_TERMS_AND_AOI_REVIEW_REQUIRED" if cds_credentials else (
             "CDS_TOKEN_AND_TERMS_REQUIRED"
         ),
-        "REQ-014": "OPERATIONAL_EXPORT_FILES_PRESENT_REQUIRES_VALIDATION" if (
-            (ROOT / "data/raw/coes/operational").exists()
-            and any((ROOT / "data/raw/coes/operational").rglob("*"))
+        "REQ-014": "OPERATIONAL_EXPORT_FILES_PRESENT_REQUIRES_VALIDATION" if any(
+            path.is_file() for path in (ROOT / "data/raw/coes/operational").rglob("*")
         ) else "NO_HISTORICAL_OPERATIONAL_EXPORT",
-        "REQ-015": "RESERVOIR_SCHEDULE_FILES_PRESENT_REQUIRES_VALIDATION" if (
-            (ROOT / "data/raw/coes/reservoir_schedules").exists()
-            and any((ROOT / "data/raw/coes/reservoir_schedules").rglob("*"))
+        "REQ-015": "RESERVOIR_SCHEDULE_FILES_PRESENT_REQUIRES_VALIDATION" if any(
+            path.is_file() for path in (ROOT / "data/raw/coes/reservoir_schedules").rglob("*")
         ) else "NO_ARCHIVED_RESERVOIR_SCHEDULE",
     }
     if not has_coes_session_cookie:
@@ -214,15 +217,13 @@ def assess_missing_data() -> dict[str, Any]:
         )
     elif not coes_companies:
         status_overrides["REQ-001"] = "COES_COOKIE_PRESENT_NUMERIC_COMPANY_FILTER_STILL_REQUIRED"
-    if not coes_companies:
-        status_overrides["REQ-007"] = "COES_NUMERIC_COMPANY_ID_MAPPING_REQUIRED"
-
     for row in requirements:
         row["local_status"] = status_overrides.get(row["requirement_id"], "REVIEW_REQUIRED")
         row["local_evidence"] = json.dumps({
             "ANA_station_inventory": str(ana_inventory) if ana_inventory else None,
             "SENAMHI_station_inventory": str(sen_inventory) if sen_inventory else None,
             "COES_SICOES_profile_file": str(PROFILE) if profile_exists else None,
+            "COES_technical_ficha_json_count": coes_ficha_json_count,
             "validated_crosswalk_rows": validated_crosswalks,
             "validated_coes_point_identity_links": validated_coes_links,
             "validated_station_to_basin_links": validated_station_basin_links,
@@ -240,6 +241,7 @@ def assess_missing_data() -> dict[str, Any]:
         "ana_station_inventory_present": ana_inventory is not None,
         "senamhi_station_inventory_present": sen_inventory is not None,
         "sicoes_profiles_present": profile_exists,
+        "coes_technical_ficha_json_count": coes_ficha_json_count,
         "validated_crosswalk_rows": validated_crosswalks,
         "has_coes_session_cookie_configured": has_coes_session_cookie,
         "coes_company_filter_configured": coes_companies,
