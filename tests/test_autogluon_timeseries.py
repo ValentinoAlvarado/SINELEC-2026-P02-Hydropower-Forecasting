@@ -10,6 +10,7 @@ import yaml
 from hydropower_forecasting.models.timeseries_trainer import (
     TimeSeriesExperimentError,
     _annotate_and_select_horizon_lead,
+    _build_native_static_feature_table,
     _select_common_origin_holdout,
     is_common_horizon_support_error,
     predeclared_horizons,
@@ -565,3 +566,80 @@ def test_optional_horizon_does_not_become_a_required_horizon():
     assert optional == [14]
     with pytest.raises(TimeSeriesExperimentError, match="not in the preconfigured horizon set"):
         resolve_anchor_horizon(config, prediction_length_steps=7, anchor_horizon_steps=14 + 1)
+
+
+def test_tft_profile_uses_native_static_features_not_time_expanded_columns():
+    config = config_daily()
+    config["model"]["model"] = "TemporalFusionTransformer"
+    config["covariates"]["known"]["static_metadata"]["delivery_mode"] = "native_static"
+    data, past, known = validate_experiment_frame(frame_daily(), config)
+
+    assert past == DAILY_PAST
+    assert known == DAILY_KNOWN[:7]
+    assert not any(column.startswith("plant_static__") for column in data.columns)
+    assert not any(column.startswith("plant_regulation_regime__") for column in data.columns)
+
+    static = _build_native_static_feature_table(
+        data, config["covariates"]["known"]["static_metadata"]
+    )
+    assert list(static["item_id"]) == ["plant_A"]
+    assert static["static__regulation_regime"].dtype.name == "category"
+    assert static.loc[0, "static__effective_capacity_mw"] == 50.0
+    assert static.loc[0, "static__gross_head_m"] == 100.0
+
+
+def test_native_static_optional_fields_are_skipped_not_imputed():
+    config = config_daily()
+    spec = config["covariates"]["known"]["static_metadata"]
+    spec["optional_numeric_columns"] = [
+        "installed_capacity_mw", "useful_reservoir_capacity_m3"
+    ]
+    spec["optional_categorical_columns"] = ["turbine_type", "technology"]
+    static = _build_native_static_feature_table(frame_daily(), spec)
+
+    skipped = static.attrs["skipped_optional_features"]
+    assert skipped == {
+        "turbine_type": "NOT_PRESENT_IN_TRAINING_PANEL",
+        "technology": "NOT_PRESENT_IN_TRAINING_PANEL",
+        "installed_capacity_mw": "NOT_PRESENT_IN_TRAINING_PANEL",
+        "useful_reservoir_capacity_m3": "NOT_PRESENT_IN_TRAINING_PANEL",
+    }
+    assert not any(
+        column in static.columns
+        for column in (
+            "static__installed_capacity_mw",
+            "static__useful_reservoir_capacity_m3",
+            "static__turbine_type",
+            "static__technology",
+        )
+    )
+
+
+def test_tft_profile_is_rejected_when_native_static_delivery_is_not_selected():
+    config = config_daily()
+    config["model"]["model"] = "TemporalFusionTransformer"
+    with pytest.raises(TimeSeriesExperimentError, match="native_static delivery"):
+        validate_experiment_frame(frame_daily(), config)
+
+
+def test_chronos_profile_rejects_native_static_delivery():
+    config = config_daily()
+    config["covariates"]["known"]["static_metadata"]["delivery_mode"] = "native_static"
+    with pytest.raises(TimeSeriesExperimentError, match="time_expanded_known"):
+        validate_experiment_frame(frame_daily(), config)
+
+
+def test_tft_profile_yaml_matches_autogluon_16_model_contract():
+    project_root = Path(__file__).resolve().parents[1]
+    config = yaml.safe_load(
+        (project_root / "configs" / "experiment_daily_mwh_autogluon_tft.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert config["model"]["model"] == "TemporalFusionTransformer"
+    assert config["covariates"]["known"]["static_metadata"]["delivery_mode"] == "native_static"
+    params = config["model"]["hyperparameters"]["TemporalFusionTransformer"]
+    assert params["max_epochs"] == 30
+    assert params["lr"] == pytest.approx(0.0005)
+    assert "epochs" not in params
+    assert "learning_rate" not in params
