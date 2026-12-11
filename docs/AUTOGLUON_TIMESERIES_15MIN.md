@@ -17,7 +17,7 @@ El perfil compara dos variantes de la misma familia:
 | Chronos-2 ZeroShot | Preentrenado, sin fine-tuning | Referencia transferida |
 | Chronos-2 LoRA | Fine-tuning LoRA de 300 pasos, batch 8 | Adaptación al perfil del SEIN |
 
-AutoGluon usa los resultados de validación interna para seleccionar el mejor candidato y habilita `WeightedEnsemble`. El runner predice con `predictor.model_best`, sin forzar el nombre de una variante. El perfil registra el candidato ganador, las variantes y cualquier modelo de ensemble. Se usa una ventana interna de validación para contener el coste; el holdout terminal permanece externo y nunca entra en `fit`.
+AutoGluon usa los resultados de validación interna para seleccionar el mejor candidato y habilita `WeightedEnsemble`. El candidato LoRA se omite automáticamente salvo que el panel de entrenamiento contenga más de 100 series y una mediana histórica superior a 288 intervalos (tres horizontes de 96 pasos); de lo contrario se conserva Chronos-2 ZeroShot. El runner predice con `predictor.model_best`, sin forzar el nombre de una variante. El perfil registra el candidato ganador, las variantes y cualquier modelo de ensemble. Se usa una ventana interna de validación para contener el coste; el holdout terminal permanece externo y nunca entra en `fit`.
 
 La ejecución es CUDA-only: ambos candidatos deben declarar `device: cuda`. CPU fallback no está permitido.
 
@@ -49,3 +49,5 @@ Desde PowerShell:
 
 El runner crea un directorio único bajo `outputs/` con `predictor/`, `holdout_forecasts.csv`, `autogluon_leaderboard.csv` (cuando AutoGluon lo devuelve) y `run_manifest.json`. El leaderboard incluye candidatos y, si se creó, WeightedEnsemble. Las métricas del holdout son diagnósticos predictivos, no demuestran valor hidrológico incremental sin comparación con baselines ni autorizan trasladar resultados del perfil MW al target diario MWh.
 
+
+La compuerta de elegibilidad de fine-tuning se basa en la recomendación del proveedor de disponer de un número razonable de series (por ejemplo, más de 100) y una mediana histórica mayor que tres veces el horizonte. Véase la [guía oficial de Chronos-2](https://auto.gluon.ai/stable/tutorials/timeseries/forecasting-chronos.html). La omisión de LoRA no bloquea el modelo zero-shot.

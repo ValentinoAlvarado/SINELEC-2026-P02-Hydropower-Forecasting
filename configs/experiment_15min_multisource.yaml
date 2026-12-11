@@ -132,6 +132,10 @@ model:
   enable_ensemble: true
   num_val_windows: 1
   prediction_model: best
+  fine_tuning_eligibility:
+    enabled: true
+    minimum_item_count_exclusive: 100
+    minimum_median_history_multiple: 3
   hyperparameters:
     Chronos2:
       - device: cuda

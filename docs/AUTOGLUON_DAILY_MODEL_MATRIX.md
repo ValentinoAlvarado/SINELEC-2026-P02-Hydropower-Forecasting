@@ -79,7 +79,7 @@ The profiles and CLIs are executable, but profile configuration is not training 
 
 ## 7. AutoGluon candidate selection
 
-Chronos-2 compares a zero-shot candidate against a LoRA fine-tuned candidate (300 update steps, batch size 8). TFT compares a compact baseline configuration against a wider, more regularized configuration. All variants must explicitly satisfy the CUDA contract; candidate suffixes are unique so that AutoGluon stores distinguishable model artifacts.
+Chronos-2 compares a zero-shot candidate against a LoRA fine-tuned candidate (300 update steps, batch size 8) only when the approved training panel contains more than 100 series and median history exceeds three times the prediction horizon. Otherwise the runner removes the LoRA candidate before `fit` and preserves the zero-shot path. This is a conservative data-sufficiency guard based on the AutoGluon Chronos-2 guidance; it is not a scientific approval gate. TFT compares a compact baseline configuration against a wider, more regularized configuration. All variants must explicitly satisfy the CUDA contract; candidate suffixes are unique so that AutoGluon stores distinguishable model artifacts.
 
 `num_val_windows: 1` preserves one internal chronological validation window for AutoGluon's candidate scoring and weighted ensemble. The final terminal holdout used for P02 metrics remains outside `fit`. The runner calls `predict` without a model override and persists `predictor.model_best`, so it does not silently discard the WeightedEnsemble when that model wins validation.
 
@@ -88,3 +88,5 @@ This is model selection within each architecture profile, not a claim that Chron
 Provider API references:
 - Hyperparameter variants, validation windows, and weighted ensembles: https://auto.gluon.ai/stable/api/autogluon.timeseries.TimeSeriesPredictor.fit.html
 - Chronos-2 zero-shot and LoRA variants: https://auto.gluon.ai/stable/tutorials/timeseries/forecasting-chronos.html
+
+The Chronos-2 fine-tuning thresholds follow the provider's guidance to fine-tune only when there are a reasonable number of series (for example, more than 100) and the median history is longer than three times the prediction length: https://auto.gluon.ai/stable/tutorials/timeseries/forecasting-chronos.html.

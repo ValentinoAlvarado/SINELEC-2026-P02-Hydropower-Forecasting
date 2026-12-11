@@ -15,6 +15,7 @@ from hydropower_forecasting.models.timeseries_trainer import (
     _require_cuda,
     _resolve_model_hyperparameters,
     aggregate_required_horizon_statuses,
+    _apply_chronos_finetuning_eligibility,
     is_common_horizon_support_error,
     predeclared_horizons,
     quality_control_panel,
@@ -251,6 +252,74 @@ def test_cuda_preflight_accepts_one_visible_cuda_device():
         (["FAIL", "BLOCKED"], "FAIL"),
     ],
 )
+def _eligibility_frame(series_count: int, history_steps: int) -> pd.DataFrame:
+    return pd.DataFrame({
+        "entity_id": [
+            f"plant_{entity:03d}"
+            for entity in range(series_count)
+            for _ in range(history_steps)
+        ]
+    })
+
+
+def _chronos_candidate_parameters() -> dict:
+    return {
+        "Chronos2": [
+            {"device": "cuda", "fine_tune": False, "ag_args": {"name_suffix": "ZeroShot"}},
+            {
+                "device": "cuda",
+                "fine_tune": True,
+                "fine_tune_mode": "lora",
+                "ag_args": {"name_suffix": "LoRA"},
+            },
+        ]
+    }
+
+
+def test_chronos_lora_is_skipped_when_series_count_is_not_above_100():
+    candidates = _chronos_candidate_parameters()
+    filtered, report = _apply_chronos_finetuning_eligibility(
+        "Chronos2", candidates,
+        _eligibility_frame(series_count=100, history_steps=400),
+        prediction_length=96,
+        policy={"enabled": True, "minimum_item_count_exclusive": 100,
+                "minimum_median_history_multiple": 3},
+    )
+    assert report["status"] == "FINE_TUNING_SKIPPED_INSUFFICIENT_DATA"
+    assert len(filtered["Chronos2"]) == 1
+    assert filtered["Chronos2"][0]["ag_args"]["name_suffix"] == "ZeroShot"
+    assert report["skipped_candidates"][0]["candidate"] == "LoRA"
+    assert "series_count_not_above_100" in report["skipped_candidates"][0]["reason"]
+
+
+def test_chronos_lora_is_skipped_when_median_history_is_not_above_three_horizons():
+    candidates = _chronos_candidate_parameters()
+    filtered, report = _apply_chronos_finetuning_eligibility(
+        "Chronos2", candidates,
+        _eligibility_frame(series_count=101, history_steps=288),
+        prediction_length=96,
+        policy={"enabled": True, "minimum_item_count_exclusive": 100,
+                "minimum_median_history_multiple": 3},
+    )
+    assert report["status"] == "FINE_TUNING_SKIPPED_INSUFFICIENT_DATA"
+    assert len(filtered["Chronos2"]) == 1
+    assert "median_history_not_above_288_steps" in report["skipped_candidates"][0]["reason"]
+
+
+def test_chronos_lora_is_retained_when_series_and_history_thresholds_pass():
+    candidates = _chronos_candidate_parameters()
+    filtered, report = _apply_chronos_finetuning_eligibility(
+        "Chronos2", candidates,
+        _eligibility_frame(series_count=101, history_steps=289),
+        prediction_length=96,
+        policy={"enabled": True, "minimum_item_count_exclusive": 100,
+                "minimum_median_history_multiple": 3},
+    )
+    assert report["status"] == "ELIGIBLE"
+    assert len(filtered["Chronos2"]) == 2
+    assert report["active_candidate_count"] == 2
+
+
 def test_required_horizon_status_aggregation_preserves_hold_blocked_and_fail(
     statuses, expected
 ):

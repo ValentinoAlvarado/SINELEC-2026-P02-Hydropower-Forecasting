@@ -201,6 +201,118 @@ def _resolve_model_hyperparameters(
     return {model_name: candidates}
 
 
+def _apply_chronos_finetuning_eligibility(
+    model_name: str,
+    hyperparameters: dict[str, list[dict[str, Any]]],
+    training_frame: pd.DataFrame,
+    prediction_length: int,
+    policy: dict[str, Any],
+    *,
+    entity_column: str = ID_COLUMN,
+) -> tuple[dict[str, list[dict[str, Any]]], dict[str, Any]]:
+    """Skip Chronos-2 fine-tuning when the panel is too small for stable adaptation.
+
+    AutoGluon recommends fine-tuning Chronos-2 only when there are more than
+    100 series and the median history is longer than 3 * prediction_length.
+    The zero-shot candidate remains active when either condition is unmet.
+    """
+    candidates = list(hyperparameters.get(model_name, []))
+    fine_tuned = [
+        candidate for candidate in candidates if bool(candidate.get("fine_tune", False))
+    ]
+    if model_name != "Chronos2" or not fine_tuned:
+        return hyperparameters, {
+            "status": "NOT_APPLICABLE",
+            "configured_candidate_count": len(candidates),
+            "active_candidate_count": len(candidates),
+            "skipped_candidates": [],
+        }
+    if not isinstance(policy, dict):
+        raise TimeSeriesExperimentError("model.fine_tuning_eligibility must be a mapping.")
+    if not policy.get("enabled", True):
+        return hyperparameters, {
+            "status": "DISABLED_BY_CONFIGURATION",
+            "configured_candidate_count": len(candidates),
+            "active_candidate_count": len(candidates),
+            "skipped_candidates": [],
+        }
+    if entity_column not in training_frame:
+        raise TimeSeriesExperimentError(
+            f"Fine-tuning eligibility requires the {entity_column!r} column."
+        )
+
+    minimum_items = policy.get("minimum_item_count_exclusive", 100)
+    history_multiple = policy.get("minimum_median_history_multiple", 3)
+    if (
+        not isinstance(minimum_items, int)
+        or isinstance(minimum_items, bool)
+        or minimum_items < 1
+    ):
+        raise TimeSeriesExperimentError(
+            "fine_tuning_eligibility.minimum_item_count_exclusive must be a positive integer."
+        )
+    try:
+        history_multiple = float(history_multiple)
+    except (TypeError, ValueError) as exc:
+        raise TimeSeriesExperimentError(
+            "fine_tuning_eligibility.minimum_median_history_multiple must be positive."
+        ) from exc
+    if not math.isfinite(history_multiple) or history_multiple <= 0:
+        raise TimeSeriesExperimentError(
+            "fine_tuning_eligibility.minimum_median_history_multiple must be positive."
+        )
+
+    counts = training_frame.groupby(entity_column, sort=False).size()
+    series_count = int(counts.size)
+    median_history = float(counts.median()) if not counts.empty else 0.0
+    minimum_history_steps = history_multiple * prediction_length
+    enough_series = series_count > minimum_items
+    enough_history = median_history > minimum_history_steps
+    reasons = []
+    if not enough_series:
+        reasons.append(f"series_count_not_above_{minimum_items}")
+    if not enough_history:
+        reasons.append(f"median_history_not_above_{minimum_history_steps:g}_steps")
+
+    if enough_series and enough_history:
+        return hyperparameters, {
+            "status": "ELIGIBLE",
+            "series_count": series_count,
+            "median_history_steps": median_history,
+            "minimum_item_count_exclusive": minimum_items,
+            "minimum_median_history_steps_exclusive": minimum_history_steps,
+            "configured_candidate_count": len(candidates),
+            "active_candidate_count": len(candidates),
+            "skipped_candidates": [],
+        }
+
+    skipped = []
+    active = []
+    for index, candidate in enumerate(candidates, start=1):
+        if candidate.get("fine_tune", False):
+            suffix = candidate.get("ag_args", {}).get("name_suffix")
+            skipped.append({
+                "candidate": str(suffix or f"{model_name}_{index}"),
+                "reason": reasons,
+            })
+        else:
+            active.append(candidate)
+    if not active:
+        raise TimeSeriesExperimentError(
+            "Chronos-2 fine-tuning is ineligible and no zero-shot candidate remains."
+        )
+    return {**hyperparameters, model_name: active}, {
+        "status": "FINE_TUNING_SKIPPED_INSUFFICIENT_DATA",
+        "series_count": series_count,
+        "median_history_steps": median_history,
+        "minimum_item_count_exclusive": minimum_items,
+        "minimum_median_history_steps_exclusive": minimum_history_steps,
+        "configured_candidate_count": len(candidates),
+        "active_candidate_count": len(active),
+        "skipped_candidates": skipped,
+    }
+
+
 def _require_aware_timestamps(frame: pd.DataFrame, columns: list[str]) -> None:
     for column in columns:
         if column not in frame:
@@ -1723,6 +1835,14 @@ def run_experiment(
 
     model_config = config["model"]
     hyperparameters = _resolve_model_hyperparameters(model_config, model_name)
+    configured_variant_count = len(hyperparameters[model_name])
+    hyperparameters, candidate_filter_report = _apply_chronos_finetuning_eligibility(
+        model_name,
+        hyperparameters,
+        train,
+        horizon,
+        model_config.get("fine_tuning_eligibility", {}),
+    )
     enable_ensemble = model_config.get("enable_ensemble", True)
     if not isinstance(enable_ensemble, bool):
         raise TimeSeriesExperimentError("model.enable_ensemble must be boolean.")
@@ -1944,7 +2064,9 @@ def run_experiment(
         "model": model_name,
         "models": fitted_models,
         "best_model": best_model_name,
-        "model_hyperparameter_variant_count": len(hyperparameters[model_name]),
+        "model_hyperparameter_variant_count": configured_variant_count,
+        "model_hyperparameter_active_variant_count": len(hyperparameters[model_name]),
+        "model_candidate_filter": candidate_filter_report,
         "enable_ensemble": enable_ensemble,
         "num_val_windows": num_val_windows,
         "weighted_ensemble_models": [
