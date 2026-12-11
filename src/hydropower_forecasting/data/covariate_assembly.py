@@ -64,10 +64,10 @@ def attach_past_observation_table(
     spec: SourceSpec,
 ) -> tuple[pd.DataFrame, dict]:
     """As-of join retrospective measurements using event and availability times."""
-    required = {"entity_id", "forecast_origin"}
+    keys = tuple(spec.key_columns)
+    required = set(keys) | {"forecast_origin"}
     if missing := required - set(origins.columns):
         raise CovariateAssemblyError(f"Origins missing columns: {sorted(missing)}.")
-    keys = tuple(spec.key_columns)
     if not keys or not set(keys).issubset(origins.columns):
         raise CovariateAssemblyError(f"Origins missing join keys: {list(keys)}.")
     source_required = set(keys) | {"event_time", "available_at", *spec.value_columns}
@@ -146,10 +146,13 @@ def attach_past_observation_table(
                     f"{spec.source_id}: selected observation has event_time after forecast_origin; "
                     "forecast products belong in future_vintages."
                 )
-            selected_rows += int(joined[f"{spec.source_id}__available_at"].notna().sum())
-        joined[f"{spec.source_id}__event_age_hours"] = (
+        event_age = (
             joined["forecast_origin"] - joined[f"{spec.source_id}__event_time"]
-        ).dt.total_seconds() / 3600.0
+        )
+        stale_event = event_age > tolerance
+        joined.loc[stale_event, list(value_names.values())] = pd.NA
+        selected_rows += int((joined[f"{spec.source_id}__available_at"].notna() & ~stale_event).sum())
+        joined[f"{spec.source_id}__event_age_hours"] = event_age.dt.total_seconds() / 3600.0
         joined[f"{spec.source_id}__availability_age_hours"] = (
             joined["forecast_origin"] - joined[f"{spec.source_id}__available_at"]
         ).dt.total_seconds() / 3600.0
