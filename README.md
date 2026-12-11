@@ -222,21 +222,42 @@ Los informes quedan en `outputs/multisource_inventory_audit/`. La auditoría no 
 Los módulos `data.processing`, `models.forecast`, `metrics` y `evaluation.walk_forward` son importables desde el paquete. La evaluación walk-forward disponible es de un paso y una entidad por llamada; no sustituye todavía un protocolo multi-central con features hidrológicas causalmente alineadas. Las métricas normalizadas quedan nulas si no se proporciona un denominador verificado y compatible con la unidad del target.
 
 
-## AutoGluon Tabular — CUDA-only
+## AutoGluon TimeSeries — modelo diario principal
 
-La integración usa `autogluon.tabular==1.6.3` y el estimador PyTorch `NN_TORCH`. El entrenamiento probabilístico exige CUDA y `num_gpus=1`; LightGBM y cualquier estimador CPU están prohibidos en esta ruta. La configuración define siete cuantiles y `pinball_loss`.
+El target principal del paper es `generation_energy_mwh` en MWh/día, frecuencia `1D`, zona `America/Lima`. La ruta de forecasting principal usa `autogluon.timeseries==1.6.3` y `TimeSeriesPredictor`, con dos perfiles comparables:
 
-El trainer comprueba que AutoGluon ajustó un modelo `NeuralNetTorch` y que la memoria CUDA asignada aumentó durante `fit`. Cada predictor persiste `cuda_training_audit.json` con dispositivo, versiones, modelo y memoria GPU observada. Si CUDA no está disponible o no hay evidencia de asignación GPU, la ejecución falla cerrada.
+- **Chronos-2:** past covariates + known future covariates; static metadata solo se expande a known covariates después de validar vintage y vigencia.
+- **TemporalFusionTransformer (TFT):** past + known covariates y `TimeSeriesDataFrame.static_features` nativas para características estáticas verificadas.
 
-Instalación y ejecución:
+Los horizontes principales D+1, D+3 y D+7 se ejecutan secuencialmente con un mismo origen/holdout. D+14 es opcional y se omite si el panel no sostiene una ventana común. Las salidas incluyen predicciones cuantílicas, métricas, leaderboard cuando esté disponible, predictor persistido y manifiestos SHA-256. Corridas completas con hashes/modelo/horizonte idénticos se reutilizan; `--force` solicita un nuevo ajuste.
+
+**Notebook 03 no entrena por defecto.** Primero ejecuta los controles de disponibilidad multisource, runtime/CUDA/RAM y calidad del panel diario. El entrenamiento solo se habilita cuando todas las compuertas científicas del target y las fuentes pasan. No se promueven los candidatos COES/SICOES actuales a Gold por el mero hecho de disponer de un archivo.
+
+Instalación en Windows / PowerShell:
 
 ```powershell
-uv sync --python .\.venv\Scripts\python.exe --extra dev --extra autogluon --extra torch
-.\.venv\Scripts\python.exe -m pytest -v
-.\.venv\Scripts\python.exe scripts/train_autogluon.py --config configs/autogluon.yaml
+uv sync --python .\\.venv\\Scripts\\python.exe --extra dev --extra autogluon-timeseries
+.\\.venv\\Scripts\\python.exe -m pip check
+.\\.venv\\Scripts\\python.exe -c "import torch; from autogluon.timeseries import TimeSeriesPredictor; print(torch.__version__, torch.version.cuda, torch.cuda.is_available())"
+.\\.venv\\Scripts\\python.exe scripts/audit_autogluon_runtime.py --config configs/experiment_daily_mwh_autogluon.yaml
 ```
 
-La validación interna es cronológica y queda dentro del train externo; se deshabilitan bagging y stacking aleatorios. La prueba real usa un fixture sintético solo para verificar el motor, no representa resultados del SEIN. El entrenamiento empírico permanece en `HOLD/BLOCKED` hasta aprobar fuentes, semántica, unidades, licencias, disponibilidad temporal y cohorte de centrales. Véase [docs/AUTOGLUON_INTEGRATION.md](docs/AUTOGLUON_INTEGRATION.md) y [docs/CUDA_ONLY_TRAINING.md](docs/CUDA_ONLY_TRAINING.md).
+Ejecución de los controles diarios desde la raíz del repositorio:
+
+```powershell
+.\\.venv\\Scripts\\python.exe scripts/audit_multisource_readiness.py
+.\\.venv\\Scripts\\python.exe scripts/audit_autogluon_daily_panel.py --config configs/experiment_daily_mwh_autogluon.yaml
+.\\.venv\\Scripts\\python.exe scripts/audit_autogluon_daily_panel.py --config configs/experiment_daily_mwh_autogluon_tft.yaml
+```
+
+El entrenador bloquea el ajuste si la RAM o VRAM libres están por debajo de los umbrales YAML. El control de runtime no sustituye la autorización científica.
+
+## AutoGluon Tabular — rutas auxiliares
+
+AutoGluon Tabular permanece disponible para experimentos auxiliares que tengan un contrato tabular propio, por ejemplo el proxy independiente de despacho CDispatch. No sustituye al modelo principal de forecasting diario de energía ni debe presentarse como el modelo hidrológico multivariante P02. Véase [docs/AUTOGLUON_INTEGRATION.md](docs/AUTOGLUON_INTEGRATION.md).
+
+Matriz de modelos, covariables, static features, CLIs y gates: [docs/AUTOGLUON_DAILY_MODEL_MATRIX.md](docs/AUTOGLUON_DAILY_MODEL_MATRIX.md).
+
 ## Arquitectura
 - `src/`: lógica reusable.
 - `scripts/`: puntos de entrada.
