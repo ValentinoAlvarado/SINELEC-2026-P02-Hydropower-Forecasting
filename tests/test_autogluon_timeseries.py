@@ -12,6 +12,7 @@ from hydropower_forecasting.models.timeseries_trainer import (
     _annotate_and_select_horizon_lead,
     _build_native_static_feature_table,
     _select_common_origin_holdout,
+    _require_cuda,
     is_common_horizon_support_error,
     predeclared_horizons,
     quality_control_panel,
@@ -189,6 +190,53 @@ def frame_daily() -> pd.DataFrame:
             "ana_hydrology_daily__available_at": interval_start - pd.Timedelta(hours=1),
         }
     )
+
+
+class _CudaUnavailable:
+    @staticmethod
+    def is_available() -> bool:
+        return False
+
+    @staticmethod
+    def device_count() -> int:
+        return 0
+
+
+class _CudaDeviceNotEnumerated:
+    @staticmethod
+    def is_available() -> bool:
+        return True
+
+    @staticmethod
+    def device_count() -> int:
+        return 0
+
+
+class _TorchRuntime:
+    def __init__(self, cuda) -> None:
+        self.cuda = cuda
+
+
+@pytest.mark.parametrize("cuda_runtime", [_CudaUnavailable(), _CudaDeviceNotEnumerated()])
+def test_cuda_preflight_fails_closed_with_model_specific_diagnostic(cuda_runtime):
+    with pytest.raises(
+        TimeSeriesExperimentError,
+        match=r"CUDA-only AutoGluon TimeSeries experiment \(TemporalFusionTransformer\)",
+    ):
+        _require_cuda(_TorchRuntime(cuda_runtime), "TemporalFusionTransformer")
+
+
+def test_cuda_preflight_accepts_one_visible_cuda_device():
+    class _CudaReady:
+        @staticmethod
+        def is_available() -> bool:
+            return True
+
+        @staticmethod
+        def device_count() -> int:
+            return 1
+
+    _require_cuda(_TorchRuntime(_CudaReady()), "Chronos2")
 
 
 def test_accepts_explicit_past_and_generated_known_covariates_for_15min_mw():

@@ -34,6 +34,16 @@ class TimeSeriesExperimentError(ValueError):
     """Scientific or data contract violation."""
 
 
+def _require_cuda(torch_module: Any, model_name: str) -> None:
+    """Fail closed with a model-specific diagnostic when CUDA is unavailable."""
+    cuda = getattr(torch_module, "cuda", None)
+    if cuda is None or not cuda.is_available() or int(cuda.device_count()) < 1:
+        raise TimeSeriesExperimentError(
+            f"CUDA-only AutoGluon TimeSeries experiment ({model_name}) "
+            "blocked: no CUDA GPU is visible."
+        )
+
+
 def _available_physical_ram_bytes() -> int | None:
     """Return currently available physical RAM without requiring psutil."""
     if os.name == "nt":
@@ -1343,7 +1353,7 @@ def run_experiment(
     *,
     force: bool = False,
 ) -> dict[str, Any]:
-    """Fit one Chronos-2 target profile with a common-origin chronological holdout."""
+    """Fit one AutoGluon-TimeSeries profile with a common-origin chronological holdout."""
     started = time.monotonic()
     config_path = Path(config_path).resolve()
     config = load_config(config_path)
@@ -1556,11 +1566,7 @@ def run_experiment(
         raise TimeSeriesExperimentError(
             "AutoGluon-TimeSeries is missing. Install the autogluon-timeseries extra."
         ) from exc
-    if not torch.cuda.is_available() or torch.cuda.device_count() < 1:
-        raise TimeSeriesExperimentError(
-            f"CUDA-only AutoGluon TimeSeries experiment ({model_config.get('model')}) "
-            "blocked: no CUDA GPU is visible."
-        )
+    _require_cuda(torch, model_name)
 
     runtime_config = config.get("runtime", {})
     minimum_free_ram = float(runtime_config.get("minimum_free_ram_gib", 2.5))
@@ -1760,7 +1766,7 @@ def run_experiment(
     )
     if len(predictions) != len(actual):
         raise TimeSeriesExperimentError(
-            "Chronos2 forecast rows do not align one-to-one with holdout targets."
+            f"{model_name} forecast rows do not align one-to-one with holdout targets."
         )
     predictions, evaluated_predictions = _annotate_and_select_horizon_lead(
         predictions,
@@ -1772,7 +1778,9 @@ def run_experiment(
     actual_values = evaluated_predictions[target].to_numpy(dtype=float)
     quantile_frame = evaluated_predictions[[f"{q:g}" for q in quantiles]].copy()
     if not np.isfinite(quantile_frame.to_numpy(dtype=float)).all():
-        raise TimeSeriesExperimentError("Chronos2 returned non-finite quantile predictions.")
+        raise TimeSeriesExperimentError(
+            f"{model_name} returned non-finite quantile predictions."
+        )
     metrics = _interval_metrics(actual_values, quantile_frame, quantiles, unit)
 
     torch.cuda.synchronize()
@@ -1780,7 +1788,7 @@ def run_experiment(
     peak_allocated = int(torch.cuda.max_memory_allocated())
     if max(allocated_after, peak_allocated) <= allocated_before:
         raise TimeSeriesExperimentError(
-            "Chronos2 CUDA execution was not evidenced by an increase in allocated GPU memory."
+            f"{model_name} CUDA execution was not evidenced by an increase in allocated GPU memory."
         )
 
     predictions_path = output / "holdout_forecasts.csv"
