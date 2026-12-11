@@ -33,6 +33,19 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--minimum-spatial-coverage", type=float, default=0.95)
     parser.add_argument("--output-dir", type=Path)
+    parser.add_argument("--time-coordinate", help="Exact NetCDF time coordinate/dimension name.")
+    parser.add_argument("--latitude-coordinate", help="Exact NetCDF latitude coordinate name.")
+    parser.add_argument("--longitude-coordinate", help="Exact NetCDF longitude coordinate name.")
+    parser.add_argument(
+        "--use-manifest-daily-time-fallback",
+        action="store_true",
+        help="Explicitly use PISCOp manifest start/end/count when its Z1 axis lacks CF time units; output remains HOLD.",
+    )
+    parser.add_argument(
+        "--allow-unverified-license-candidate-silver",
+        action="store_true",
+        help="Permit internal candidate Silver under an inferred/unverified PISCOp licence; never authorizes Gold/training/redistribution.",
+    )
     args = parser.parse_args(argv)
     if not args.manifest and not args.manifest_dir:
         default_dir = {
@@ -44,7 +57,13 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.inspect:
             result = inspect_gridded_inputs(
-                args.source_type, args.manifest or None, args.manifest_dir or None, ROOT
+                args.source_type,
+                args.manifest or None,
+                args.manifest_dir or None,
+                ROOT,
+                time_coordinate=args.time_coordinate,
+                latitude_coordinate=args.latitude_coordinate,
+                longitude_coordinate=args.longitude_coordinate,
             )
         else:
             if args.aoi is None or not args.variable or not args.temporal_mode:
@@ -59,6 +78,11 @@ def main(argv: list[str] | None = None) -> int:
                 output_dir=args.output_dir,
                 repo_root=ROOT,
                 minimum_spatial_coverage=args.minimum_spatial_coverage,
+                time_coordinate=args.time_coordinate,
+                latitude_coordinate=args.latitude_coordinate,
+                longitude_coordinate=args.longitude_coordinate,
+                allow_manifest_daily_time_fallback=args.use_manifest_daily_time_fallback,
+                allow_unverified_license_candidate_silver=args.allow_unverified_license_candidate_silver,
             )
     except Exception as exc:
         print(
