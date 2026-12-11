@@ -24,7 +24,8 @@ Por tanto, `panel_eligible=false` no significa que el archivo no se haya adquiri
 | PISCOp v3.0 | 48423494447 | 16343399337 | 1.57 GB | NetCDF original de precipitación; unidad declarada mm; 16,436 pasos diarios; periodo declarado 1981–2025. |
 | PISCO-ARNOVIC v1.1 | 48423494447 | 16342702670 | 904.7 MB | NetCDF de caudal modelado y GeoPackages de ríos/cuencas; 16,436 pasos temporales; 11,913 COMID; unidad declarada m³/s. |
 | SENAMHI WFS station inventory | 48423494447 | 16343359614 | 11.2 MB | 5,343 features geoespaciales de inventario distribuidos en capas WFS; catálogo CSV y capabilities XML. |
-| COES central acquisition plan | 48542732801 | 16404408795 | 19.2 MB | Originales y extracción de fichas técnicas; inventario COES, perfiles SICOES, catálogos ANA/SENAMHI y plan por central. |
+| COES central acquisition plan (baseline) | 48542732801 | 16404408795 | 19.2 MB | Originales y extracción de fichas técnicas; inventario COES, perfiles SICOES, catálogos ANA/SENAMHI y plan por central. |
+| COES central acquisition plan (Pfafstetter restored) | 48724413658 | 16491824054 | 82.8 MB | 77 fichas de central; 156 fichas/unidades; 5,100 perfiles SICOES; 2,266 candidatas ANA; 5,343 SENAMHI; 231 AOI Pfafstetter cargadas; 462 requisitos y 170 candidatos. |
 
 Ejecuciones: [adquisición hidrometeorológica paralela del 9 de diciembre](https://github.com/ValentinoAlvarado/SINELEC-2026-P02-Hydropower-Forecasting/actions/runs/48423494447) · [adquisición hidrometeorológica renovada del 11 de diciembre](https://github.com/ValentinoAlvarado/SINELEC-2026-P02-Hydropower-Forecasting/actions/runs/48723265189) · [plan por central del 10 de diciembre](https://github.com/ValentinoAlvarado/SINELEC-2026-P02-Hydropower-Forecasting/actions/runs/48542732801).
 
@@ -93,6 +94,22 @@ La cobertura proviene del diccionario recalculado contra el wide de 77 centrales
 El run 48542732801 restauró las fichas y SICOES, pero no restauró el artefacto Pfafstetter del run hidrometeorológico. Por eso el plan produjo `ana_pfafstetter_basin_aoi_rows=0`, pese a que el catálogo de 462 features ya existía en el artefacto 16343901949. El workflow central llamaba además al endpoint geosnirh antiguo, que agotó timeout.
 
 La corrección en esta rama hace que el workflow central localice el último run público hidrometeorológico exitoso, descargue su artefacto ANA Pfafstetter, restaure el catálogo y sus originales, y solo llame al adquiridor IDEP si el catálogo no está presente. También aumenta a 30 días la retención de los cuatro artefactos del workflow público en las próximas ejecuciones.
+
+
+### Ejecución de integración central del 11 de diciembre
+
+El run [#48724413658](https://github.com/ValentinoAlvarado/SINELEC-2026-P02-Hydropower-Forecasting/actions/runs/48724413658) restauró el artefacto público Pfafstetter y los inventarios ANA/SENAMHI del plan central anterior. Su artefacto `16491824054` se subió correctamente (82,802,336 bytes; vence 10-ene-2027).
+
+El manifiesto del plan confirma:
+
+- 231 AOI candidatos Pfafstetter cargados, 231 códigos hidrográficos.
+- 77 centrales y 462 requisitos de series.
+- 170 candidatos de fuente.
+- 5,100 perfiles SICOES de 170 puntos.
+- 2,266 candidatos de estación ANA y 5,343 elementos de inventario SENAMHI.
+- **0 centrales con AOI de cuenca asignada**, **0 filas de crosswalk institucional validadas** y **0 centrales con enlaces validados**.
+
+La ejecución terminó con conclusión `cancelled` porque una modificación posterior del workflow canceló la re-adquisición opcional de fichas; sin embargo, los pasos de extracción, construcción del plan, resumen y subida del artefacto finalizaron correctamente. Este artefacto acredita la restauración del Pfafstetter y el recálculo del plan, no una validación de cuenca–central.
 
 ## 5. Próximo trabajo: integración, no redescarga
 
