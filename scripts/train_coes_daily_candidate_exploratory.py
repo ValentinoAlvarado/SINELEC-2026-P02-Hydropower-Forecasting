@@ -29,19 +29,15 @@ ID = "source_series_id"
 DATE = "date"
 HORIZONS_DEFAULT = (1, 3, 7)
 NUMERIC_FEATURES = [
+    # Minimal supervised-tabular history: latest value, weekly seasonal anchor,
+    # and one trailing level statistic. Longer nested windows are deliberately omitted.
     "lag_1d",
     "lag_7d",
-    "lag_14d",
-    "lag_28d",
     "rolling_mean_7d",
-    "rolling_mean_14d",
-    "rolling_mean_28d",
     "target_day_of_week_sin",
     "target_day_of_week_cos",
     "target_day_of_year_sin",
     "target_day_of_year_cos",
-    "target_month_sin",
-    "target_month_cos",
 ]
 CATEGORICAL_FEATURES = [ID]
 
@@ -132,33 +128,24 @@ def build_direct_horizon_examples(
         calendar = pd.date_range(indexed.index.min(), indexed.index.max(), freq="D")
         values = indexed.reindex(calendar).to_numpy(dtype=float)
 
-        for target_index in range(29 + horizon_days, len(calendar)):
+        for target_index in range(7 + horizon_days, len(calendar)):
             origin_index = target_index - horizon_days
             # Origin is at the start of origin_index's day. Do not use that day's
             # target because a complete daily value is not available at midnight.
             last_observed = origin_index - 1
             lag_1 = values[last_observed]
             lag_7 = values[last_observed - 6]
-            lag_14 = values[last_observed - 13]
-            lag_28 = values[last_observed - 27]
             rolling_7 = values[last_observed - 6:last_observed + 1]
-            rolling_14 = values[last_observed - 13:last_observed + 1]
-            rolling_28 = values[last_observed - 27:last_observed + 1]
             actual = values[target_index]
-            required_values = np.concatenate([
-                np.asarray([lag_1, lag_7, lag_14, lag_28, actual]),
-                rolling_7,
-                rolling_14,
-                rolling_28,
-            ])
-            if not np.isfinite(required_values).all():
+            # The 7-day window already contains lag_1 and lag_7. Test completeness
+            # once instead of separately checking nested 14/28-day windows.
+            if not np.isfinite(rolling_7).all() or not np.isfinite(actual):
                 continue
 
             target_date = calendar[target_index]
             origin_date = calendar[origin_index]
             day_of_week = float(target_date.dayofweek)
             day_of_year = float(target_date.dayofyear - 1)
-            month_fraction = float(target_date.month - 1) / 12.0
             doy_fraction = day_of_year / 365.2425
             records.append({
                 ID: str(series_id),
@@ -167,17 +154,11 @@ def build_direct_horizon_examples(
                 "horizon_days": int(horizon_days),
                 "lag_1d": float(lag_1),
                 "lag_7d": float(lag_7),
-                "lag_14d": float(lag_14),
-                "lag_28d": float(lag_28),
                 "rolling_mean_7d": float(np.mean(rolling_7)),
-                "rolling_mean_14d": float(np.mean(rolling_14)),
-                "rolling_mean_28d": float(np.mean(rolling_28)),
                 "target_day_of_week_sin": float(np.sin(2 * np.pi * day_of_week / 7)),
                 "target_day_of_week_cos": float(np.cos(2 * np.pi * day_of_week / 7)),
                 "target_day_of_year_sin": float(np.sin(2 * np.pi * doy_fraction)),
                 "target_day_of_year_cos": float(np.cos(2 * np.pi * doy_fraction)),
-                "target_month_sin": float(np.sin(2 * np.pi * month_fraction)),
-                "target_month_cos": float(np.cos(2 * np.pi * month_fraction)),
                 "persistence_lag_1": float(lag_1),
                 "seasonal_naive_lag_7": float(lag_7),
                 TARGET: float(actual),
