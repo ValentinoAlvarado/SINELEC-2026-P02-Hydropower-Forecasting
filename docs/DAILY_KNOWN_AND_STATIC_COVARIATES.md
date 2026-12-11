@@ -23,6 +23,8 @@ El generador `build_daily_known_covariates` crea estas columnas para cualquier g
 
 El generador no consulta observaciones. La grilla de entrada debe incluir todos los timestamps futuros del horizonte. Exige timestamp timezone-aware a medianoche local y claves `entity_id/timestamp` únicas.
 
+El perfil diario de AutoGluon selecciona solo el par semanal y el par anual (cuatro columnas). `calendar__month_sin/cos` se omite porque repite una representación anual; `calendar__is_weekend` se omite porque se deriva del día de semana. La utilidad puede seguir generando las siete columnas para otros experimentos, pero no todas se pasan al baseline.
+
 ### Candidatas futuras deshabilitadas
 
 NWP, pronóstico de caudal, despacho planificado, indisponibilidad planificada y liberación planificada solo se habilitarán cuando se conserve la vintage completa: `issue_time`, `available_at`, `valid_time` y referencia de fuente. Debe cumplirse `issue_time <= forecast_origin`, `available_at <= forecast_origin` y `valid_time == target_timestamp`.
@@ -39,7 +41,7 @@ El registro estático conserva una fila por `entity_id`. El primer contrato exig
 | `static__gross_head_m` | m | Finita, positiva, verificada |
 | `static__regulation_regime` | categoría | Taxonomía cerrada y justificación documental |
 
-Campos opcionales solo se propagan si están presentes en el registro verificado: capacidad instalada, capacidad útil de embalse, tipo de turbina, área de cuenca y tecnología. No se infieren a partir del nombre de la central ni se imputan.
+Campos opcionales que pueden evaluarse solo si están presentes en el registro verificado: volumen útil de embalse, tipo de turbina y área de cuenca. No se infieren a partir del nombre de la central ni se imputan. La capacidad instalada no se añade junto con la capacidad efectiva como segunda medida de capacidad; la etiqueta genérica de tecnología no se añade junto con el tipo específico de turbina.
 
 Cada registro exige `metadata_source_ref`, `metadata_available_at`, `metadata_valid_from`, `metadata_valid_to`, referencia y justificación del régimen. El periodo de validez debe cubrir el periodo operativo declarado. La metadata debe haber estado disponible en el origen del pronóstico.
 
@@ -53,7 +55,7 @@ Chronos-2/AutoGluon TimeSeries se usa con past covariates y known covariates, pe
 
 ## 5. Past-only — no confundir con known future
 
-ANA observado, estaciones SENAMHI observadas, PISCO retrospectivo, ERA5-Land reanálisis, nivel/almacenamiento/descarga observados y la historia del target son past-only. Cada observación debe tener `event_time` y `available_at`, ambos <= `forecast_origin`.
+ANA observado, estaciones SENAMHI observadas, PISCO retrospectivo, ERA5-Land reanálisis, nivel/almacenamiento/descarga observados y la historia del target son past-only. Cada observación debe tener `event_time` y `available_at`, ambos <= `forecast_origin`. En la configuración actual no hay exógenas past-only activas: todas siguen pendientes de habilitación explícita en el registro y en la selección de variables.
 
 ## 6. Implementación y pruebas
 
