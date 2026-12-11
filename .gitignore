@@ -55,3 +55,13 @@ outputs/local_hydromet_inventory*
 
 # Local COES SICOES hydrology conversion manifest (contains machine-local paths)
 data/manifests/coes/hydrology_excel_to_csv_manifest.json
+
+
+# Generated local P02 source restoration, Parquet Silver and diagnostics
+outputs/p02_local_data_pipeline/
+outputs/sicoes_daily_target_availability/
+outputs/sicoes_interval_semantics/
+outputs/sicoes_missingness/
+data/interim/external/
+data/requests/senamhi_garua/
+data/requests/ana/
