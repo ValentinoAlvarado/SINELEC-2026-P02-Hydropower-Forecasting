@@ -47,11 +47,12 @@ Cada registro exige `metadata_source_ref`, `metadata_available_at`, `metadata_va
 
 ## 4. Compatibilidad del modelo
 
-Chronos-2/AutoGluon TimeSeries se usa con past covariates y known covariates, pero no declara soporte nativo para static features en el contrato de este proyecto. Por ello:
+La compatibilidad técnica del adaptador no significa que las estáticas deban entrar en el baseline:
 
-1. La tabla estática se mantiene separada como fuente de verdad.
-2. Para Chronos-2, el adaptador `expand_static_as_known_covariates` repite solo atributos verificados sobre la grilla temporal, tras comprobar vintage y validez.
-3. Para una comparación metodológica nativa de static features, evaluar por separado un modelo cuya API las admita. No etiquetar como native static features una columna repetida por timestamp.
+1. **Chronos-2 baseline actual:** `configs/experiment_daily_mwh_autogluon.yaml` declara `static_metadata: {}`. Por tanto, el baseline autoregresivo/calendárico no depende de fichas técnicas ni replica snapshots actuales sobre la historia.
+2. **Ablación estática futura para Chronos-2:** el adaptador `expand_static_as_known_covariates` puede expandir atributos sobre la grilla temporal, pero solo cuando `metadata_available_at <= forecast_origin` y la vigencia cubre cada día histórico/futuro.
+3. **Variante TFT:** `configs/experiment_daily_mwh_autogluon_tft.yaml` conserva una ruta nativa `static_features`. No se ejecuta con valores de ficha 2026 retrotraídos a 2018–2025; requiere una tabla versionada y disponible en cada origen.
+4. La tabla estática se mantiene separada como fuente de verdad. No se debe etiquetar como native static features una columna repetida por timestamp.
 
 ## 5. Past-only — no confundir con known future
 
