@@ -180,6 +180,25 @@ def test_ambiguous_central_equipment_match_is_held_not_selected(tmp_path):
     assert report["central_exact_equicodi_matches"] == 1
 
 
+def test_point_catalog_bridge_reuses_outputs_only_when_inputs_and_outputs_match(tmp_path):
+    raw, central, unit, metadata = _write_inputs(tmp_path)
+    output = tmp_path / "output"
+
+    first = build_measurement_point_bridge(raw, central, unit, metadata, output)
+    second = build_measurement_point_bridge(raw, central, unit, metadata, output)
+
+    assert first["execution_status"] == "BUILT"
+    assert first["cache_hit"] is False
+    assert second["execution_status"] == "REUSED_VALID_CACHE"
+    assert second["cache_hit"] is True
+
+    series_path = output / "P02_COES_series_unit_point_candidate_bridge.csv"
+    series_path.write_text("corrupted\\n", encoding="utf-8")
+    third = build_measurement_point_bridge(raw, central, unit, metadata, output)
+    assert third["execution_status"] == "BUILT"
+    assert third["cache_hit"] is False
+
+
 def test_duplicate_ptomedicodi_in_catalog_is_rejected(tmp_path):
     raw, central, unit, metadata = _write_inputs(tmp_path)
     rows = json.loads(raw.read_text(encoding="utf-8"))

@@ -157,6 +157,19 @@ def test_notebook_01_uses_versioned_cli_workflows() -> None:
 
 
 
+def test_notebook_02_builds_exact_equicodi_point_candidates_without_promoting_identity() -> None:
+    code = notebook_source(NOTEBOOK_02, "code")
+    markdown = notebook_source(NOTEBOOK_02, "markdown")
+    bridge_module = Path(
+        "src/hydropower_forecasting/data/coes_measurement_point_bridge.py"
+    ).read_text(encoding="utf-8")
+    assert "scripts/build_coes_measurement_point_bridge.py" in code
+    assert "FORCE_REBUILD_POINT_CATALOG_BRIDGE = False" in code
+    assert "P02_COES_series_unit_point_candidate_bridge.csv" in code
+    assert "EXACT_INTEGER_MATCH" in bridge_module
+    assert "measurement_boundary_verified" in bridge_module
+    assert "no se sustituye un punto de unidad ausente por un punto de central" in markdown.lower()
+
 def test_notebook_02_orchestrates_daily_external_panel_through_cli() -> None:
     code = notebook_source(NOTEBOOK_02, "code")
     markdown = notebook_source(NOTEBOOK_02, "markdown")

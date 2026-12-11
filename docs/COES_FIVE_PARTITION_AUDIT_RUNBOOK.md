@@ -107,3 +107,15 @@ El resultado esperado antes de la revisión documental es HOLD. Solo valida estr
 - [ ] La definición de MW, promedio de intervalo, calendario/zona horaria y available_at están corroboradas por fuente oficial.
 
 Hasta entonces: Gold=HOLD, training_authorized=false.
+
+## Candidate point bridge after Notebook 02 static reconciliation
+
+After Notebook 02 produces the central/unit static bridge and the technical-sheet metadata, run:
+
+~~~powershell
+uv run python scripts/build_coes_measurement_point_bridge.py
+~~~
+
+This step requires the local COES point-catalogue JSON, the central and unit static bridge CSVs, and the ficha metadata CSV. It matches `Ptomedicodi` to `Equicodi` only by exact integer equality and emits separate central and unit candidates plus the series-to-unit-point candidate bridge. It never substitutes a central point for a missing unit point. The builder fingerprints all four data inputs, both builder source files, and all four outputs; it returns `REUSED_VALID_CACHE` only when they match. `--force` explicitly rebuilds.
+
+Review `data/processed/coes_measurement_point_bridge_2018_2026/P02_COES_series_unit_point_candidate_bridge.csv` alongside the unreviewed source-column crosswalk. This is an equipment-code candidate bridge, not a validated measurement-point-to-time-series mapping. An exact match still leaves metering boundary, measurement quantity, engineering unit, interval statistic and historical validity unresolved.

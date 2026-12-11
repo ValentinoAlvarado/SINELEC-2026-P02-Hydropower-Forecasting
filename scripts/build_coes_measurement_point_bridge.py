@@ -43,6 +43,7 @@ def main() -> int:
         "--output-dir",
         default="data/processed/coes_measurement_point_bridge_2018_2026",
     )
+    parser.add_argument("--force", action="store_true", help="Rebuild outputs even when input/output fingerprints match.")
     args = parser.parse_args()
     result = build_measurement_point_bridge(
         ROOT / args.point_catalog,
@@ -50,6 +51,7 @@ def main() -> int:
         ROOT / args.unit_bridge,
         ROOT / args.fiche_metadata,
         ROOT / args.output_dir,
+        force=args.force,
     )
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0

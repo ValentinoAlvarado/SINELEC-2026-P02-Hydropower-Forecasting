@@ -132,6 +132,49 @@ def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
         writer.writerows(rows)
 
 
+def _file_fingerprint(path: Path) -> dict[str, Any]:
+    source = path.expanduser().resolve()
+    return {
+        "path": str(source),
+        "bytes": source.stat().st_size,
+        "sha256": hashlib.sha256(source.read_bytes()).hexdigest().upper(),
+    }
+
+
+def _bridge_cache_valid(
+    manifest_path: Path,
+    output_dir: Path,
+    input_fingerprints: dict[str, dict[str, Any]],
+) -> dict[str, Any] | None:
+    if not manifest_path.is_file():
+        return None
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if manifest.get("input_fingerprints") != input_fingerprints:
+        return None
+    fingerprints = manifest.get("output_fingerprints")
+    expected_names = {
+        "P02_COES_central_point_catalog_candidates.csv",
+        "P02_COES_unit_point_catalog_candidates.csv",
+        "P02_COES_series_unit_point_candidate_bridge.csv",
+        "P02_COES_measurement_point_catalog_bridge_report.md",
+    }
+    if not isinstance(fingerprints, dict) or set(fingerprints) != expected_names:
+        return None
+    for name, record in fingerprints.items():
+        path = output_dir / name
+        if (
+            not path.is_file()
+            or int(record.get("bytes", -1)) != path.stat().st_size
+            or str(record.get("sha256", "")).upper()
+            != hashlib.sha256(path.read_bytes()).hexdigest().upper()
+        ):
+            return None
+    return manifest
+
+
 def _point_rows_by_equipment(
     point_rows: list[dict[str, Any]],
 ) -> dict[int, list[dict[str, Any]]]:
@@ -147,17 +190,49 @@ def build_measurement_point_bridge(
     unit_bridge_path: str | Path,
     fiche_metadata_path: str | Path,
     output_dir: str | Path,
+    *,
+    force: bool = False,
 ) -> dict[str, Any]:
-    """Crosswalk catalog point IDs to central/unit equipment IDs by exact integer key."""
-    point_rows, point_audit = _read_point_catalog(point_catalog_path)
+    """Crosswalk catalogue point IDs to central/unit equipment IDs by exact integer key."""
+    repository_root = Path(__file__).resolve().parents[3]
+    source_paths = {
+        "point_catalog": Path(point_catalog_path).expanduser().resolve(),
+        "central_bridge": Path(central_bridge_path).expanduser().resolve(),
+        "unit_bridge": Path(unit_bridge_path).expanduser().resolve(),
+        "fiche_metadata": Path(fiche_metadata_path).expanduser().resolve(),
+        "builder_module": Path(__file__).resolve(),
+        "builder_cli": repository_root / "scripts/build_coes_measurement_point_bridge.py",
+    }
+    missing = [str(path) for path in source_paths.values() if not path.is_file()]
+    if missing:
+        raise FileNotFoundError(f"Measurement-point bridge inputs are missing: {missing}")
+    output = Path(output_dir).expanduser().resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    manifest_path = output / "P02_COES_measurement_point_catalog_bridge_manifest.json"
+    input_fingerprints = {
+        name: _file_fingerprint(path) for name, path in source_paths.items()
+    }
+    if not force:
+        cached = _bridge_cache_valid(manifest_path, output, input_fingerprints)
+        if cached is not None:
+            return {
+                **cached,
+                "execution_status": "REUSED_VALID_CACHE",
+                "cache_hit": True,
+                "output_dir": str(output),
+                "manifest_path": str(manifest_path),
+                "report_path": str(output / "P02_COES_measurement_point_catalog_bridge_report.md"),
+            }
+
+    point_rows, point_audit = _read_point_catalog(source_paths["point_catalog"])
     central_bridge = _read_csv(
-        central_bridge_path, CENTRAL_BRIDGE_REQUIRED, "COES central static bridge"
+        source_paths["central_bridge"], CENTRAL_BRIDGE_REQUIRED, "COES central static bridge"
     )
     unit_bridge = _read_csv(
-        unit_bridge_path, UNIT_BRIDGE_REQUIRED, "COES unit static bridge"
+        source_paths["unit_bridge"], UNIT_BRIDGE_REQUIRED, "COES unit static bridge"
     )
     metadata = _read_csv(
-        fiche_metadata_path, METADATA_REQUIRED, "COES ficha metadata"
+        source_paths["fiche_metadata"], METADATA_REQUIRED, "COES ficha metadata"
     )
 
     for frame, label in (
@@ -389,8 +464,6 @@ def build_measurement_point_bridge(
             ),
         })
 
-    output = Path(output_dir).expanduser().resolve()
-    output.mkdir(parents=True, exist_ok=True)
     central_path = output / "P02_COES_central_point_catalog_candidates.csv"
     unit_path = output / "P02_COES_unit_point_catalog_candidates.csv"
     series_path = output / "P02_COES_series_unit_point_candidate_bridge.csv"
@@ -453,21 +526,19 @@ def build_measurement_point_bridge(
         "training_authorized": False,
         "input_files": {
             "point_catalog": point_audit,
-            "central_bridge": str(Path(central_bridge_path).resolve()),
-            "unit_bridge": str(Path(unit_bridge_path).resolve()),
-            "fiche_metadata": str(Path(fiche_metadata_path).resolve()),
+            "central_bridge": str(source_paths["central_bridge"]),
+            "unit_bridge": str(source_paths["unit_bridge"]),
+            "fiche_metadata": str(source_paths["fiche_metadata"]),
+            "builder_module": str(source_paths["builder_module"]),
+            "builder_cli": str(source_paths["builder_cli"]),
         },
+        "input_fingerprints": input_fingerprints,
         "outputs": {
             central_path.name: {"rows": len(central_point_rows), "path": str(central_path)},
             unit_path.name: {"rows": len(unit_point_rows), "path": str(unit_path)},
             series_path.name: {"rows": len(series_rows), "path": str(series_path)},
         },
     }
-    manifest_path = output / "P02_COES_measurement_point_catalog_bridge_manifest.json"
-    manifest_path.write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
     report_lines = [
         "# P02 — COES point catalogue to central/unit equipment bridge",
         "",
@@ -518,12 +589,24 @@ def build_measurement_point_bridge(
         "rows": len(report_lines),
         "path": str(report_path),
     }
+    output_paths = {
+        central_path.name: central_path,
+        unit_path.name: unit_path,
+        series_path.name: series_path,
+        report_path.name: report_path,
+    }
+    manifest["output_fingerprints"] = {
+        name: _file_fingerprint(path) for name, path in output_paths.items()
+    }
+    manifest["cache_version"] = "1.0.0"
     manifest_path.write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
     return {
         **manifest,
+        "execution_status": "BUILT",
+        "cache_hit": False,
         "output_dir": str(output),
         "manifest_path": str(manifest_path),
         "report_path": str(report_path),
