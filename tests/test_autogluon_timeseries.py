@@ -750,10 +750,12 @@ def test_autogluon_tft_candidates_must_explicitly_use_one_cuda_gpu():
                 {
                     "trainer_kwargs": {"accelerator": "gpu", "devices": 1},
                     "max_epochs": 10,
+                    "ag_args": {"name_suffix": "GPU"},
                 },
                 {
                     "trainer_kwargs": {"accelerator": "cpu", "devices": 1},
                     "max_epochs": 10,
+                    "ag_args": {"name_suffix": "CPU"},
                 },
             ]
         }
