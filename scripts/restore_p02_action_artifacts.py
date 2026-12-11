@@ -291,8 +291,10 @@ def restore_latest_p02_artifacts(
     }
     archive_dir = output_root / "outputs" / "p02_local_data_pipeline" / "artifact_cache"
     archive_dir.mkdir(parents=True, exist_ok=True)
+    # Keep large temporary ZIPs on the repository volume whose free space was
+    # checked by the orchestrator, not on an unrelated system TEMP drive.
     with tempfile.TemporaryDirectory(
-        prefix="p02_artifact_restore_", dir=archive_dir if keep_archives else None
+        prefix="p02_artifact_restore_", dir=archive_dir
     ) as temporary_dir:
         temp_root = Path(temporary_dir)
         for item in specifications:
