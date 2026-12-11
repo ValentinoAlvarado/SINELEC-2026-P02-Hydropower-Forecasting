@@ -1,0 +1,9 @@
+schema_version: "1.0"
+project_id: SINELEC-2026-P02
+
+# Expand the user's Downloads folder without hard-coding a Windows account path.
+source_dir: "~/Downloads/New folder"
+conversion_manifest: data/manifests/coes/hydrology_excel_to_csv_manifest.json
+inventory_dir: data/interim/coes/hydrology_raw_inventory
+daily_output_dir: data/interim/coes/hydrology_daily
+workflow_report: outputs/coes_hydrology_ingestion/workflow_report.json
