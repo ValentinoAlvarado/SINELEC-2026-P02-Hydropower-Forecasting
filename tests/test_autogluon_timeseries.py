@@ -4,6 +4,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import json
 import pytest
 import yaml
 
@@ -15,6 +16,7 @@ from hydropower_forecasting.models.timeseries_trainer import (
     _build_native_static_feature_table,
     _select_common_origin_holdout,
     _require_cuda,
+    _persist_run_failure,
     _resolve_model_hyperparameters,
     aggregate_required_horizon_statuses,
     _apply_chronos_finetuning_eligibility,
@@ -233,6 +235,30 @@ class _TorchRuntime:
 
 
 @pytest.mark.parametrize("cuda_runtime", [_CudaUnavailable(), _CudaDeviceNotEnumerated()])
+def test_failed_autogluon_stage_persists_run_manifest(tmp_path):
+    manifest_path = _persist_run_failure(
+        tmp_path,
+        {
+            "run_id": "test-run",
+            "target": "generation_energy_mwh",
+            "data_sha256": "data-hash",
+            "config_sha256": "config-hash",
+            "training_started": True,
+            "training_completed": False,
+        },
+        "model_fit",
+        RuntimeError("CUDA out of memory"),
+    )
+    assert manifest_path.is_file()
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert manifest["status"] == "FAILED"
+    assert manifest["failure_phase"] == "model_fit"
+    assert manifest["error_type"] == "RuntimeError"
+    assert manifest["error_message"] == "CUDA out of memory"
+    assert manifest["data_sha256"] == "data-hash"
+    assert manifest["metrics"] is None
+
+
 def test_cuda_preflight_fails_closed_with_model_specific_diagnostic(cuda_runtime):
     with pytest.raises(
         TimeSeriesExperimentError,

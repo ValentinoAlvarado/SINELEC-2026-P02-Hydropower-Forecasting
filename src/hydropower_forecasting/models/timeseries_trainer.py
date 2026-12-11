@@ -89,6 +89,34 @@ def sha256_file(path: str | Path) -> str:
     return digest.hexdigest()
 
 
+def _persist_run_failure(
+    output_dir: Path,
+    context: dict[str, Any],
+    phase: str,
+    error: BaseException,
+) -> Path:
+    """Persist a run failure manifest for an attempted AutoGluon stage."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    manifest = {
+        **context,
+        "status": "FAILED",
+        "failure_phase": phase,
+        "error_type": type(error).__name__,
+        "error_message": str(error)[:4000],
+        "failed_at_utc": datetime.now(UTC).isoformat(),
+        "metrics": None,
+        "artifacts": [],
+    }
+    manifest_path = output_dir / "run_manifest.json"
+    temporary_path = output_dir / "run_manifest.json.tmp"
+    temporary_path.write_text(
+        json.dumps(manifest, indent=2, ensure_ascii=False, default=str) + "\n",
+        encoding="utf-8",
+    )
+    temporary_path.replace(manifest_path)
+    return manifest_path
+
+
 def load_config(path: str | Path) -> dict[str, Any]:
     """Load an experiment YAML mapping."""
     config_path = Path(path)
@@ -1878,36 +1906,85 @@ def run_experiment(
             "the best candidate or WeightedEnsemble."
         )
 
-    predictor = TimeSeriesPredictor(
-        target=target,
-        prediction_length=horizon,
-        freq=frequency,
-        path=str(model_path),
-        eval_metric="WQL",
-        quantile_levels=quantiles,
-        known_covariates_names=known_features,
-        verbosity=2,
-    )
+    failure_context = {
+        "run_id": run_id,
+        "experiment_id": config["project"].get("experiment_id"),
+        "target_profile": config["project"].get("target_profile"),
+        "target": target,
+        "target_unit": unit,
+        "frequency": frequency,
+        "prediction_length_steps": horizon,
+        "evaluation_anchor_horizon_steps": anchor_horizon,
+        "forecast_origin": common_origin.isoformat(),
+        "holdout_start": str(test[timestamp_column].min()),
+        "holdout_end": str(test[timestamp_column].max()),
+        "entities": sorted(data[ID_COLUMN].astype(str).unique().tolist()),
+        "training_rows": int(len(train)),
+        "holdout_rows": int(len(test)),
+        "model": model_name,
+        "model_variants": [
+            str(item.get("ag_args", {}).get("name_suffix", f"{model_name}_{index}"))
+            for index, item in enumerate(hyperparameters[model_name], start=1)
+        ],
+        "model_hyperparameter_variant_count": configured_variant_count,
+        "model_hyperparameter_active_variant_count": len(hyperparameters[model_name]),
+        "model_candidate_filter": candidate_filter_report,
+        "enable_ensemble": enable_ensemble,
+        "num_val_windows": num_val_windows,
+        "past_covariates": past_features,
+        "known_covariates": known_features,
+        "quantiles": quantiles,
+        "config_sha256": config_sha256,
+        "data_sha256": data_sha256,
+        "scientific_gates": gates,
+        "training_started": True,
+        "training_completed": False,
+        "metrics": None,
+        "output_directory": str(output.relative_to(project_root)),
+    }
 
-    torch.cuda.synchronize()
-    allocated_before = int(torch.cuda.memory_allocated())
-    torch.cuda.reset_peak_memory_stats()
-    predictor.fit(
-        train_data=train_ts,
-        presets=config["model"].get("presets", "medium_quality"),
-        time_limit=int(config["model"].get("time_limit_seconds", 1800)),
-        hyperparameters=hyperparameters,
-        enable_ensemble=enable_ensemble,
-        num_val_windows=num_val_windows,
-        random_seed=int(config.get("seed", 20261205)),
-    )
-    fitted_models = list(predictor.model_names())
-    if not predictor.is_fit or not any(model_name.casefold() in name.casefold() for name in fitted_models):
-        raise TimeSeriesExperimentError(
-            f"AutoGluon did not fit {model_name}; fitted_models={fitted_models!r}."
+    try:
+        predictor = TimeSeriesPredictor(
+            target=target,
+            prediction_length=horizon,
+            freq=frequency,
+            path=str(model_path),
+            eval_metric="WQL",
+            quantile_levels=quantiles,
+            known_covariates_names=known_features,
+            verbosity=2,
         )
+        torch.cuda.synchronize()
+        allocated_before = int(torch.cuda.memory_allocated())
+        torch.cuda.reset_peak_memory_stats()
+        predictor.fit(
+            train_data=train_ts,
+            presets=config["model"].get("presets", "medium_quality"),
+            time_limit=int(config["model"].get("time_limit_seconds", 1800)),
+            hyperparameters=hyperparameters,
+            enable_ensemble=enable_ensemble,
+            num_val_windows=num_val_windows,
+            random_seed=int(config.get("seed", 20261205)),
+        )
+        fitted_models = list(predictor.model_names())
+        if not predictor.is_fit or not any(
+            model_name.casefold() in name.casefold() for name in fitted_models
+        ):
+            raise TimeSeriesExperimentError(
+                f"AutoGluon did not fit {model_name}; fitted_models={fitted_models!r}."
+            )
+    except Exception as exc:
+        failure_path = _persist_run_failure(output, failure_context, "model_fit", exc)
+        raise TimeSeriesExperimentError(
+            f"AutoGluon {model_name} fit failed. Failure manifest: "
+            f"{failure_path}. Cause: {type(exc).__name__}: {exc}"
+        ) from exc
 
-    future_template = predictor.make_future_data_frame(train_ts)
+    failure_context["training_completed"] = True
+    failure_context["fitted_models"] = fitted_models
+
+    try:
+        future_template = predictor.make_future_data_frame(train_ts)
     future_frame = (
         future_template.reset_index()
         if isinstance(future_template.index, pd.MultiIndex)
@@ -2032,14 +2109,29 @@ def run_experiment(
             f"{model_name} returned non-finite quantile predictions."
         )
     metrics = _interval_metrics(actual_values, quantile_frame, quantiles, unit)
-
-    torch.cuda.synchronize()
-    allocated_after = int(torch.cuda.memory_allocated())
-    peak_allocated = int(torch.cuda.max_memory_allocated())
-    if max(allocated_after, peak_allocated) <= allocated_before:
-        raise TimeSeriesExperimentError(
-            f"{model_name} CUDA execution was not evidenced by an increase in allocated GPU memory."
+    except Exception as exc:
+        failure_path = _persist_run_failure(
+            output, failure_context, "forecast_and_evaluation", exc
         )
+        raise TimeSeriesExperimentError(
+            f"AutoGluon {model_name} prediction/evaluation failed. Failure manifest: "
+            f"{failure_path}. Cause: {type(exc).__name__}: {exc}"
+        ) from exc
+
+    try:
+        torch.cuda.synchronize()
+        allocated_after = int(torch.cuda.memory_allocated())
+        peak_allocated = int(torch.cuda.max_memory_allocated())
+        if max(allocated_after, peak_allocated) <= allocated_before:
+            raise TimeSeriesExperimentError(
+                f"{model_name} CUDA execution was not evidenced by an increase in allocated GPU memory."
+            )
+    except Exception as exc:
+        failure_path = _persist_run_failure(output, failure_context, "postfit_cuda_audit", exc)
+        raise TimeSeriesExperimentError(
+            f"AutoGluon CUDA audit failed after fitting. Failure manifest: "
+            f"{failure_path}. Cause: {type(exc).__name__}: {exc}"
+        ) from exc
 
     predictions_path = output / "holdout_forecasts.csv"
     predictions.to_csv(predictions_path, index=False)
