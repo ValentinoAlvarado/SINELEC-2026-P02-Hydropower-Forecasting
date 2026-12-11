@@ -1,6 +1,7 @@
 """Orchestrate the COES SICOES historical hydrology raw-import workflow."""
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import sys
@@ -52,7 +53,7 @@ def _run(
     return payload
 
 
-def _reusable_daily_manifest(path: Path) -> dict[str, Any] | None:
+def _reusable_daily_manifest(path: Path, root: Path) -> dict[str, Any] | None:
     """Reuse an existing daily build only when every emitted compressed dataset matches its SHA."""
     if not path.is_file():
         return None
@@ -71,13 +72,17 @@ def _reusable_daily_manifest(path: Path) -> dict[str, Any] | None:
                 return None
             output_path = Path(output_text).expanduser()
             if not output_path.is_absolute():
-                output_path = path.parent.parent.parent.parent / output_path
+                output_path = root / output_path
             if (
                 not output_path.is_file()
                 or output_path.stat().st_size != expected_bytes
             ):
                 return None
-            digest = hashlib.sha256(output_path.read_bytes()).hexdigest()
+            digest = hashlib.sha256()
+            with output_path.open("rb") as stream:
+                for block in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(block)
+            digest = digest.hexdigest()
             if digest != expected_sha:
                 return None
         manifest["execution_status"] = "REUSED_VALID_DAILY_MANIFEST"
@@ -141,7 +146,7 @@ def run_coes_hydrology_workflow(
     daily_result: dict[str, Any] = {"status": "HOLD_CONVERSION_MANIFEST_NOT_FOUND"}
     daily_manifest_doc = {}
     if conversion_manifest.is_file() and daily_builder.is_file():
-        cached_daily = _reusable_daily_manifest(daily_manifest)
+        cached_daily = _reusable_daily_manifest(daily_manifest, root)
         if cached_daily is not None:
             daily_manifest_doc = cached_daily
             daily_result = {
