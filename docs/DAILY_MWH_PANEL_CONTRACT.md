@@ -88,11 +88,14 @@ Cada archivo de covariables debe estar previamente reconciliado a entity_id medi
 
 Para el día objetivo D, el constructor selecciona la última observación disponible que cumpla simultáneamente available_at <= forecast_origin y event_time <= forecast_origin. Aplica una antigüedad máxima por fuente. Una observación diaria del mismo día objetivo, todavía no publicada en el origen, no se utiliza. Los NWP y los pronósticos hidrológicos futuros requieren vintages y un contrato de known covariates independiente; este constructor no los reclasifica como observaciones pasadas.
 
-Variables seleccionadas iniciales:
-- ANA: caudal medio diario observado (streamflow_m3_s).
-- SENAMHI: precipitación diaria (precipitation_mm) y temperatura media diaria (air_temperature_mean_c).
+Estado actual de selección (11-dic-2026):
 
-PISCO y ERA5-Land quedan para análisis de sensibilidad retrospectiva y no reemplazan caudales medidos.
+- No hay covariables exógenas past-only activas en los perfiles diarios. Los nombres de selección anteriores no coincidían con el esquema producido por el registro de fuentes y ANA/SENAMHI siguen `panel_eligible=false`.
+- La shortlist priorizada conserva caudal observado/afluencia, estado de embalse, caudal turbinado, precipitación de una sola fuente, indisponibilidad y capacidad disponible. Esas variables siguen HOLD hasta superar sus gates de adquisición, unidad, punto hidráulico, crosswalk y `available_at`.
+- Las variables de SENAMHI registradas son precipitación, temperatura máxima y mínima; no se selecciona `air_temperature_mean_c` cuando no es un campo nativo declarado. Si la media se calcula a partir de Tmax/Tmin, no se añade junto con ambos extremos.
+- PISCO y ERA5-Land quedan para sensibilidad retrospectiva y no reemplazan caudales medidos ni se reclasifican como known-future.
+
+La matriz completa, las reglas de no redundancia y la separación entre AutoGluon TimeSeries y el benchmark tabular están en [`docs/DAILY_HYDRO_FEATURE_SELECTION.md`](DAILY_HYDRO_FEATURE_SELECTION.md) y [`configs/daily_hydro_feature_selection.yaml`](../configs/daily_hydro_feature_selection.yaml).
 
 ## Control de calidad previo al entrenamiento
 
