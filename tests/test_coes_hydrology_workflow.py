@@ -84,3 +84,31 @@ def test_hydrology_workflow_reuses_conversion_manifest_and_writes_hold_report(
     assert result["source_policy"]["gold_authorized"] is False
     assert result["source_policy"]["training_authorized"] is False
     assert (tmp_path / "outputs/workflow.json").is_file()
+
+
+def test_daily_manifest_reuse_requires_all_output_checksums(tmp_path: Path):
+    output = tmp_path / "daily/coes_hydrology_caudal_daily_long.csv.gz"
+    output.parent.mkdir(parents=True)
+    output.write_bytes(b"daily-source-native-candidate")
+    import hashlib
+
+    manifest_path = tmp_path / "daily/coes_hydrology_daily_build_manifest.json"
+    manifest_path.write_text(json.dumps({
+        "status": "BUILT_CANDIDATE",
+        "datasets": [{
+            "variable": "caudal",
+            "rows": 10,
+            "output_path": str(output),
+            "output_bytes": output.stat().st_size,
+            "output_sha256": hashlib.sha256(output.read_bytes()).hexdigest(),
+        }],
+        "gold_authorized": False,
+        "training_authorized": False,
+    }), encoding="utf-8")
+
+    reusable = workflow._reusable_daily_manifest(manifest_path, tmp_path)
+    assert reusable is not None
+    assert reusable["execution_status"] == "REUSED_VALID_DAILY_MANIFEST"
+
+    output.write_bytes(b"changed-after-build")
+    assert workflow._reusable_daily_manifest(manifest_path, tmp_path) is None
