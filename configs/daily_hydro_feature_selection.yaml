@@ -17,6 +17,11 @@ baseline:
       - calendar__day_of_week_cos
       - calendar__day_of_year_sin
       - calendar__day_of_year_cos
+    static_versioned_features:
+      conditional_only_after_asof_vintage_and_validity_gate:
+        - effective_capacity_mw
+        - gross_head_m
+        - regulation_regime
   rationale:
     - AutoGluon already receives target history as the time-series item.
     - No source-level exogenous feature is currently cleared for the daily panel.
