@@ -176,8 +176,14 @@ def assess_missing_data() -> dict[str, Any]:
                 })
             requirements.append(row)
         if malformed_rows:
+            locations = ", ".join(
+                f"line {item['line']} ({item['requirement_id']})"
+                for item in malformed_rows
+            )
             raise ValueError(
-                "Required-data register contains rows with extra CSV fields: "
+                "Required-data register contains rows with extra CSV fields at "
+                + locations
+                + ": "
                 + json.dumps(malformed_rows, ensure_ascii=False)
             )
 
@@ -649,11 +655,14 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 report["artifact_restore"] = restore_report
                 restore_status = str(restore_report.get("status") or "")
-                if restore_status == "RESTORED_WITH_LOCAL_CONFLICTS":
+                if restore_status in {
+                    "RESTORED_WITH_LOCAL_CONFLICTS", "RESTORED_WITH_BACKUPS"
+                }:
                     restore_stage["status"] = "WARNING"
                     restore_stage["warning"] = (
-                        "Artifact restore preserved conflicting local interim files; "
-                        "inspect artifact_restore_manifest.json before relying on missing artefacts."
+                        "Artifact restore preserved other local conflicts and/or backed up "
+                        "known derived ANA outputs before refreshing them; inspect "
+                        "artifact_restore_manifest.json and artifact_conflict_backups."
                     )
                 elif restore_status == "PARTIAL_FAILURES":
                     restore_stage["warning"] = (

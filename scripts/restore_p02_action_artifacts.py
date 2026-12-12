@@ -28,6 +28,11 @@ DEFAULT_REPOSITORY = "ValentinoAlvarado/SINELEC-2026-P02-Hydropower-Forecasting"
 DEFAULT_BRANCH = "feature/coes-meter-export-ingestion-gate"
 API_ROOT = "https://api.github.com"
 API_VERSION = "2022-11-28"
+VERIFIED_REFRESHABLE_DERIVED_PATHS = {
+    "data/interim/ana/hydrographic_units/ana_hydrographic_units_idep_candidate_aois.geojson",
+    "data/interim/ana/hydrographic_units/ana_hydrographic_units_idep_candidate_catalog.csv",
+    "data/manifests/ana/ana_hydrographic_units_manifest.json",
+}
 
 
 class ArtifactRestoreError(RuntimeError):
@@ -178,6 +183,7 @@ def restore_archive(
     restored: list[dict[str, Any]] = []
     skipped: list[dict[str, Any]] = []
     conflicts: list[dict[str, Any]] = []
+    backed_up_replacements: list[dict[str, Any]] = []
     total_uncompressed = 0
     root = root.resolve()
 
@@ -215,6 +221,9 @@ def restore_archive(
             incoming_hash = incoming_digest.hexdigest()
 
             disposition = "RESTORE"
+            existing_hash = None
+            backup_relative = None
+            normalized_relative = relative.replace("\\", "/")
             if target.is_file():
                 existing_hash = _file_sha256(target)
                 if existing_hash == incoming_hash:
@@ -225,12 +234,25 @@ def restore_archive(
                         "sha256": incoming_hash,
                         "reason": "IDENTICAL_FILE_ALREADY_PRESENT",
                     })
-                elif not overwrite and relative.replace("\\", "/").startswith("data/raw/"):
+                elif not overwrite and normalized_relative.startswith("data/raw/"):
                     fatal_raw_conflicts.append({
                         "path": relative,
                         "existing_sha256": existing_hash,
                         "artifact_sha256": incoming_hash,
                     })
+                elif (
+                    not overwrite
+                    and normalized_relative in VERIFIED_REFRESHABLE_DERIVED_PATHS
+                ):
+                    disposition = "REFRESH_WITH_BACKUP"
+                    backup_name = (
+                        normalized_relative.replace("/", "__")
+                        + f".sha256-{existing_hash[:12]}.backup"
+                    )
+                    backup_relative = (
+                        Path("outputs/p02_local_data_pipeline/artifact_conflict_backups")
+                        / backup_name
+                    )
                 elif not overwrite:
                     disposition = "LOCAL_CONFLICT"
                     conflicts.append({
@@ -246,6 +268,8 @@ def restore_archive(
                 "relative": relative,
                 "target": target,
                 "sha256": incoming_hash,
+                "existing_sha256": existing_hash,
+                "backup_relative": str(backup_relative) if backup_relative else None,
                 "disposition": disposition,
             })
 
@@ -291,10 +315,12 @@ def restore_archive(
                     raise ArtifactRestoreError(
                         f"ZIP member changed between preflight and restore: {relative}"
                     )
+                backup_path = None
                 if target.exists() and not overwrite:
-                    # A local file may have appeared after preflight. Never replace it.
+                    # Never replace a file that changed after preflight.
                     current_hash = _file_sha256(target)
-                    if current_hash != incoming_hash:
+                    expected_existing_hash = item.get("existing_sha256")
+                    if current_hash != (expected_existing_hash or incoming_hash):
                         conflicts.append({
                             "path": relative,
                             "bytes": copied,
@@ -303,12 +329,36 @@ def restore_archive(
                             "resolution": "CONCURRENT_LOCAL_FILE_PRESERVED_ARTIFACT_MEMBER_SKIPPED",
                         })
                         continue
+                    if item["disposition"] == "REFRESH_WITH_BACKUP":
+                        backup_path = root / str(item["backup_relative"])
+                        backup_path.parent.mkdir(parents=True, exist_ok=True)
+                        if backup_path.exists():
+                            if _file_sha256(backup_path) != expected_existing_hash:
+                                raise ArtifactRestoreError(
+                                    f"Backup path already exists with different content: {backup_path}"
+                                )
+                        else:
+                            shutil.copy2(target, backup_path)
+                            if _file_sha256(backup_path) != expected_existing_hash:
+                                raise ArtifactRestoreError(
+                                    f"Preservation backup failed SHA-256 verification: {backup_path}"
+                                )
+                        backed_up_replacements.append({
+                            "path": relative,
+                            "backup_path": str(backup_path.relative_to(root)),
+                            "backup_sha256": expected_existing_hash,
+                            "artifact_sha256": incoming_hash,
+                            "resolution": "LOCAL_DERIVED_FILE_BACKED_UP_AND_REFRESHED_FROM_VERIFIED_ARTIFACT",
+                        })
                 os.replace(temporary, target)
                 restored.append({
                     "path": relative,
                     "bytes": copied,
                     "sha256": incoming_hash,
                     "status": "RESTORED",
+                    "backup_path": (
+                        str(backup_path.relative_to(root)) if backup_path else None
+                    ),
                 })
             finally:
                 temporary.unlink(missing_ok=True)
@@ -317,10 +367,12 @@ def restore_archive(
         "restored_file_count": len(restored),
         "identical_file_count": len(skipped),
         "conflict_file_count": len(conflicts),
+        "backed_up_replacement_count": len(backed_up_replacements),
         "uncompressed_bytes": total_uncompressed,
         "restored": restored,
         "skipped_identical": skipped,
         "conflicts": conflicts,
+        "backed_up_replacements": backed_up_replacements,
     }
 
 def restore_latest_p02_artifacts(
@@ -390,7 +442,13 @@ def restore_latest_p02_artifacts(
                     overwrite=overwrite,
                 )
                 report["artifact_sources"][item["key"]] = {
-                    "status": "RESTORED_WITH_LOCAL_CONFLICTS" if restored["conflict_file_count"] else "RESTORED",
+                    "status": (
+                        "RESTORED_WITH_LOCAL_CONFLICTS"
+                        if restored["conflict_file_count"]
+                        else "RESTORED_WITH_BACKUPS"
+                        if restored.get("backed_up_replacement_count", 0)
+                        else "RESTORED"
+                    ),
                     "workflow": item["workflow"],
                     "run_id": int(run["id"]),
                     "run_head_sha": run.get("head_sha"),
@@ -420,6 +478,9 @@ def restore_latest_p02_artifacts(
     source_results = list(report["artifact_sources"].values())
     failed_count = sum(value.get("status") == "FAILED" for value in source_results)
     conflict_count = sum(int(value.get("conflict_file_count", 0)) for value in source_results)
+    backed_up_replacement_count = sum(
+        int(value.get("backed_up_replacement_count", 0)) for value in source_results
+    )
     restored_count = sum(
         int(value.get("restored_file_count", 0))
         + int(value.get("identical_file_count", 0))
@@ -429,6 +490,7 @@ def restore_latest_p02_artifacts(
         "artifact_source_count": len(source_results),
         "failed_artifact_sources": failed_count,
         "local_conflicting_files_preserved": conflict_count,
+        "derived_files_backed_up_and_refreshed": backed_up_replacement_count,
         "restored_or_identical_files": restored_count,
     }
     report["status"] = (
@@ -436,6 +498,8 @@ def restore_latest_p02_artifacts(
         if failed_count
         else "RESTORED_WITH_LOCAL_CONFLICTS"
         if conflict_count
+        else "RESTORED_WITH_BACKUPS"
+        if backed_up_replacement_count
         else "RESTORED"
         if restored_count
         else "NO_DATA_RESTORED"
@@ -474,7 +538,9 @@ def main(argv: list[str] | None = None) -> int:
         }, ensure_ascii=False, indent=2), file=sys.stderr)
         return 2
     print(json.dumps(result, ensure_ascii=False, indent=2))
-    return 0 if result["status"] in {"RESTORED", "RESTORED_WITH_LOCAL_CONFLICTS"} else 2
+    return 0 if result["status"] in {
+        "RESTORED", "RESTORED_WITH_LOCAL_CONFLICTS", "RESTORED_WITH_BACKUPS"
+    } else 2
 
 
 if __name__ == "__main__":
