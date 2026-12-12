@@ -27,6 +27,7 @@ CENTRAL_BRIDGE_REQUIRED = {
     "source_series_id",
     "static_bridge_status",
     "candidate_central_element_id",
+    "static_central_name",
 }
 UNIT_CATALOG_REQUIRED = {
     "unit_ficha_id",
@@ -367,9 +368,12 @@ def build_series_unit_static_bridge(
                 "ATTACHED_CENTRAL_STATIC_CANDIDATE_UNIT_AND_METER_UNVERIFIED"
             ) or _as_int(
                 central_row["candidate_central_element_id"], "central_bridge.candidate_central_element_id"
-            ) != expected_central_id:
+            ) != expected_central_id or not str(central_row["static_central_name"]).strip():
                 status = "HOLD_CENTRAL_BRIDGE_NOT_ATTACHED"
-                reason = "Unit association requires the validated central static bridge."
+                reason = (
+                    "Unit association requires the validated central static bridge "
+                    "with a non-empty documentary central name."
+                )
             else:
                 alias = str(alias_rows[0]["unit_alias"])
                 candidate_central_id = expected_central_id
@@ -529,6 +533,10 @@ def build_series_unit_static_bridge(
         out.update({
             "unit_static_bridge_status": status,
             "unit_static_bridge_reason": reason,
+            # Carry the central name already validated by the central bridge.
+            # The SICOES candidate stage needs it for exact company/central/unit
+            # matching; it must not infer it from a unit label or central ID.
+            "static_central_name": str(central_row.get("static_central_name", "")).strip(),
             "candidate_central_element_id": candidate_central_id,
             "candidate_unit_element_id": candidate_unit_id,
             "candidate_unit_ficha_id": candidate_ficha_id,
