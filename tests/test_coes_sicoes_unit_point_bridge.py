@@ -100,7 +100,7 @@ def test_exact_company_central_unit_tuple_emits_candidate_point_not_verified_ide
     mro1 = frame.loc[frame["source_series_id"].eq("series_mro1")].iloc[0]
     assert mro1["candidate_central_name"] == "C.H. MANTARO"
     assert mro1["sicoes_measurement_point_source_value"] == "31"
-    assert mro1["sicoes_measurement_point_source_header"] == ""
+    assert mro1["sicoes_measurement_point_source_header"] == "LEGACY_HEADER_NOT_PRESERVED"
     assert mro1["sicoes_measurement_point_identifier_type"] == (
         "UNVERIFIED_LEGACY_PROFILE_SCHEMA"
     )
