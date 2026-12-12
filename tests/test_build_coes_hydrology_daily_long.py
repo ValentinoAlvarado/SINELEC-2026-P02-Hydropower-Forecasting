@@ -207,3 +207,69 @@ def test_ambiguous_text_decimal_is_preserved_and_flagged_not_guessed(tmp_path: P
     assert caudal["ambiguous_numeric_values"] == 1
     assert caudal["status"] == "BUILT_WITH_NUMERIC_FORMAT_REVIEW_HOLDS"
     assert report["status"] == "BUILT_WITH_NUMERIC_FORMAT_REVIEW_HOLDS"
+
+
+def test_duplicate_reconciliation_report_retains_source_lineage_without_deduplicating(
+    tmp_path: Path,
+):
+    manifest = fixture(tmp_path)
+    report = build_daily_long(manifest, tmp_path / "out", tmp_path)
+    caudal = next(item for item in report["datasets"] if item["variable"] == "caudal")
+
+    audit_path = Path(caudal["duplicate_reconciliation_report"])
+    with audit_path.open("r", encoding="utf-8-sig", newline="") as stream:
+        audit_rows = list(csv.DictReader(stream))
+
+    assert len(audit_rows) == 2
+    assert caudal["duplicate_key_groups"] == 2
+    assert caudal["duplicate_extra_rows"] == 2
+    assert caudal["conflicting_numeric_value_key_groups"] == 2
+    assert caudal["source_rows_deduplicated"] == 0
+    assert all(
+        row["reconciliation_status"] == "CONFLICTING_NUMERIC_VALUES_REVIEW_REQUIRED"
+        for row in audit_rows
+    )
+    lineage = json.loads(audit_rows[0]["source_lineage_json"])
+    assert {row["source_filename"] for row in lineage} == {
+        "2018-2021_Caudal.xlsx",
+        "2022-2026_Caudal.xlsx",
+    }
+    assert all(row["source_row_number"] for row in lineage)
+
+    with gzip.open(caudal["output_path"], "rt", encoding="utf-8", newline="") as stream:
+        observations = list(csv.DictReader(stream))
+    assert len(observations) == 4
+    assert report["gold_authorized"] is False
+    assert report["training_authorized"] is False
+
+
+def test_identical_numeric_duplicates_are_reported_but_not_silently_collapsed(
+    tmp_path: Path,
+):
+    manifest = fixture(tmp_path)
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    second_caudal = Path(data["files"][1]["sheets"][0]["csv_path"])
+    rows = read_matrix(second_caudal)
+    rows[11][2] = "0.17"
+    rows[12][2] = "0.17"
+    write_matrix(second_caudal, rows)
+    data["files"][1]["sheets"][0]["csv_sha256"] = sha(second_caudal)
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+
+    report = build_daily_long(manifest, tmp_path / "out", tmp_path)
+    caudal = next(item for item in report["datasets"] if item["variable"] == "caudal")
+    audit_path = Path(caudal["duplicate_reconciliation_report"])
+    with audit_path.open("r", encoding="utf-8-sig", newline="") as stream:
+        audit_rows = list(csv.DictReader(stream))
+
+    assert caudal["duplicate_key_groups"] == 2
+    assert caudal["identical_value_key_groups"] == 2
+    assert caudal["conflicting_numeric_value_key_groups"] == 0
+    assert caudal["duplicate_extra_rows"] == 2
+    assert all(
+        row["reconciliation_status"] == "IDENTICAL_NUMERIC_VALUES_NOT_DEDUPLICATED"
+        for row in audit_rows
+    )
+    with gzip.open(caudal["output_path"], "rt", encoding="utf-8", newline="") as stream:
+        observations = list(csv.DictReader(stream))
+    assert len(observations) == 4

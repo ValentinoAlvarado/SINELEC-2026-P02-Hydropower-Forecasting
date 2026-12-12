@@ -351,6 +351,133 @@ def parse_sheet(
     return records, summary
 
 
+DUPLICATE_AUDIT_FIELDS = [
+    "observation_date",
+    "measurement_point_code",
+    "occurrence_count",
+    "extra_duplicate_rows",
+    "reconciliation_status",
+    "unique_numeric_values_json",
+    "source_lineage_json",
+]
+
+
+def _numeric_signature(record: dict[str, Any]) -> tuple[str, str]:
+    if record.get("quality_flag") != "SOURCE_VALUE_PRESERVED":
+        return ("QUALITY_HOLD", str(record.get("quality_flag") or "UNKNOWN"))
+    value = str(record.get("value_numeric") or "").strip()
+    if not value:
+        return ("QUALITY_HOLD", str(record.get("quality_flag") or "UNKNOWN"))
+    try:
+        normalized = Decimal(value).normalize()
+    except InvalidOperation:
+        return ("QUALITY_HOLD", str(record.get("quality_flag") or "UNKNOWN"))
+    if not normalized.is_finite():
+        return ("QUALITY_HOLD", str(record.get("quality_flag") or "UNKNOWN"))
+    return ("NUMERIC", format(normalized, "f"))
+
+
+def write_duplicate_reconciliation_report(
+    records: list[dict[str, Any]],
+    *,
+    category: str,
+    output_dir: Path,
+    manifest_sha256: str,
+) -> dict[str, Any]:
+    """Publish key-level duplicate evidence without dropping or consolidating source rows."""
+    grouped: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for record in records:
+        grouped[(
+            str(record["observation_date"]),
+            str(record["measurement_point_code"]),
+        )].append(record)
+
+    audit_rows: list[dict[str, Any]] = []
+    identical_groups = conflicting_numeric_groups = review_groups = 0
+    duplicate_extra_rows = 0
+    for (observation_date, point_code), group in sorted(grouped.items()):
+        if len(group) < 2:
+            continue
+        duplicate_extra_rows += len(group) - 1
+        signatures = {_numeric_signature(record) for record in group}
+        if all(kind == "NUMERIC" for kind, _ in signatures) and len(signatures) == 1:
+            reconciliation_status = "IDENTICAL_NUMERIC_VALUES_NOT_DEDUPLICATED"
+            identical_groups += 1
+        elif all(kind == "NUMERIC" for kind, _ in signatures):
+            reconciliation_status = "CONFLICTING_NUMERIC_VALUES_REVIEW_REQUIRED"
+            conflicting_numeric_groups += 1
+        else:
+            reconciliation_status = "NONNUMERIC_OR_QUALITY_HOLD_REVIEW_REQUIRED"
+            review_groups += 1
+
+        numeric_values = sorted(
+            {value for kind, value in signatures if kind == "NUMERIC"}
+        )
+        lineage = [
+            {
+                "source_filename": record.get("source_filename"),
+                "source_sheet": record.get("source_sheet"),
+                "source_row_number": record.get("source_row_number"),
+                "source_column_number": record.get("source_column_number"),
+                "value_source": record.get("value_source"),
+                "value_numeric": record.get("value_numeric"),
+                "source_cell_type": record.get("source_cell_type"),
+                "quality_flag": record.get("quality_flag"),
+                "source_csv_sha256": record.get("source_csv_sha256"),
+            }
+            for record in group
+        ]
+        audit_rows.append({
+            "observation_date": observation_date,
+            "measurement_point_code": point_code,
+            "occurrence_count": len(group),
+            "extra_duplicate_rows": len(group) - 1,
+            "reconciliation_status": reconciliation_status,
+            "unique_numeric_values_json": json.dumps(
+                numeric_values, ensure_ascii=False, separators=(",", ":")
+            ),
+            "source_lineage_json": json.dumps(
+                lineage, ensure_ascii=False, separators=(",", ":")
+            ),
+        })
+
+    audit_dir = output_dir / "duplicate_reconciliation"
+    audit_dir.mkdir(parents=True, exist_ok=True)
+    report_path = audit_dir / (
+        f"coes_hydrology_{category}_duplicate_groups_{manifest_sha256[:12]}.csv"
+    )
+    temporary = report_path.with_suffix(report_path.suffix + ".tmp")
+    with temporary.open("w", encoding="utf-8-sig", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=DUPLICATE_AUDIT_FIELDS)
+        writer.writeheader()
+        writer.writerows(audit_rows)
+    generated_sha256 = sha256_file(temporary)
+    execution_status = "BUILT"
+    if report_path.is_file():
+        if sha256_file(report_path) != generated_sha256:
+            temporary.unlink(missing_ok=True)
+            raise FileExistsError(
+                "A manifest-versioned COES duplicate audit already exists with "
+                f"different content: {report_path}"
+            )
+        temporary.unlink(missing_ok=True)
+        execution_status = "REUSED_IDENTICAL"
+    else:
+        temporary.replace(report_path)
+
+    return {
+        "duplicate_key_groups": len(audit_rows),
+        "duplicate_extra_rows": duplicate_extra_rows,
+        "identical_value_key_groups": identical_groups,
+        "conflicting_numeric_value_key_groups": conflicting_numeric_groups,
+        "non_numeric_or_quality_hold_key_groups": review_groups,
+        "duplicate_reconciliation_report": str(report_path),
+        "duplicate_reconciliation_report_sha256": sha256_file(report_path),
+        "duplicate_reconciliation_report_execution_status": execution_status,
+        "source_rows_deduplicated": 0,
+    }
+
+
 def build_daily_long(manifest_path: Path, output_dir: Path, root: Path = ROOT) -> dict[str, Any]:
     manifest_sha256 = sha256_file(manifest_path)
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -487,6 +614,13 @@ def build_daily_long(manifest_path: Path, output_dir: Path, root: Path = ROOT) -
             else:
                 seen[key] = row["value_source"]
 
+        duplicate_audit = write_duplicate_reconciliation_report(
+            records,
+            category=category,
+            output_dir=output_dir,
+            manifest_sha256=manifest_sha256,
+        )
+
         output = output_dir / f"coes_hydrology_{category}_daily_long.csv.gz"
         temporary = output.with_suffix(output.suffix + ".tmp")
         with temporary.open("wb") as compressed_file:
@@ -575,6 +709,7 @@ def build_daily_long(manifest_path: Path, output_dir: Path, root: Path = ROOT) -
             "string_parsed_numeric_values": sum(r["source_cell_type"] == "TEXT_OR_UNTYPED" and r["quality_flag"] == "SOURCE_VALUE_PRESERVED" for r in records),
             "duplicate_date_point_keys": duplicate_keys,
             "conflicting_duplicate_date_point_keys": conflicting_duplicates,
+            **duplicate_audit,
             "output_path": str(output),
             "previous_output_path": previous_output_path,
             "output_bytes": output.stat().st_size,
@@ -620,6 +755,17 @@ def build_daily_long(manifest_path: Path, output_dir: Path, root: Path = ROOT) -
         "source_reports": source_reports,
         "sheets": sheet_reports,
         "datasets": datasets,
+        "duplicate_reconciliation_reports": [
+            {
+                "variable": item["variable"],
+                "path": item.get("duplicate_reconciliation_report"),
+                "sha256": item.get("duplicate_reconciliation_report_sha256"),
+                "duplicate_key_groups": item.get("duplicate_key_groups", 0),
+                "source_rows_deduplicated": item.get("source_rows_deduplicated", 0),
+            }
+            for item in datasets
+            if item.get("duplicate_reconciliation_report")
+        ],
         "integrity_errors": integrity_errors,
         "filename_vs_report_period_warnings": warnings,
         "interpretation": "Long-format daily candidates preserve source point, type, unit, raw values and provenance. Plant crosswalk, available_at, causal eligibility and forecasting use remain HOLD.",
