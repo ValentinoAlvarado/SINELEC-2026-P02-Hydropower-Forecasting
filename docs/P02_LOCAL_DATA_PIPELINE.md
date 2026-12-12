@@ -53,6 +53,10 @@ python scripts/run_p02_local_data_pipeline.py
 
 El pipeline registra un log independiente por etapa y continúa con las etapas independientes si una adquisición/restauración falla. Al terminar devuelve código distinto de cero si una etapa de procesamiento falló. Las ausencias de datos oficiales o de permisos aparecen en el registro de requisitos, no se ocultan como un éxito científico.
 
+La salida de cada subproceso se transmite línea a línea a la terminal/Actions y, simultáneamente, queda guardada en su archivo de log. Así pueden verse los contadores de avance de PISCOp y PISCO-ARNOVIC sin esperar a que termine toda la etapa. Los timeouts conservan el código de salida `124` y el log parcial.
+
+El workflow central de GitHub Actions ejecuta los NetCDF con bloques de 64 días, exige al menos 10 GB libres antes de materializar Silver y permite hasta 5 horas para el procesamiento (el job completo tiene un límite de 6 horas). PISCOp v3 declara 16 436 días y una grilla de 210 × 174; PISCO-ARNOVIC declara 16 436 días × 11 913 COMID. Si la máquina local dispone de menos memoria, ejecuta `--chunk-days 32` o `--chunk-days 8`; no reduzcas el control de espacio en disco para forzar una ejecución.
+
 Opciones útiles:
 
 ~~~powershell
