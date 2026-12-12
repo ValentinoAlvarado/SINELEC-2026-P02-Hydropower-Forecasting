@@ -280,3 +280,59 @@ def test_github_actions_absolute_manifest_path_is_relocated_to_restored_data_tre
     )
     assert result["status"] == "BUILT"
     assert Path(result["output"]).is_file()
+
+
+@pytest.mark.parametrize("dimension_units", ["", "index", "days", "1"])
+def test_piscop_numeric_dimension_with_non_cf_units_uses_manifest_daily_axis_fallback(
+    tmp_path: Path, dimension_units: str
+):
+    from hydropower_forecasting.data.gridded_hydromet_silver import _resolve_time_axis
+
+    dataset = xr.Dataset(
+        coords={
+            "Z1": np.array([1, 2], dtype=np.int32),
+            "latitude": [-0.5, 0.5],
+            "longitude": [0.5, 1.5],
+        }
+    )
+    if dimension_units:
+        dataset["Z1"].attrs["units"] = dimension_units
+    record = {
+        "raw_path": tmp_path / "piscop_indexed.nc",
+        "manifest": {
+            "dataset_id": "senamhi_piscop_v3_daily_precipitation",
+            "coverage": {
+                "received_start": "1981-01-01",
+                "received_end": "1981-01-02",
+                "time_count": 2,
+            },
+        },
+    }
+
+    times, status = _resolve_time_axis(
+        dataset,
+        record,
+        "Z1",
+        allow_manifest_daily_fallback=True,
+    )
+
+    assert status == "MANIFEST_DAILY_AXIS_FALLBACK_HOLD"
+    assert times.equals(pd.date_range("1981-01-01", periods=2, freq="D", tz="UTC"))
+
+
+def test_non_cf_numeric_dimension_does_not_fallback_for_unapproved_sources(tmp_path: Path):
+    from hydropower_forecasting.data.gridded_hydromet_silver import _resolve_time_axis
+
+    dataset = xr.Dataset(coords={"Z1": np.array([1, 2], dtype=np.int32)})
+    record = {
+        "raw_path": tmp_path / "other.nc",
+        "manifest": {"dataset_id": "era5_land_reanalysis", "coverage": {}},
+    }
+
+    with pytest.raises(GriddedHydrometError, match="no CF units/datetime values"):
+        _resolve_time_axis(
+            dataset,
+            record,
+            "Z1",
+            allow_manifest_daily_fallback=True,
+        )

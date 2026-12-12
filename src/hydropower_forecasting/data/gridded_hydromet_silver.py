@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -390,10 +391,27 @@ def _resolve_time_axis(
 ) -> tuple[pd.DatetimeIndex, str]:
     """Resolve source time without silently treating integer coordinate indices as dates."""
     coordinate = dataset[time_name] if time_name in dataset.variables else None
-    units = str((coordinate.attrs or {}).get("units") or "").strip() if coordinate is not None else ""
-    calendar = str((coordinate.attrs or {}).get("calendar") or "").strip() if coordinate is not None else ""
-    if coordinate is not None and (np.issubdtype(np.asarray(coordinate.values).dtype, np.datetime64) or units):
-        values = np.asarray(coordinate.values)
+    attrs = coordinate.attrs or {} if coordinate is not None else {}
+    encoding = coordinate.encoding or {} if coordinate is not None else {}
+    units = str(attrs.get("units") or encoding.get("units") or "").strip()
+    calendar = str(attrs.get("calendar") or encoding.get("calendar") or "").strip()
+    values = np.asarray(coordinate.values) if coordinate is not None else np.asarray([])
+    is_datetime_coordinate = bool(
+        coordinate is not None and np.issubdtype(values.dtype, np.datetime64)
+    )
+    # CF time coordinates must declare a unit relative to an epoch/reference.
+    # Attributes such as "days", "index", or "1" do not define calendar dates.
+    is_cf_time_units = bool(re.match(
+        r"^(?:seconds?|minutes?|hours?|days?|milliseconds?|microseconds?|nanoseconds?)\s+since\s+\S",
+        units,
+        flags=re.IGNORECASE,
+    ))
+    if is_cf_time_units and not is_datetime_coordinate:
+        raise GriddedHydrometError(
+            f"CF time coordinate {time_name!r} declares units={units!r} "
+            f"but was not decoded to datetime64 (calendar={calendar!r})."
+        )
+    if is_datetime_coordinate:
         times = pd.DatetimeIndex(pd.to_datetime(values, utc=True, errors="coerce"))
         if times.isna().any():
             raise GriddedHydrometError(

@@ -77,15 +77,67 @@ def parse_date(value: str) -> date | None:
 
 
 def parse_decimal(value: str) -> str | None:
-    candidate = value.strip().replace(" ", "")
+    """Parse an unambiguous decimal while preserving source values separately.
+
+    Both Spanish-style (1.234,56) and English-style (1,234.56) grouping are
+    supported. A single separator followed by exactly three digits is
+    ambiguous (decimal versus thousands) and is deliberately held.
+    """
+    candidate = str(value).strip().replace("\u00a0", "").replace(" ", "")
     if not candidate:
         return None
-    if "," in candidate and "." not in candidate:
-        candidate = candidate.replace(",", ".")
-    elif "," in candidate and "." in candidate:
-        candidate = candidate.replace(",", "")
+
+    sign = ""
+    if candidate[:1] in {"+", "-"}:
+        sign, candidate = candidate[0], candidate[1:]
+    if not candidate:
+        return None
+
+    if "," in candidate and "." in candidate:
+        decimal_separator = "," if candidate.rfind(",") > candidate.rfind(".") else "."
+        grouping_separator = "." if decimal_separator == "," else ","
+        integer_part, fractional_part = candidate.rsplit(decimal_separator, 1)
+        if not fractional_part.isdigit() or decimal_separator in integer_part:
+            return None
+        groups = integer_part.split(grouping_separator)
+        if not groups[0].isdigit():
+            return None
+        if len(groups) > 1 and (
+            not 1 <= len(groups[0]) <= 3
+            or any(not group.isdigit() or len(group) != 3 for group in groups[1:])
+        ):
+            return None
+        integer_digits = "".join(groups)
+        normalized = f"{integer_digits}.{fractional_part}"
+    elif "," in candidate or "." in candidate:
+        separator = "," if "," in candidate else "."
+        if candidate.count(separator) > 1:
+            groups = candidate.split(separator)
+            if (
+                not 1 <= len(groups[0]) <= 3
+                or any(not group.isdigit() or len(group) != 3 for group in groups[1:])
+            ):
+                return None
+            normalized = "".join(groups)
+        else:
+            integer_part, fractional_part = candidate.split(separator, 1)
+            if not integer_part.isdigit() or not fractional_part.isdigit():
+                return None
+            if len(fractional_part) == 3 and 1 <= len(integer_part) <= 3:
+                return None
+            normalized = f"{integer_part}.{fractional_part}"
+    else:
+        normalized = candidate
+        # Accept ungrouped integer/scientific values only. Locale separators
+        # have already been normalized above.
+        try:
+            number = Decimal(sign + normalized)
+        except InvalidOperation:
+            return None
+        return format(number, "f") if number.is_finite() else None
+
     try:
-        number = Decimal(candidate)
+        number = Decimal(sign + normalized)
     except InvalidOperation:
         return None
     return format(number, "f") if number.is_finite() else None
@@ -193,7 +245,7 @@ def parse_sheet(
                 "measurement_type": point["measurement_type"],
                 "unit": point["unit_source"],
                 "value_source": raw,
-                "value_numeric": numeric or "",
+                "value_numeric": numeric if numeric is not None else "",
                 "quality_flag": flag,
                 "source_filename": source_filename,
                 "source_sheet": source_sheet,

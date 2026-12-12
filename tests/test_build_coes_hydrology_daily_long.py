@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import csv
+import gzip
 import hashlib
 import json
 from pathlib import Path
 
-from scripts.build_coes_hydrology_daily_long import build_daily_long
+from scripts.build_coes_hydrology_daily_long import build_daily_long, parse_decimal
 
 
 def sha(path: Path) -> str:
@@ -98,6 +99,30 @@ def test_preserves_zero_and_blank_as_distinct_quality_flags(tmp_path: Path):
     caudal = next(x for x in report["datasets"] if x["variable"] == "caudal")
     assert caudal["numeric_values"] >= 1
     assert caudal["blank_values"] >= 1
+
+    with gzip.open(caudal["output_path"], "rt", encoding="utf-8", newline="") as stream:
+        observations = list(csv.DictReader(stream))
+    zero = next(row for row in observations if row["observation_date"] == "2018-01-01")
+    blank = next(row for row in observations if row["observation_date"] == "2018-01-02")
+    assert zero["value_source"] == "0"
+    assert zero["value_numeric"] == "0"
+    assert zero["quality_flag"] == "SOURCE_VALUE_PRESERVED"
+    assert blank["value_numeric"] == ""
+    assert blank["quality_flag"] == "SOURCE_BLANK"
+
+
+def test_parse_decimal_supports_both_locale_conventions_and_holds_ambiguous_values():
+    assert parse_decimal("1.234,56") == "1234.56"
+    assert parse_decimal("1,234.56") == "1234.56"
+    assert parse_decimal("1234,56") == "1234.56"
+    assert parse_decimal("1234.56") == "1234.56"
+    assert parse_decimal("1.234.567") == "1234567"
+    assert parse_decimal("1,234,567") == "1234567"
+    assert parse_decimal("0") == "0"
+    assert parse_decimal("-0") == "-0"
+    assert parse_decimal("1,234") is None
+    assert parse_decimal("1.234") is None
+    assert parse_decimal("12.34,56") is None
 
 
 def test_detects_filename_report_period_mismatch(tmp_path: Path):
