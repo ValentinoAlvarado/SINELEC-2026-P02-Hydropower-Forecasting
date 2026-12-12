@@ -235,4 +235,4 @@ def test_relative_raw_manifest_path_is_resolved_under_repo_root_not_cwd(
 
     assert result["status"] == "BUILT"
     output_manifest = json.loads(Path(result["manifest"]).read_text(encoding="utf-8"))
-    assert output_manifest["inputs"][0]["raw_sha256"] == hashlib.sha256(raw.read_bytes()).hexdigest()
+    assert output_manifest["raw_sha256"] == hashlib.sha256(raw.read_bytes()).hexdigest()
