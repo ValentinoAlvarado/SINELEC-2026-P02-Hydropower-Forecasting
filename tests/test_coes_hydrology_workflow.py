@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -234,3 +235,48 @@ def test_workflow_rebuilds_stale_conversion_manifest_from_local_originals(
     assert Path(result["conversion"]["previous_manifest_backup"]).is_file()
     assert result["source_policy"]["gold_authorized"] is False
     assert result["source_policy"]["training_authorized"] is False
+
+
+def test_conversion_manifest_requires_all_five_originals_and_csv_checksums(tmp_path: Path):
+    originals = tmp_path / "data/raw/coes/hydrology/xlsx"
+    csv_dir = tmp_path / "data/raw/coes/hydrology/csv"
+    originals.mkdir(parents=True)
+    csv_dir.mkdir(parents=True)
+    files = []
+    for stem in sorted(workflow.EXPECTED_WORKBOOK_STEMS):
+        name = f"{stem}.xlsx"
+        xlsx = originals / name
+        xlsx.write_bytes(f"source:{stem}".encode("utf-8"))
+        csv_path = csv_dir / f"{stem}__sheet.csv"
+        csv_path.write_text("date,value\n2020-01-01,1\n", encoding="utf-8")
+        files.append({
+            "source_filename": name,
+            "preserved_original_path": str(xlsx),
+            "source_sha256": hashlib.sha256(xlsx.read_bytes()).hexdigest(),
+            "sheets": [{
+                "sheet_name": "sheet",
+                "csv_path": str(csv_path),
+                "csv_sha256": hashlib.sha256(csv_path.read_bytes()).hexdigest(),
+            }],
+        })
+    manifest = tmp_path / "data/manifests/coes/hydrology_excel_to_csv_manifest.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text(json.dumps({"files": files}), encoding="utf-8")
+
+    valid, report = workflow._validate_conversion_manifest(manifest, tmp_path)
+    assert valid is True
+    assert report["reason"] == "MANIFEST_AND_ALL_SOURCE_CHECKSUMS_VALID"
+    assert report["workbook_count"] == 5
+
+    csv_dir.joinpath("2018-2020_Volumen__sheet.csv").write_text(
+        "tampered\n", encoding="utf-8"
+    )
+    valid_after_tamper, report_after_tamper = workflow._validate_conversion_manifest(
+        manifest, tmp_path
+    )
+    assert valid_after_tamper is False
+    assert report_after_tamper["reason"] == "MANIFEST_SOURCE_INTEGRITY_FAILED"
+    assert any(
+        item["kind"] == "csv_sha256_mismatch"
+        for item in report_after_tamper["errors"]
+    )
