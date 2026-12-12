@@ -3,12 +3,22 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+
+EXPECTED_WORKBOOK_STEMS = {
+    "2018-2021_Caudal",
+    "2022-2026_Caudal",
+    "2018-2020_Volumen",
+    "2021-2023_Volumen",
+    "2024-2026_Volumen",
+}
 
 
 class COESHydrologyWorkflowError(RuntimeError):
@@ -51,6 +61,78 @@ def _run(
     if not isinstance(payload, dict):
         raise COESHydrologyWorkflowError("COES hydrology command must return a JSON object.")
     return payload
+
+
+def _resolve_manifest_local_path(value: str, root: Path, fallback: Path) -> Path:
+    candidate = Path(value).expanduser() if value else fallback
+    if not candidate.is_absolute():
+        candidate = root / candidate
+    if candidate.is_file():
+        return candidate.resolve()
+    portable = fallback if fallback.is_absolute() else root / fallback
+    return portable.resolve()
+
+
+def _validate_conversion_manifest(
+    manifest_path: Path,
+    root: Path,
+) -> tuple[bool, dict[str, Any]]:
+    if not manifest_path.is_file():
+        return False, {"reason": "CONVERSION_MANIFEST_NOT_FOUND"}
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        files = manifest.get("files") if isinstance(manifest, dict) else None
+        if not isinstance(files, list):
+            return False, {"reason": "MANIFEST_FILES_ARRAY_MISSING"}
+        by_stem = {
+            Path(str(item.get("source_filename") or "")).stem: item
+            for item in files if isinstance(item, dict)
+        }
+        missing = sorted(EXPECTED_WORKBOOK_STEMS - set(by_stem))
+        if missing:
+            return False, {"reason": "EXPECTED_SOURCE_WORKBOOKS_MISSING", "missing": missing}
+
+        errors: list[dict[str, str]] = []
+        for stem in sorted(EXPECTED_WORKBOOK_STEMS):
+            source = by_stem[stem]
+            filename = str(source.get("source_filename") or "")
+            original = _resolve_manifest_local_path(
+                str(source.get("preserved_original_path") or ""),
+                root,
+                Path("data/raw/coes/hydrology/xlsx") / filename,
+            )
+            expected_xlsx_sha = str(source.get("source_sha256") or "").lower()
+            if not original.is_file() or len(expected_xlsx_sha) != 64:
+                errors.append({"file": filename, "kind": "original_missing_or_manifest_hash_missing"})
+                continue
+            digest = hashlib.sha256(original.read_bytes()).hexdigest()
+            if digest != expected_xlsx_sha:
+                errors.append({"file": filename, "kind": "original_sha256_mismatch"})
+
+            sheets = source.get("sheets")
+            if not isinstance(sheets, list) or not sheets:
+                errors.append({"file": filename, "kind": "sheet_manifest_missing"})
+                continue
+            for sheet in sheets:
+                csv_name = Path(str(sheet.get("csv_path") or "")).name
+                csv_path = _resolve_manifest_local_path(
+                    str(sheet.get("csv_path") or ""),
+                    root,
+                    Path("data/raw/coes/hydrology/csv") / csv_name,
+                )
+                expected_csv_sha = str(sheet.get("csv_sha256") or "").lower()
+                if not csv_path.is_file() or len(expected_csv_sha) != 64:
+                    errors.append({"file": csv_name, "kind": "csv_missing_or_manifest_hash_missing"})
+                elif hashlib.sha256(csv_path.read_bytes()).hexdigest() != expected_csv_sha:
+                    errors.append({"file": csv_name, "kind": "csv_sha256_mismatch"})
+        if errors:
+            return False, {"reason": "MANIFEST_SOURCE_INTEGRITY_FAILED", "errors": errors}
+        return True, {
+            "reason": "MANIFEST_AND_ALL_SOURCE_CHECKSUMS_VALID",
+            "workbook_count": len(EXPECTED_WORKBOOK_STEMS),
+        }
+    except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+        return False, {"reason": f"{type(exc).__name__}: {exc}"}
 
 
 def _reusable_daily_manifest(
@@ -130,23 +212,54 @@ def run_coes_hydrology_workflow(
     converter = root / "scripts/convert_coes_hydrology_xlsx_to_csv.py"
     inventory_script = root / "scripts/inventory_coes_hydrology_exports.py"
     daily_builder = root / "scripts/build_coes_hydrology_daily_long.py"
-    conversion_result: dict[str, Any] = {"status": "REUSED_EXISTING_CONVERSION_MANIFEST"}
-    if not conversion_manifest.is_file():
+    manifest_valid, manifest_validation = _validate_conversion_manifest(
+        conversion_manifest, root
+    )
+    conversion_ready = manifest_valid
+    conversion_result: dict[str, Any] = {
+        "status": "REUSED_EXISTING_CONVERSION_MANIFEST" if manifest_valid else "CONVERSION_MANIFEST_REBUILD_REQUIRED",
+        "validation": manifest_validation,
+    }
+    if not manifest_valid:
         if source_dir.is_dir():
+            backup_path = None
+            if conversion_manifest.is_file():
+                previous_sha = hashlib.sha256(conversion_manifest.read_bytes()).hexdigest()
+                backup_path = conversion_manifest.with_name(
+                    f"{conversion_manifest.stem}.stale-{previous_sha[:12]}{conversion_manifest.suffix}"
+                )
+                if not backup_path.exists():
+                    shutil.copy2(conversion_manifest, backup_path)
             conversion_result = _run([
                 python, str(converter),
                 "--source-dir", str(source_dir),
                 "--project-root", str(root),
             ], root, (0,), parse_json=False)
+            conversion_ready, post_validation = _validate_conversion_manifest(
+                conversion_manifest, root
+            )
+            conversion_result.update({
+                "status": (
+                    "REBUILT_AND_VERIFIED"
+                    if conversion_ready
+                    else "REBUILD_COMPLETED_BUT_MANIFEST_FAILED_VALIDATION"
+                ),
+                "previous_manifest_backup": str(backup_path) if backup_path else None,
+                "previous_manifest_validation": manifest_validation,
+                "validation": post_validation,
+            })
         else:
             conversion_result = {
-                "status": "HOLD_SOURCE_DIRECTORY_NOT_FOUND",
+                "status": "HOLD_CONVERSION_MANIFEST_INVALID_SOURCE_DIRECTORY_MISSING",
                 "source_dir": str(source_dir),
+                "previous_manifest_validation": manifest_validation,
                 "conversion_manifest": str(conversion_manifest),
+                "gold_authorized": False,
+                "training_authorized": False,
             }
-
+    
     inventory_result: dict[str, Any] = {"status": "SKIPPED_INVENTORY_SCRIPT_NOT_FOUND"}
-    if inventory_script.is_file():
+    if conversion_ready and inventory_script.is_file():
         inventory_result = _run([
             python, str(inventory_script),
             "--manifest", str(conversion_manifest),
@@ -155,12 +268,12 @@ def run_coes_hydrology_workflow(
         ], root, (0, 1))
 
     inventory_report = {}
-    if inventory_json.is_file():
+    if conversion_ready and inventory_json.is_file():
         inventory_report = json.loads(inventory_json.read_text(encoding="utf-8"))
 
     daily_result: dict[str, Any] = {"status": "HOLD_CONVERSION_MANIFEST_NOT_FOUND"}
     daily_manifest_doc = {}
-    if conversion_manifest.is_file() and daily_builder.is_file():
+    if conversion_ready and conversion_manifest.is_file() and daily_builder.is_file():
         cached_daily = _reusable_daily_manifest(
             daily_manifest, root, conversion_manifest
         )

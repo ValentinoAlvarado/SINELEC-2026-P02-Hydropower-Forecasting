@@ -21,7 +21,7 @@ DEFAULT_OUTPUT = ROOT / "data/interim/coes/hydrology_daily"
 EXPECTED_STEMS = {
     "2018-2021_Caudal": "caudal",
     "2022-2026_Caudal": "caudal",
-    "2019-2020_Volumen": "volumen",
+    "2018-2020_Volumen": "volumen",
     "2021-2023_Volumen": "volumen",
     "2024-2026_Volumen": "volumen",
 }
@@ -326,16 +326,37 @@ def build_daily_long(manifest_path: Path, output_dir: Path, root: Path = ROOT) -
                     writer.writerows(records)
         generated_sha = sha256_file(temporary)
         execution_status = "BUILT"
+        previous_output_path = None
         if output.is_file():
             existing_sha = sha256_file(output)
             if existing_sha == generated_sha:
                 temporary.unlink(missing_ok=True)
                 execution_status = "REUSED_IDENTICAL_DAILY_LONG"
             else:
-                temporary.unlink(missing_ok=True)
-                raise FileExistsError(
-                    f"Refusing to overwrite different COES daily-long candidate: {output}"
+                # Keep the prior candidate immutable. New source-manifest versions
+                # receive a fingerprinted output path instead of overwriting it.
+                previous_output_path = str(output)
+                versioned_name = (
+                    f"{output.name[:-len('.csv.gz')]}_{manifest_sha256[:12]}.csv.gz"
+                    if output.name.endswith(".csv.gz")
+                    else f"{output.stem}_{manifest_sha256[:12]}{output.suffix}"
                 )
+                versioned_output = output.with_name(versioned_name)
+                if versioned_output.is_file():
+                    if sha256_file(versioned_output) == generated_sha:
+                        temporary.unlink(missing_ok=True)
+                        output = versioned_output
+                        execution_status = "REUSED_IDENTICAL_VERSIONED_DAILY_LONG"
+                    else:
+                        temporary.unlink(missing_ok=True)
+                        raise FileExistsError(
+                            "A manifest-versioned COES daily-long candidate already exists "
+                            f"with different content: {versioned_output}"
+                        )
+                else:
+                    temporary.replace(versioned_output)
+                    output = versioned_output
+                    execution_status = "BUILT_NEW_VERSION_PRESERVED_PREVIOUS"
         else:
             temporary.replace(output)
         duplicate_holds = duplicate_keys > 0 or conflicting_duplicates > 0
@@ -366,6 +387,7 @@ def build_daily_long(manifest_path: Path, output_dir: Path, root: Path = ROOT) -
             "duplicate_date_point_keys": duplicate_keys,
             "conflicting_duplicate_date_point_keys": conflicting_duplicates,
             "output_path": str(output),
+            "previous_output_path": previous_output_path,
             "output_bytes": output.stat().st_size,
             "output_sha256": sha256_file(output),
             "gold_authorized": False,

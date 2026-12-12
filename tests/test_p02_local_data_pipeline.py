@@ -43,7 +43,7 @@ def test_coes_readiness_requires_exact_five_workbooks_before_first_conversion(
     assert partial["status"] == "SOURCE_WORKBOOKS_PARTIAL_OR_MISSING"
     assert partial["ready"] is False
     assert partial["missing_workbooks"] == [
-        "2019-2020_Volumen",
+        "2018-2020_Volumen",
         "2021-2023_Volumen",
         "2024-2026_Volumen",
     ]
@@ -164,3 +164,41 @@ def test_missing_data_assessment_returns_every_crosswalk_counter_used_by_report(
     assert result["coes_volumen_candidate_rows"] == 0
     assert result["era5_land_manifest_count"] == 0
     assert result["era5_land_raw_files_present"] == 0
+
+
+
+def test_coes_readiness_marks_stale_manifest_rebuildable_from_local_originals(
+    tmp_path: Path, monkeypatch
+):
+    source_dir = tmp_path / "Downloads/New folder"
+    source_dir.mkdir(parents=True)
+    for stem in pipeline.COES_HYDRO_EXPECTED_STEMS:
+        (source_dir / f"{stem}.xlsx").write_bytes(f"source-{stem}".encode("utf-8"))
+
+    manifest = tmp_path / "data/manifests/coes/hydrology_excel_to_csv_manifest.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text(json.dumps({
+        "files": [
+            {"source_filename": f"{stem}.xlsx"}
+            for stem in (
+                "2018-2021_Caudal",
+                "2022-2026_Caudal",
+                "2019-2020_Volumen",
+                "2021-2023_Volumen",
+                "2024-2026_Volumen",
+            )
+        ]
+    }), encoding="utf-8")
+
+    config = _write_config(tmp_path, source_dir, manifest)
+    monkeypatch.setattr(pipeline, "ROOT", tmp_path)
+    monkeypatch.setattr(pipeline, "COES_HYDRO_CONFIG", config)
+
+    result = pipeline._coes_hydrology_readiness()
+
+    assert result["ready"] is True
+    assert result["status"] == "SOURCE_WORKBOOKS_PRESENT_MANIFEST_REBUILD_REQUIRED"
+    assert result["source_workbook_count"] == 5
+    assert result["missing_workbooks"] == []
+    assert result["conversion_manifest_exists"] is True
+    assert manifest.is_file()

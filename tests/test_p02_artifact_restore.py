@@ -47,3 +47,40 @@ def test_restore_archive_rejects_zip_path_traversal(tmp_path):
         output.writestr("../outside.txt", "malicious")
     with pytest.raises(ArtifactRestoreError, match="Unsafe ZIP member"):
         restore_archive(archive, tmp_path / "repo", prefixes=("raw/",))
+
+
+
+def test_restore_archive_preserves_conflicting_interim_and_restores_other_members(tmp_path):
+    archive = tmp_path / "artifact.zip"
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_STORED) as output:
+        output.writestr("interim/coes/technical_sheets/summary.csv", "artifact-version\n")
+        output.writestr("raw/ana/stations.csv", "station_id,value\nA,2\n")
+    target = tmp_path / "repo/data/interim/coes/technical_sheets/summary.csv"
+    target.parent.mkdir(parents=True)
+    target.write_text("local-reviewed-version\n", encoding="utf-8")
+
+    result = restore_archive(
+        archive, tmp_path / "repo", prefixes=("raw/", "interim/", "manifests/")
+    )
+
+    assert target.read_text(encoding="utf-8") == "local-reviewed-version\n"
+    assert (tmp_path / "repo/data/raw/ana/stations.csv").is_file()
+    assert result["restored_file_count"] == 1
+    assert result["conflict_file_count"] == 1
+    assert result["conflicts"][0]["resolution"] == "LOCAL_FILE_PRESERVED_ARTIFACT_MEMBER_SKIPPED"
+
+
+def test_raw_conflict_is_preflighted_before_any_archive_member_is_restored(tmp_path):
+    archive = tmp_path / "artifact.zip"
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_STORED) as output:
+        output.writestr("raw/ana/conflict.csv", "artifact\n")
+        output.writestr("raw/ana/new.csv", "new\n")
+    conflict = tmp_path / "repo/data/raw/ana/conflict.csv"
+    conflict.parent.mkdir(parents=True)
+    conflict.write_text("local\n", encoding="utf-8")
+
+    with pytest.raises(ArtifactRestoreError, match="No files from this archive were restored"):
+        restore_archive(archive, tmp_path / "repo", prefixes=("raw/",))
+
+    assert not (tmp_path / "repo/data/raw/ana/new.csv").exists()
+    assert conflict.read_text(encoding="utf-8") == "local\n"

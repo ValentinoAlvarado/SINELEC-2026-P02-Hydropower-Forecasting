@@ -127,3 +127,110 @@ def test_daily_manifest_reuse_requires_source_and_output_checksums(tmp_path: Pat
     assert workflow._reusable_daily_manifest(
         manifest_path, tmp_path, conversion_manifest
     ) is None
+
+
+def test_workflow_rebuilds_stale_conversion_manifest_from_local_originals(
+    monkeypatch, tmp_path: Path
+):
+    root = tmp_path
+    source_dir = root / "Downloads/COES"
+    source_dir.mkdir(parents=True)
+    for stem in sorted(workflow.EXPECTED_WORKBOOK_STEMS):
+        (source_dir / f"{stem}.xlsx").write_bytes(f"download-{stem}".encode("utf-8"))
+
+    scripts = root / "scripts"
+    scripts.mkdir()
+    for name in (
+        "convert_coes_hydrology_xlsx_to_csv.py",
+        "inventory_coes_hydrology_exports.py",
+        "build_coes_hydrology_daily_long.py",
+    ):
+        (scripts / name).write_text("# fixture entry point\n", encoding="utf-8")
+
+    conversion_manifest = root / "data/manifests/coes/hydrology_excel_to_csv_manifest.json"
+    conversion_manifest.parent.mkdir(parents=True)
+    conversion_manifest.write_text(json.dumps({"files": []}), encoding="utf-8")
+    config = {
+        "source_dir": str(source_dir),
+        "conversion_manifest": str(conversion_manifest),
+        "inventory_dir": "data/interim/coes/hydrology_raw_inventory",
+        "daily_output_dir": "data/interim/coes/hydrology_daily",
+        "workflow_report": "outputs/coes_hydrology_ingestion/workflow_report.json",
+    }
+    config_path = root / "configs/coes_hydrology_manual_exports.yaml"
+    config_path.parent.mkdir(parents=True)
+    config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
+
+    calls = []
+
+    def fake_run(command, cwd, accepted_codes, *, parse_json=True):
+        script_name = Path(command[1]).name
+        calls.append(script_name)
+        if script_name == "convert_coes_hydrology_xlsx_to_csv.py":
+            raw_xlsx = root / "data/raw/coes/hydrology/xlsx"
+            raw_csv = root / "data/raw/coes/hydrology/csv"
+            raw_xlsx.mkdir(parents=True)
+            raw_csv.mkdir(parents=True)
+            records = []
+            for stem in sorted(workflow.EXPECTED_WORKBOOK_STEMS):
+                filename = f"{stem}.xlsx"
+                original = raw_xlsx / filename
+                original.write_bytes((source_dir / filename).read_bytes())
+                csv_path = raw_csv / f"{stem}__sheet.csv"
+                csv_path.write_text("date,value\n2020-01-01,1\n", encoding="utf-8")
+                records.append({
+                    "source_filename": filename,
+                    "preserved_original_path": str(original),
+                    "source_sha256": hashlib.sha256(original.read_bytes()).hexdigest(),
+                    "sheets": [{
+                        "sheet_name": "sheet",
+                        "csv_path": str(csv_path),
+                        "csv_sha256": hashlib.sha256(csv_path.read_bytes()).hexdigest(),
+                    }],
+                })
+            conversion_manifest.write_text(
+                json.dumps({"files": records}), encoding="utf-8"
+            )
+            return {"status": "COMMAND_COMPLETED"}
+        if script_name == "inventory_coes_hydrology_exports.py":
+            inventory_dir = root / "data/interim/coes/hydrology_raw_inventory"
+            inventory_dir.mkdir(parents=True)
+            (inventory_dir / "coes_hydrology_raw_inventory.json").write_text(
+                json.dumps({
+                    "status": "INVENTORY_COMPLETED",
+                    "source_file_count": 5,
+                    "sheet_count": 5,
+                    "xlsx_originals_verified": 5,
+                    "csv_sheets_verified": 5,
+                }),
+                encoding="utf-8",
+            )
+            return {"status": "INVENTORY_COMPLETED"}
+        if script_name == "build_coes_hydrology_daily_long.py":
+            daily_dir = root / "data/interim/coes/hydrology_daily"
+            daily_dir.mkdir(parents=True)
+            (daily_dir / "coes_hydrology_daily_build_manifest.json").write_text(
+                json.dumps({
+                    "status": "BUILT_WITH_DUPLICATE_RECONCILIATION_HOLD",
+                    "datasets": [{"variable": "caudal", "rows": 10}],
+                    "gold_authorized": False,
+                    "training_authorized": False,
+                }),
+                encoding="utf-8",
+            )
+            return {"status": "BUILT_WITH_DUPLICATE_RECONCILIATION_HOLD"}
+        raise AssertionError(command)
+
+    monkeypatch.setattr(workflow, "_run", fake_run)
+    result = workflow.run_coes_hydrology_workflow(root, config_path)
+
+    assert calls == [
+        "convert_coes_hydrology_xlsx_to_csv.py",
+        "inventory_coes_hydrology_exports.py",
+        "build_coes_hydrology_daily_long.py",
+    ]
+    assert result["conversion"]["status"] == "REBUILT_AND_VERIFIED"
+    assert result["status"] == "BUILT_WITH_DUPLICATE_RECONCILIATION_HOLD"
+    assert Path(result["conversion"]["previous_manifest_backup"]).is_file()
+    assert result["source_policy"]["gold_authorized"] is False
+    assert result["source_policy"]["training_authorized"] is False

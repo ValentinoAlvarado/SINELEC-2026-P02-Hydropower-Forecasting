@@ -35,7 +35,7 @@ COES_HYDRO_CONFIG = ROOT / "configs/coes_hydrology_manual_exports.yaml"
 COES_HYDRO_EXPECTED_STEMS = (
     "2018-2021_Caudal",
     "2022-2026_Caudal",
-    "2019-2020_Volumen",
+    "2018-2020_Volumen",
     "2021-2023_Volumen",
     "2024-2026_Volumen",
 )
@@ -150,7 +150,36 @@ def _current_sicoes_profile() -> Path:
 
 def assess_missing_data() -> dict[str, Any]:
     with REGISTER.open("r", encoding="utf-8-sig", newline="") as stream:
-        requirements = list(csv.DictReader(stream))
+        reader = csv.DictReader(stream, restkey="__extra_fields__", restval="")
+        required_columns = {
+            "requirement_id", "priority", "variable_family", "required_dataset",
+            "source_owner", "expected_grain", "expected_unit", "temporal_resolution",
+            "required_period", "minimum_native_fields", "current_evidence",
+            "status_when_missing", "access_dependency", "hard_rule",
+        }
+        if reader.fieldnames is None:
+            raise ValueError(f"Required-data register has no header: {REGISTER}")
+        missing_columns = sorted(required_columns - set(reader.fieldnames))
+        if missing_columns:
+            raise ValueError(
+                f"Required-data register is missing columns {missing_columns}: {REGISTER}"
+            )
+        requirements = []
+        malformed_rows = []
+        for line_number, row in enumerate(reader, start=2):
+            extra_fields = row.pop("__extra_fields__", None)
+            if extra_fields:
+                malformed_rows.append({
+                    "line": line_number,
+                    "requirement_id": row.get("requirement_id", ""),
+                    "extra_fields": extra_fields,
+                })
+            requirements.append(row)
+        if malformed_rows:
+            raise ValueError(
+                "Required-data register contains rows with extra CSV fields: "
+                + json.dumps(malformed_rows, ensure_ascii=False)
+            )
 
     ana_root = ROOT / "data/raw/external/ana_snirh"
     sen_root = ROOT / "data/raw/external/senamhi_hydrometeorology"
@@ -384,6 +413,7 @@ def _coes_hydrology_readiness() -> dict[str, Any]:
             "ready": False,
         }
 
+    manifest_invalid_reason = None
     if conversion_manifest.is_file():
         try:
             manifest_doc = json.loads(conversion_manifest.read_text(encoding="utf-8"))
@@ -399,8 +429,13 @@ def _coes_hydrology_readiness() -> dict[str, Any]:
                     for stem in COES_HYDRO_EXPECTED_STEMS
                 )
             )
-        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            if not manifest_valid:
+                manifest_invalid_reason = (
+                    "Existing conversion manifest does not contain the five canonical workbook names."
+                )
+        except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
             manifest_valid = False
+            manifest_invalid_reason = f"{type(exc).__name__}: {exc}"
         if manifest_valid:
             return {
                 "status": "REUSE_EXISTING_CONVERSION_MANIFEST",
@@ -414,16 +449,8 @@ def _coes_hydrology_readiness() -> dict[str, Any]:
                 "missing_workbooks": [],
                 "ready": True,
             }
-        return {
-            "status": "CONVERSION_MANIFEST_INVALID",
-            "config_path": str(COES_HYDRO_CONFIG),
-            "source_dir": str(configured_dir),
-            "conversion_manifest": str(conversion_manifest),
-            "conversion_manifest_exists": True,
-            "error": "Existing manifest does not contain all five expected source workbooks. It was not replaced.",
-            "missing_workbooks": list(COES_HYDRO_EXPECTED_STEMS),
-            "ready": False,
-        }
+        # Do not stop yet: a stale manifest may be repairable from the five
+        # immutable XLSX originals already present in the configured/raw folder.
 
     preserved_dir = ROOT / "data/raw/coes/hydrology/xlsx"
     candidate_dirs = list(dict.fromkeys([
@@ -491,13 +518,18 @@ def _coes_hydrology_readiness() -> dict[str, Any]:
         else "SOURCE_WORKBOOKS_PARTIAL_OR_MISSING"
     )
     return {
-        "status": status,
+        "status": (
+            "SOURCE_WORKBOOKS_PRESENT_MANIFEST_REBUILD_REQUIRED"
+            if not missing and manifest_invalid_reason
+            else status
+        ),
         "config_path": str(COES_HYDRO_CONFIG),
         "configured_source_dir": str(configured_dir),
         "preserved_raw_source_dir": str(preserved_dir),
         "source_dir": str(selected_dir),
         "conversion_manifest": str(conversion_manifest),
-        "conversion_manifest_exists": False,
+        "conversion_manifest_exists": conversion_manifest.is_file(),
+        "manifest_invalid_reason": manifest_invalid_reason,
         "source_workbook_count": len(found),
         "source_workbooks": {
             Path(path).stem: str(path) for path in found.values()
@@ -606,9 +638,34 @@ def main(argv: list[str] | None = None) -> int:
             restore_cmd.append("--keep-archives")
         if args.overwrite_conflicting_raw:
             restore_cmd.append("--overwrite")
-        report["stages"].append(run_stage(
+        restore_stage = run_stage(
             "restore_github_action_artifacts", restore_cmd, timeout_seconds=3600
-        ))
+        )
+        restore_report_path = OUTPUT / "artifact_restore_manifest.json"
+        if restore_report_path.is_file():
+            try:
+                restore_report = json.loads(
+                    restore_report_path.read_text(encoding="utf-8")
+                )
+                report["artifact_restore"] = restore_report
+                restore_status = str(restore_report.get("status") or "")
+                if restore_status == "RESTORED_WITH_LOCAL_CONFLICTS":
+                    restore_stage["status"] = "WARNING"
+                    restore_stage["warning"] = (
+                        "Artifact restore preserved conflicting local interim files; "
+                        "inspect artifact_restore_manifest.json before relying on missing artefacts."
+                    )
+                elif restore_status == "PARTIAL_FAILURES":
+                    restore_stage["warning"] = (
+                        "One or more source artifacts could not be restored; "
+                        "inspect artifact_restore_manifest.json. Any RAW conflicts were preserved."
+                    )
+            except (OSError, ValueError, TypeError):
+                restore_stage["status"] = "WARNING"
+                restore_stage["warning"] = (
+                    "Artifact restore manifest could not be parsed; inspect its file directly."
+                )
+        report["stages"].append(restore_stage)
     else:
         report["stages"].append(skipped_stage("restore_github_action_artifacts", "--skip-restore"))
 
@@ -710,7 +767,7 @@ def main(argv: list[str] | None = None) -> int:
     coes_hydro_state = _coes_hydrology_readiness()
     report["coes_hydrology_source_readiness"] = coes_hydro_state
     if coes_hydro_state.get("ready"):
-        report["stages"].append(run_stage(
+        coes_stage = run_stage(
             "ingest_coes_hydrology_caudal_and_volume_exports",
             [
                 python, "scripts/run_coes_hydrology_ingestion.py",
@@ -719,7 +776,27 @@ def main(argv: list[str] | None = None) -> int:
                 "--source-dir", str(coes_hydro_state["source_dir"]),
             ],
             timeout_seconds=common_timeout,
-        ))
+        )
+        coes_workflow_report = ROOT / "outputs/coes_hydrology_ingestion/workflow_report.json"
+        if coes_stage["status"] == "SUCCESS" and coes_workflow_report.is_file():
+            try:
+                coes_doc = json.loads(
+                    coes_workflow_report.read_text(encoding="utf-8")
+                )
+                coes_status = str(coes_doc.get("status") or "")
+                if coes_status.startswith("BUILT_WITH_") or coes_status == "HOLD":
+                    coes_stage["status"] = "WARNING"
+                    coes_stage["warning"] = (
+                        f"COES candidate workflow completed with reconciliation status {coes_status}; "
+                        "review workflow_report.json and daily-build manifest. Gold/training remain HOLD."
+                    )
+                coes_stage["workflow_status"] = coes_status
+            except (OSError, ValueError, TypeError):
+                coes_stage["status"] = "WARNING"
+                coes_stage["warning"] = (
+                    "COES workflow completed but its workflow report could not be parsed."
+                )
+        report["stages"].append(coes_stage)
     else:
         report["stages"].append(skipped_stage(
             "ingest_coes_hydrology_caudal_and_volume_exports",
@@ -912,7 +989,45 @@ def main(argv: list[str] | None = None) -> int:
         ],
     ))
 
-    requirements = assess_missing_data()
+    try:
+        requirements = assess_missing_data()
+    except (OSError, csv.Error, ValueError, TypeError) as exc:
+        report["stages"].append({
+            "name": "assess_missing_data_register",
+            "status": "FAILED",
+            "error_type": type(exc).__name__,
+            "error": str(exc),
+        })
+        report["status"] = "FAILED_DATA_REGISTER_VALIDATION"
+        report["failure"] = {
+            "stage": "assess_missing_data_register",
+            "error_type": type(exc).__name__,
+            "error": str(exc),
+        }
+        report["summary"] = {
+            "stage_count": len(report["stages"]),
+            "successful_stages": sum(stage["status"] == "SUCCESS" for stage in report["stages"]),
+            "failed_stages": sum(stage["status"] in {"FAILED", "TIMEOUT", "FAILED_TO_START"} for stage in report["stages"]),
+            "warning_stages": sum(stage["status"] == "WARNING" for stage in report["stages"]),
+            "skipped_stages": sum(stage["status"] == "SKIPPED" for stage in report["stages"]),
+            "observation_requirements": 0,
+        }
+        report["next_actions"] = [
+            "Correct the source register schema; no requirement rows were discarded.",
+            "Inspect logs for earlier successful and failed acquisition stages.",
+            "Do not run Gold panel construction or model training.",
+        ]
+        _json_write(OUTPUT / "pipeline_report.json", report)
+        print(json.dumps({
+            "status": report["status"],
+            "report": str((OUTPUT / "pipeline_report.json").relative_to(ROOT)),
+            "summary": report["summary"],
+            "failure": report["failure"],
+            "gold_authorized": False,
+            "training_authorized": False,
+        }, ensure_ascii=False, indent=2))
+        return 2
+
     _json_write(OUTPUT / "missing_data_requirements.json", requirements)
     with (OUTPUT / "missing_data_requirements.csv").open(
         "w", newline="", encoding="utf-8-sig"
@@ -935,10 +1050,12 @@ def main(argv: list[str] | None = None) -> int:
         "FAILED", "TIMEOUT", "FAILED_TO_START"
     }]
     skipped = [stage for stage in report["stages"] if stage["status"] == "SKIPPED"]
+    warnings = [stage for stage in report["stages"] if stage["status"] == "WARNING"]
     report["summary"] = {
         "stage_count": len(report["stages"]),
         "successful_stages": succeeded,
         "failed_stages": len(failed),
+        "warning_stages": len(warnings),
         "skipped_stages": len(skipped),
         "observation_requirements": len(requirements["requirements"]),
         "validated_crosswalk_rows": requirements["validated_crosswalk_rows"],
@@ -954,13 +1071,18 @@ def main(argv: list[str] | None = None) -> int:
         "era5_land_raw_files_present": requirements["era5_land_raw_files_present"],
     }
     report["status"] = (
-        "PROCESSING_COMPLETED_EXTERNAL_DATA_REQUIRED"
-        if not failed else "PROCESSING_PARTIAL_CHECK_STAGE_LOGS"
+        "PROCESSING_PARTIAL_CHECK_STAGE_LOGS"
+        if failed
+        else "PROCESSING_COMPLETED_WITH_WARNINGS"
+        if warnings
+        else "PROCESSING_COMPLETED_EXTERNAL_DATA_REQUIRED"
     )
     report["next_actions"] = [
         "Review missing_data_requirements.csv and obtain source-native ANA/SENAMHI/COES observations where access is available.",
         "Complete source-specific unit, event_time, available_at and revision metadata before building predictor panels.",
         "Review station-basin candidates and confirm hydraulic links with official catchment, river, reservoir or engineering evidence.",
+        "Review artifact_restore_manifest.json; differing local interim artefacts are preserved and are not silently overwritten.",
+        "Review COES daily-long duplicate/period/integrity holds before promoting any hydrology candidate.",
         "Do not run Gold panel construction or model training until the official daily target and the required scientific gates are approved.",
     ]
     _json_write(OUTPUT / "pipeline_report.json", report)

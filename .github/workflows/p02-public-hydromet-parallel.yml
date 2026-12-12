@@ -11,6 +11,9 @@ on:
       - scripts/acquire_pisco_arnovic.py
       - scripts/acquire_ana_hydrographic_units.py
       - scripts/acquire_ana_hydrographic_units_idep.py
+      - scripts/build_ana_pfafstetter_basin_aois.py
+      - scripts/run_p02_local_data_pipeline.py
+      - tests/test_ana_pfafstetter_basin_aois.py
       - scripts/acquire_senamhi_station_catalogue.py
       - tests/test_acquire_pisco_arnovic.py
       - tests/test_acquire_ana_hydrographic_units_idep.py

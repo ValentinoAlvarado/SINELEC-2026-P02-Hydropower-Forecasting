@@ -17,12 +17,12 @@ from python_calamine import CalamineWorkbook
 EXPECTED_STEMS = (
     "2018-2021_Caudal",
     "2022-2026_Caudal",
-    "2019-2020_Volumen",
+    "2018-2020_Volumen",
     "2021-2023_Volumen",
     "2024-2026_Volumen",
 )
 SUPPORTED_EXTENSIONS = {".xlsx", ".xls", ".xlsm", ".xlsb"}
-DEFAULT_SOURCE_DIR = Path(r"C:\Users\plieg\Downloads\New folder")
+DEFAULT_SOURCE_DIR = Path.home() / "Downloads" / "New folder"
 
 
 def sha256_file(path: Path) -> str:

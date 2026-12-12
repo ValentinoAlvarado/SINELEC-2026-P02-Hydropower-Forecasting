@@ -174,29 +174,101 @@ def restore_archive(
     prefixes: tuple[str, ...],
     overwrite: bool = False,
 ) -> dict[str, Any]:
+    """Restore safely, preserving local derived-file conflicts and preflighting RAW conflicts."""
     restored: list[dict[str, Any]] = []
     skipped: list[dict[str, Any]] = []
+    conflicts: list[dict[str, Any]] = []
     total_uncompressed = 0
     root = root.resolve()
+
     with zipfile.ZipFile(archive_path, "r") as archive:
         bad_member = archive.testzip()
         if bad_member is not None:
             raise ArtifactRestoreError(f"ZIP integrity test failed at {bad_member!r}.")
+
+        members: list[dict[str, Any]] = []
+        seen_paths: set[str] = set()
+        fatal_raw_conflicts: list[dict[str, str]] = []
         for info in archive.infolist():
             if info.is_dir():
                 continue
             relative = _allowed_member(info.filename, prefixes)
             if relative is None:
                 continue
+            if relative in seen_paths:
+                raise ArtifactRestoreError(
+                    f"Duplicate ZIP member maps to the same destination: {relative!r}."
+                )
+            seen_paths.add(relative)
             unix_mode = (info.external_attr >> 16) & 0xFFFF
             if stat.S_ISLNK(unix_mode):
                 raise ArtifactRestoreError(f"Symbolic link in artifact rejected: {info.filename!r}")
             target = (root / relative).resolve()
             if not target.is_relative_to(root):
                 raise ArtifactRestoreError(f"ZIP member escaped repository root: {info.filename!r}")
-            target.parent.mkdir(parents=True, exist_ok=True)
             total_uncompressed += int(info.file_size)
-            fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".restore", dir=target.parent)
+
+            incoming_digest = hashlib.sha256()
+            with archive.open(info, "r") as source:
+                for chunk in iter(lambda: source.read(8 * 1024 * 1024), b""):
+                    incoming_digest.update(chunk)
+            incoming_hash = incoming_digest.hexdigest()
+
+            disposition = "RESTORE"
+            if target.is_file():
+                existing_hash = _file_sha256(target)
+                if existing_hash == incoming_hash:
+                    disposition = "IDENTICAL"
+                    skipped.append({
+                        "path": relative,
+                        "bytes": int(info.file_size),
+                        "sha256": incoming_hash,
+                        "reason": "IDENTICAL_FILE_ALREADY_PRESENT",
+                    })
+                elif not overwrite and relative.replace("\\", "/").startswith("data/raw/"):
+                    fatal_raw_conflicts.append({
+                        "path": relative,
+                        "existing_sha256": existing_hash,
+                        "artifact_sha256": incoming_hash,
+                    })
+                elif not overwrite:
+                    disposition = "LOCAL_CONFLICT"
+                    conflicts.append({
+                        "path": relative,
+                        "bytes": int(info.file_size),
+                        "existing_sha256": existing_hash,
+                        "artifact_sha256": incoming_hash,
+                        "resolution": "LOCAL_FILE_PRESERVED_ARTIFACT_MEMBER_SKIPPED",
+                    })
+
+            members.append({
+                "info": info,
+                "relative": relative,
+                "target": target,
+                "sha256": incoming_hash,
+                "disposition": disposition,
+            })
+
+        # A conflicting source-native RAW file invalidates this archive restore.
+        # Detect it before writing any other member so a failed restore is atomic.
+        if fatal_raw_conflicts:
+            details = json.dumps(fatal_raw_conflicts, ensure_ascii=False)
+            raise ArtifactRestoreError(
+                "Artifact contains RAW files that conflict with local immutable originals: "
+                + details
+                + ". No files from this archive were restored."
+            )
+
+        for item in members:
+            if item["disposition"] in {"IDENTICAL", "LOCAL_CONFLICT"}:
+                continue
+            info = item["info"]
+            relative = item["relative"]
+            target = item["target"]
+            target.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp_name = tempfile.mkstemp(
+                prefix=f".{target.name}.", suffix=".restore", dir=target.parent
+            )
             temporary = Path(tmp_name)
             digest = hashlib.sha256()
             copied = 0
@@ -211,25 +283,26 @@ def restore_archive(
                         copied += len(chunk)
                 if copied != int(info.file_size):
                     raise ArtifactRestoreError(
-                        f"Uncompressed size mismatch for {info.filename}: {copied} != {info.file_size}"
+                        f"Uncompressed size mismatch for {info.filename}: "
+                        f"{copied} != {info.file_size}"
                     )
                 incoming_hash = digest.hexdigest()
-                if target.exists():
-                    existing_hash = _file_sha256(target)
-                    if existing_hash == incoming_hash:
-                        skipped.append({
+                if incoming_hash != item["sha256"]:
+                    raise ArtifactRestoreError(
+                        f"ZIP member changed between preflight and restore: {relative}"
+                    )
+                if target.exists() and not overwrite:
+                    # A local file may have appeared after preflight. Never replace it.
+                    current_hash = _file_sha256(target)
+                    if current_hash != incoming_hash:
+                        conflicts.append({
                             "path": relative,
                             "bytes": copied,
-                            "sha256": incoming_hash,
-                            "reason": "IDENTICAL_FILE_ALREADY_PRESENT",
+                            "existing_sha256": current_hash,
+                            "artifact_sha256": incoming_hash,
+                            "resolution": "CONCURRENT_LOCAL_FILE_PRESERVED_ARTIFACT_MEMBER_SKIPPED",
                         })
-                        temporary.unlink(missing_ok=True)
                         continue
-                    if not overwrite:
-                        raise ArtifactRestoreError(
-                            f"Local file conflicts with artifact content: {relative}. "
-                            "Preserve the file and inspect it; pass --overwrite only after review."
-                        )
                 os.replace(temporary, target)
                 restored.append({
                     "path": relative,
@@ -239,14 +312,16 @@ def restore_archive(
                 })
             finally:
                 temporary.unlink(missing_ok=True)
+
     return {
         "restored_file_count": len(restored),
         "identical_file_count": len(skipped),
+        "conflict_file_count": len(conflicts),
         "uncompressed_bytes": total_uncompressed,
         "restored": restored,
         "skipped_identical": skipped,
+        "conflicts": conflicts,
     }
-
 
 def restore_latest_p02_artifacts(
     *,
@@ -298,40 +373,74 @@ def restore_latest_p02_artifacts(
     ) as temporary_dir:
         temp_root = Path(temporary_dir)
         for item in specifications:
-            run, artifact = client.latest_artifact(
-                item["workflow"], branch, item["prefix"]
-            )
-            artifact_id = int(artifact["id"])
-            archive_path = (
-                archive_dir / f"{artifact['name']}-{artifact_id}.zip"
-                if keep_archives else temp_root / f"{artifact_id}.zip"
-            )
-            download = client.download_artifact(artifact_id, archive_path)
-            restored = restore_archive(
-                archive_path,
-                output_root,
-                prefixes=item["member_prefixes"],
-                overwrite=overwrite,
-            )
-            report["artifact_sources"][item["key"]] = {
-                "workflow": item["workflow"],
-                "run_id": int(run["id"]),
-                "run_head_sha": run.get("head_sha"),
-                "run_created_at": run.get("created_at"),
-                "artifact_id": artifact_id,
-                "artifact_name": artifact["name"],
-                "artifact_size_bytes": int(artifact.get("size_in_bytes", 0)),
-                "artifact_expires_at": artifact.get("expires_at"),
-                "download": download,
-                **restored,
-            }
-            if not keep_archives:
-                archive_path.unlink(missing_ok=True)
+            try:
+                run, artifact = client.latest_artifact(
+                    item["workflow"], branch, item["prefix"]
+                )
+                artifact_id = int(artifact["id"])
+                archive_path = (
+                    archive_dir / f"{artifact['name']}-{artifact_id}.zip"
+                    if keep_archives else temp_root / f"{artifact_id}.zip"
+                )
+                download = client.download_artifact(artifact_id, archive_path)
+                restored = restore_archive(
+                    archive_path,
+                    output_root,
+                    prefixes=item["member_prefixes"],
+                    overwrite=overwrite,
+                )
+                report["artifact_sources"][item["key"]] = {
+                    "status": "RESTORED_WITH_LOCAL_CONFLICTS" if restored["conflict_file_count"] else "RESTORED",
+                    "workflow": item["workflow"],
+                    "run_id": int(run["id"]),
+                    "run_head_sha": run.get("head_sha"),
+                    "run_created_at": run.get("created_at"),
+                    "artifact_id": artifact_id,
+                    "artifact_name": artifact["name"],
+                    "artifact_size_bytes": int(artifact.get("size_in_bytes", 0)),
+                    "artifact_expires_at": artifact.get("expires_at"),
+                    "download": download,
+                    **restored,
+                }
+                if not keep_archives:
+                    archive_path.unlink(missing_ok=True)
+            except Exception as exc:
+                report["artifact_sources"][item["key"]] = {
+                    "status": "FAILED",
+                    "workflow": item["workflow"],
+                    "error_type": type(exc).__name__,
+                    "error": str(exc),
+                }
+                report.setdefault("errors", []).append({
+                    "artifact_source": item["key"],
+                    "error_type": type(exc).__name__,
+                    "error": str(exc),
+                })
 
-    report["status"] = "RESTORED" if all(
-        value.get("restored_file_count", 0) + value.get("identical_file_count", 0) > 0
-        for value in report["artifact_sources"].values()
-    ) else "NO_DATA_RESTORED"
+    source_results = list(report["artifact_sources"].values())
+    failed_count = sum(value.get("status") == "FAILED" for value in source_results)
+    conflict_count = sum(int(value.get("conflict_file_count", 0)) for value in source_results)
+    restored_count = sum(
+        int(value.get("restored_file_count", 0))
+        + int(value.get("identical_file_count", 0))
+        for value in source_results
+    )
+    report["summary"] = {
+        "artifact_source_count": len(source_results),
+        "failed_artifact_sources": failed_count,
+        "local_conflicting_files_preserved": conflict_count,
+        "restored_or_identical_files": restored_count,
+    }
+    report["status"] = (
+        "PARTIAL_FAILURES"
+        if failed_count
+        else "RESTORED_WITH_LOCAL_CONFLICTS"
+        if conflict_count
+        else "RESTORED"
+        if restored_count
+        else "NO_DATA_RESTORED"
+    )
+
     report_path = output_root / "outputs" / "p02_local_data_pipeline" / "artifact_restore_manifest.json"
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -365,7 +474,7 @@ def main(argv: list[str] | None = None) -> int:
         }, ensure_ascii=False, indent=2), file=sys.stderr)
         return 2
     print(json.dumps(result, ensure_ascii=False, indent=2))
-    return 0 if result["status"] == "RESTORED" else 2
+    return 0 if result["status"] in {"RESTORED", "RESTORED_WITH_LOCAL_CONFLICTS"} else 2
 
 
 if __name__ == "__main__":

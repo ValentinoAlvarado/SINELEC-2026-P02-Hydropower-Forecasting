@@ -43,7 +43,10 @@ def main() -> int:
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
         return 2
     print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
-    return 0 if result.get("status") in {"COMPLETED", "BUILT", "BUILT_CANDIDATE"} else 2
+    return 0 if (
+        result.get("status") in {"COMPLETED", "BUILT", "BUILT_CANDIDATE"}
+        or str(result.get("status", "")).startswith("BUILT_WITH_")
+    ) else 2
 
 
 if __name__ == "__main__":

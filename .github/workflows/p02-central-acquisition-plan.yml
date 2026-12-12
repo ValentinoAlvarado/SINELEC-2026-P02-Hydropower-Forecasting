@@ -6,6 +6,11 @@ on:
       - feature/coes-meter-export-ingestion-gate
     paths:
       - "scripts/build_plant_hydrology_acquisition_plan.py"
+      - "scripts/run_p02_local_data_pipeline.py"
+      - "scripts/restore_p02_action_artifacts.py"
+      - "scripts/build_ana_pfafstetter_basin_aois.py"
+      - "scripts/convert_coes_hydrology_xlsx_to_csv.py"
+      - "src/hydropower_forecasting/data/coes_hydrology_workflow.py"
       - "scripts/acquire_coes_hydro_static.py"
       - "scripts/extract_coes_hydro_technical_features.py"
       - "scripts/acquire_ana_station_catalogs.py"

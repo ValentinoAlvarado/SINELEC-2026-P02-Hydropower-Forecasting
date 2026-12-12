@@ -16,7 +16,7 @@ DEFAULT_OUTPUT = ROOT / "data/interim/coes/hydrology_raw_inventory"
 EXPECTED_STEMS = {
     "2018-2021_Caudal": "caudal",
     "2022-2026_Caudal": "caudal",
-    "2019-2020_Volumen": "volumen",
+    "2018-2020_Volumen": "volumen",
     "2021-2023_Volumen": "volumen",
     "2024-2026_Volumen": "volumen",
 }

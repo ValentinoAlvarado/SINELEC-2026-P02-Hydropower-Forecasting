@@ -28,6 +28,90 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _polygonal_components(geometry: Any) -> tuple[list[Any], int]:
+    """Return polygon components and count geometry components that are not areal."""
+    if geometry is None or geometry.is_empty:
+        return [], 0
+    if geometry.geom_type == "Polygon":
+        return [geometry], 0
+    if geometry.geom_type in {"MultiPolygon", "GeometryCollection"}:
+        polygons: list[Any] = []
+        discarded = 0
+        for part in geometry.geoms:
+            nested, nested_discarded = _polygonal_components(part)
+            polygons.extend(nested)
+            discarded += nested_discarded
+        return polygons, discarded
+    return [], 1
+
+
+def _repair_polygonal_geometry(
+    geometry_document: dict[str, Any] | None,
+    *,
+    feature_id: str,
+) -> tuple[Any, dict[str, Any]]:
+    if not isinstance(geometry_document, dict):
+        raise BasinAOIError(f"ANA layer-8 polygon {feature_id} has no geometry object.")
+    try:
+        from shapely import make_valid
+        from shapely.geometry import MultiPolygon, shape
+        from shapely.ops import unary_union
+    except ImportError as exc:
+        raise BasinAOIError(
+            'Install the hydromet extra: python -m pip install -e ".[hydromet]"'
+        ) from exc
+    try:
+        source_geometry = shape(geometry_document)
+    except Exception as exc:
+        raise BasinAOIError(
+            f"ANA layer-8 polygon {feature_id} cannot be decoded: "
+            f"{type(exc).__name__}: {exc}"
+        ) from exc
+    source_type = source_geometry.geom_type
+    source_valid = bool(source_geometry.is_valid)
+    if source_geometry.is_empty:
+        raise BasinAOIError(
+            f"ANA layer-8 feature {feature_id} has an empty source geometry "
+            f"(source type={source_type}); reacquire this feature from ANA IDEP."
+        )
+
+    candidate = source_geometry if source_valid else make_valid(source_geometry)
+    parts, discarded = _polygonal_components(candidate)
+    if not parts:
+        raise BasinAOIError(
+            f"ANA layer-8 feature {feature_id} has no polygonal component after "
+            f"make_valid (source type={source_type}, repaired type={candidate.geom_type}); "
+            "reacquire this feature from ANA IDEP."
+        )
+
+    # Unary union removes overlaps between polygonal pieces returned by make_valid.
+    polygonal = unary_union(parts)
+    final_parts, additional_discarded = _polygonal_components(polygonal)
+    discarded += additional_discarded
+    if not final_parts:
+        raise BasinAOIError(
+            f"ANA layer-8 feature {feature_id} lost all polygonal area during normalization."
+        )
+    if len(final_parts) == 1:
+        polygonal = final_parts[0]
+    else:
+        polygonal = MultiPolygon(final_parts)
+
+    if polygonal.is_empty or polygonal.area <= 0 or not polygonal.is_valid:
+        raise BasinAOIError(
+            f"ANA layer-8 feature {feature_id} remains unusable after make_valid/unary_union "
+            f"(type={polygonal.geom_type}, valid={polygonal.is_valid}, area={polygonal.area})."
+        )
+
+    return polygonal, {
+        "source_geometry_type": source_type,
+        "source_geometry_valid": source_valid,
+        "normalized_geometry_type": polygonal.geom_type,
+        "repair_applied": not source_valid or source_type not in {"Polygon", "MultiPolygon"},
+        "discarded_non_polygon_components": discarded,
+    }
+
+
 def build_basin_aois(
     input_geojson: Path,
     output_geojson: Path,
@@ -36,7 +120,7 @@ def build_basin_aois(
     expected_features: int = 231,
 ) -> dict[str, Any]:
     try:
-        from shapely.geometry import shape
+        from shapely.geometry import mapping, shape
     except ImportError as exc:
         raise BasinAOIError(
             'Install the hydromet extra: python -m pip install -e ".[hydromet]"'
@@ -64,6 +148,7 @@ def build_basin_aois(
 
     codes: set[str] = set()
     features = []
+    geometry_audits: list[dict[str, Any]] = []
     for index, feature in enumerate(layer_features):
         properties = feature.get("properties") or {}
         code = str(properties.get("source_hydrographic_unit_code") or "").strip()
@@ -73,11 +158,12 @@ def build_basin_aois(
         if code in codes:
             raise BasinAOIError(f"Duplicate Pfafstetter code in layer 8: {code}")
         codes.add(code)
-        geometry = shape(feature.get("geometry") or {})
-        if geometry.is_empty or geometry.geom_type not in {"Polygon", "MultiPolygon"} or not geometry.is_valid:
-            raise BasinAOIError(
-                f"ANA layer-8 polygon {code} is empty, invalid, or not Polygon/MultiPolygon."
-            )
+        geometry, geometry_audit = _repair_polygonal_geometry(
+            feature.get("geometry"),
+            feature_id=source_feature_id or code,
+        )
+        geometry_audit["source_feature_id"] = source_feature_id
+        geometry_audits.append(geometry_audit)
         min_x, min_y, max_x, max_y = geometry.bounds
         if min_x < -180 or max_x > 180 or min_y < -90 or max_y > 90:
             raise BasinAOIError(f"ANA layer-8 polygon {code} is not in WGS84 coordinate bounds.")
@@ -107,11 +193,18 @@ def build_basin_aois(
             ),
             "plant_crosswalk_status": "NOT_VALIDATED",
             "station_crosswalk_status": "NOT_VALIDATED",
+            "geometry_source_type": geometry_audit["source_geometry_type"],
+            "geometry_normalized_type": geometry_audit["normalized_geometry_type"],
+            "geometry_repair_status": (
+                "REPAIRED_WITH_MAKE_VALID"
+                if geometry_audit["repair_applied"]
+                else "SOURCE_GEOMETRY_VALID"
+            ),
         }
         features.append({
             "type": "Feature",
             "properties": properties_out,
-            "geometry": feature["geometry"],
+            "geometry": mapping(geometry),
         })
 
     if len(codes) != expected_features:
@@ -137,6 +230,17 @@ def build_basin_aois(
         "output_geojson_sha256": sha256_file(output_geojson),
         "feature_count": len(features),
         "unique_pfafstetter_codes": len(codes),
+        "geometry_repair_summary": {
+            "features_total": len(geometry_audits),
+            "features_repaired": sum(bool(item["repair_applied"]) for item in geometry_audits),
+            "source_invalid_features": sum(not bool(item["source_geometry_valid"]) for item in geometry_audits),
+            "discarded_non_polygon_components": sum(
+                int(item["discarded_non_polygon_components"]) for item in geometry_audits
+            ),
+            "repaired_features": [
+                item for item in geometry_audits if item["repair_applied"]
+            ],
+        },
         "source_layer_id": 8,
         "source_layer_name": "ANA IDEP Unidades Hidrográficas — cuencas",
         "crs": "EPSG:4326",
