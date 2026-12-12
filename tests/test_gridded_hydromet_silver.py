@@ -336,3 +336,67 @@ def test_non_cf_numeric_dimension_does_not_fallback_for_unapproved_sources(tmp_p
             "Z1",
             allow_manifest_daily_fallback=True,
         )
+
+
+def test_spatial_weight_bbox_prefilter_is_exactly_equivalent_to_full_grid_scan():
+    from pyproj import Geod
+    from shapely.geometry import Polygon, box
+
+    from hydropower_forecasting.data.gridded_hydromet_silver import (
+        _ascending_edges,
+        _geodesic_area,
+        _spatial_weights,
+    )
+
+    latitude = np.array([2.0, 1.0, 0.0, -1.0, -2.0])
+    longitude = np.array([-2.0, -1.0, 0.0, 1.0, 2.0])
+    geometry = Polygon([
+        (-0.65, -0.75),
+        (1.35, -0.45),
+        (1.10, 1.55),
+        (-0.40, 1.20),
+        (-0.65, -0.75),
+    ])
+
+    actual = _spatial_weights(latitude, longitude, geometry)
+
+    lat_order, lat_edges = _ascending_edges(latitude, "latitude")
+    lon_values = ((longitude + 180.0) % 360.0) - 180.0
+    lon_order, lon_edges = _ascending_edges(lon_values, "longitude")
+    geod = Geod(ellps="WGS84")
+    basin_area = _geodesic_area(geometry, geod)
+    y_expected = []
+    x_expected = []
+    weights_expected = []
+    min_x, min_y, max_x, max_y = geometry.bounds
+
+    # Brute-force reference implementation of the previous full-grid scan.
+    for sorted_y, original_y in enumerate(lat_order):
+        y0 = max(-90.0, float(lat_edges[sorted_y]))
+        y1 = min(90.0, float(lat_edges[sorted_y + 1]))
+        if y1 <= min_y or y0 >= max_y:
+            continue
+        for sorted_x, original_x in enumerate(lon_order):
+            x0 = max(-180.0, float(lon_edges[sorted_x]))
+            x1 = min(180.0, float(lon_edges[sorted_x + 1]))
+            if x1 <= min_x or x0 >= max_x:
+                continue
+            cell = box(x0, y0, x1, y1)
+            if not geometry.intersects(cell):
+                continue
+            area = _geodesic_area(geometry.intersection(cell), geod)
+            if area > 0:
+                y_expected.append(int(original_y))
+                x_expected.append(int(original_x))
+                weights_expected.append(area)
+
+    y_actual, x_actual, weights_actual, actual_basin_area, actual_grid_coverage = actual
+    assert np.array_equal(y_actual, np.asarray(y_expected, dtype=int))
+    assert np.array_equal(x_actual, np.asarray(x_expected, dtype=int))
+    np.testing.assert_allclose(weights_actual, np.asarray(weights_expected), rtol=0, atol=1e-6)
+    assert actual_basin_area == pytest.approx(basin_area, rel=0, abs=1e-6)
+    assert actual_grid_coverage == pytest.approx(
+        min(1.0, sum(weights_expected) / basin_area),
+        rel=1e-14,
+        abs=1e-14,
+    )

@@ -300,16 +300,29 @@ def _spatial_weights(
     y_indices: list[int] = []
     x_indices: list[int] = []
     weights: list[float] = []
-    for sorted_y, original_y in enumerate(lat_order):
-        y0 = max(-90.0, float(lat_edges[sorted_y]))
-        y1 = min(90.0, float(lat_edges[sorted_y + 1]))
-        if y1 <= min_y or y0 >= max_y:
-            continue
-        for sorted_x, original_x in enumerate(lon_order):
-            x0 = max(-180.0, float(lon_edges[sorted_x]))
-            x1 = min(180.0, float(lon_edges[sorted_x + 1]))
-            if x1 <= min_x or x0 >= max_x:
-                continue
+
+    # Restrict the cell scan to grid rows/columns overlapping the AOI bounds.
+    # This is an exact broad-phase filter: the same polygon/cell intersection
+    # and geodesic area calculation below remains the final acceptance test.
+    latitude_lower = np.maximum(lat_edges[:-1], -90.0)
+    latitude_upper = np.minimum(lat_edges[1:], 90.0)
+    longitude_lower = np.maximum(lon_edges[:-1], -180.0)
+    longitude_upper = np.minimum(lon_edges[1:], 180.0)
+    candidate_y = np.flatnonzero(
+        (latitude_upper > min_y) & (latitude_lower < max_y)
+    )
+    candidate_x = np.flatnonzero(
+        (longitude_upper > min_x) & (longitude_lower < max_x)
+    )
+
+    for sorted_y in candidate_y:
+        original_y = lat_order[sorted_y]
+        y0 = float(latitude_lower[sorted_y])
+        y1 = float(latitude_upper[sorted_y])
+        for sorted_x in candidate_x:
+            original_x = lon_order[sorted_x]
+            x0 = float(longitude_lower[sorted_x])
+            x1 = float(longitude_upper[sorted_x])
             cell = box(x0, y0, x1, y1)
             if not geometry.intersects(cell):
                 continue
