@@ -16,6 +16,7 @@ on:
       - "scripts/audit_pisco_arnovic_network.py"
       - "scripts/convert_coes_hydrology_xlsx_to_csv.py"
       - "src/hydropower_forecasting/data/coes_hydrology_workflow.py"
+      - "src/hydropower_forecasting/data/coes_static_audit_manifest.py"
       - "scripts/acquire_coes_hydro_static.py"
       - "scripts/extract_coes_hydro_technical_features.py"
       - "scripts/acquire_ana_station_catalogs.py"
@@ -430,6 +431,37 @@ jobs:
           echo "exit_code=$exit_code" >> "$GITHUB_OUTPUT"
           echo "P02 local data pipeline exit code: $exit_code"
           exit 0
+
+      - name: Print failed P02 stage diagnostics
+        if: always()
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          report_path = Path("outputs/p02_local_data_pipeline/pipeline_report.json")
+          if not report_path.is_file():
+              print("P02 pipeline report was not generated.")
+              raise SystemExit(0)
+          report = json.loads(report_path.read_text(encoding="utf-8"))
+          print("P02 PIPELINE STATUS:", report.get("status"))
+          print("P02 PIPELINE SUMMARY:", json.dumps(report.get("summary", {}), ensure_ascii=False))
+          for stage in report.get("stages", []):
+              if stage.get("status") not in {"FAILED", "TIMEOUT", "FAILED_TO_START"}:
+                  continue
+              print("\\n===== FAILED STAGE:", stage.get("name"), "=====")
+              print(json.dumps({
+                  key: stage.get(key)
+                  for key in ("status", "return_code", "error", "elapsed_seconds", "log")
+              }, ensure_ascii=False))
+              log_path = Path(stage.get("log") or "")
+              if not log_path.is_absolute():
+                  log_path = Path.cwd() / log_path
+              if log_path.is_file():
+                  print("\\n".join(log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-120:]))
+              else:
+                  print("Stage log is missing:", log_path)
+          PY
 
       - name: Publish P02 Silver Parquet and complete processing diagnostics
         if: always()

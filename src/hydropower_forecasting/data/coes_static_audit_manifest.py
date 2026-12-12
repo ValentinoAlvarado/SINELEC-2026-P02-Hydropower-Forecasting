@@ -85,7 +85,7 @@ def build_static_audit_manifest(
         mode = "LEGACY_JSON_STATIC_AUDIT"
         profile_path = audit_path / "coes_hydro_central_ficha_profile_summary.json"
         assessment_path = audit_path / "coes_hydro_static_assessment_summary.json"
-        required_outputs = [
+        legacy_outputs = [
             audit_path / "coes_hydro_central_ficha_coverage.csv",
             audit_path / "coes_hydro_central_ficha_assessment.csv",
             audit_path / "coes_hydro_static_feature_shortlist.csv",
@@ -93,40 +93,129 @@ def build_static_audit_manifest(
             assessment_path,
             raw_path / "acquisition_static_summary.json",
         ]
-        missing = [path for path in required_outputs if not path.is_file()]
-        if missing:
-            raise StaticAuditManifestError(
-                f"Legacy JSON audit outputs are missing: {[str(p) for p in missing]}"
+        missing_legacy = [path for path in legacy_outputs if not path.is_file()]
+        extraction_summary_path = audit_path / "extraction_summary.json"
+
+        if not missing_legacy:
+            profile = json.loads(profile_path.read_text(encoding="utf-8"))
+            assessment = json.loads(assessment_path.read_text(encoding="utf-8"))
+            if (
+                profile.get("central_rows") != expected_centrals
+                or profile.get("technical_variables") != 44
+                or assessment.get("variables_assessed") != 44
+            ):
+                raise StaticAuditManifestError(
+                    "Legacy JSON static audit population/attribute count differs from the seed contract."
+                )
+            acquisition = json.loads(
+                (raw_path / "acquisition_static_summary.json").read_text(encoding="utf-8")
             )
-        profile = json.loads(profile_path.read_text(encoding="utf-8"))
-        assessment = json.loads(assessment_path.read_text(encoding="utf-8"))
-        if (
-            profile.get("central_rows") != expected_centrals
-            or profile.get("technical_variables") != 44
-            or assessment.get("variables_assessed") != 44
-        ):
-            raise StaticAuditManifestError(
-                "Legacy JSON static audit population/attribute count differs from the seed contract."
+            unit_count = int(acquisition.get("extraction", {}).get("discovered_units", 0) or 0)
+            unit_status = "DISCOVERED" if unit_count else "INCOMPLETE_UNIT_DISCOVERY"
+            raw_records = [_record(path, root) for path in legacy_json_files]
+            audit_records = [_record(path, root) for path in legacy_outputs]
+            cohort_summary = {
+                "expected_centrals": expected_centrals,
+                "central_rows": int(profile["central_rows"]),
+                "unique_central_ids": int(profile["central_id_unique"]),
+                "population_status": profile["population_status"],
+                "expected_attributes": 44,
+                "attributes_assessed": int(assessment["variables_assessed"]),
+            }
+            decision_counts = assessment.get("decisions", {})
+            coverage_bands = profile.get("coverage_bands", {})
+            target_status = assessment.get("target_status", "TARGET_HOLD")
+            approved_candidates = int(assessment.get("approved_candidates", 0))
+        elif extraction_summary_path.is_file():
+            # Current acquisition path: immutable central JSON -> structural long
+            # form extraction. This is deliberately not the retired 44-attribute
+            # wide-ficha assessment and must never approve predictors or training.
+            extraction = json.loads(
+                extraction_summary_path.read_text(encoding="utf-8")
             )
-        acquisition = json.loads(
-            (raw_path / "acquisition_static_summary.json").read_text(encoding="utf-8")
-        )
-        unit_count = int(acquisition.get("extraction", {}).get("discovered_units", 0) or 0)
-        unit_status = "DISCOVERED" if unit_count else "INCOMPLETE_UNIT_DISCOVERY"
-        raw_records = [_record(path, root) for path in legacy_json_files]
-        audit_records = [_record(path, root) for path in required_outputs]
-        cohort_summary = {
-            "expected_centrals": expected_centrals,
-            "central_rows": int(profile["central_rows"]),
-            "unique_central_ids": int(profile["central_id_unique"]),
-            "population_status": profile["population_status"],
-            "expected_attributes": 44,
-            "attributes_assessed": int(assessment["variables_assessed"]),
-        }
-        decision_counts = assessment.get("decisions", {})
-        coverage_bands = profile.get("coverage_bands", {})
-        target_status = assessment.get("target_status", "TARGET_HOLD")
-        approved_candidates = int(assessment.get("approved_candidates", 0))
+            extracted_files = int(extraction.get("files_extracted", 0) or 0)
+            failed_files = int(extraction.get("files_failed", 0) or 0)
+            unique_elements = int(extraction.get("unique_elements", 0) or 0)
+            expected_elements = int(extraction.get("expected_catalog_elements", 0) or 0)
+            if (
+                extraction.get("status") != "EXTRACTED_REQUIRES_ENGINEERING_REVIEW"
+                or failed_files != 0
+                or extracted_files != expected_centrals
+                or unique_elements != expected_centrals
+                or expected_elements != expected_centrals
+                or extraction.get("missing_catalog_element_ids")
+                or extraction.get("unexpected_element_ids")
+            ):
+                raise StaticAuditManifestError(
+                    "Current JSON extraction did not meet the 77-central source-identity contract: "
+                    + json.dumps({
+                        "status": extraction.get("status"),
+                        "files_extracted": extracted_files,
+                        "files_failed": failed_files,
+                        "unique_elements": unique_elements,
+                        "expected_catalog_elements": expected_elements,
+                        "missing_catalog_element_ids": extraction.get("missing_catalog_element_ids"),
+                        "unexpected_element_ids": extraction.get("unexpected_element_ids"),
+                    }, ensure_ascii=False)
+                )
+
+            extraction_outputs = [
+                extraction_summary_path,
+                audit_path / "coes_hydro_technical_items_long.csv",
+                audit_path / "coes_hydro_equipment_long.csv",
+                audit_path / "coes_hydro_ficha_metadata.csv",
+                audit_path / "coes_hydro_extraction_errors.csv",
+            ]
+            missing_outputs = [
+                path for path in extraction_outputs
+                if not path.is_file() or path.stat().st_size == 0
+            ]
+            if missing_outputs:
+                raise StaticAuditManifestError(
+                    "Current JSON extraction is missing structural outputs: "
+                    + json.dumps([str(path) for path in missing_outputs])
+                )
+
+            metadata_path = audit_path / "coes_hydro_ficha_metadata.csv"
+            metadata = pd.read_csv(metadata_path, dtype={"element_id": "string"})
+            if "element_id" not in metadata.columns or len(metadata) != expected_centrals:
+                raise StaticAuditManifestError(
+                    "Extracted ficha metadata does not contain exactly one row per expected central."
+                )
+            central_ids = metadata["element_id"].dropna().astype(str).str.strip()
+            if central_ids.nunique() != expected_centrals or (central_ids == "").any():
+                raise StaticAuditManifestError(
+                    "Extracted ficha metadata contains missing or duplicated central IDs."
+                )
+
+            unit_count = 0
+            unit_status = "CENTRAL_EQUIPMENT_EXTRACTED_UNIT_FICHA_NOT_VALIDATED"
+            raw_records = [_record(path, root) for path in legacy_json_files]
+            audit_records = [_record(path, root) for path in extraction_outputs]
+            cohort_summary = {
+                "expected_centrals": expected_centrals,
+                "central_rows": int(len(metadata)),
+                "unique_central_ids": int(central_ids.nunique()),
+                "population_status": "MATCHES_EXPECTED_SOURCE_IDENTITY",
+                "technical_sheet_json_files_extracted": extracted_files,
+                "technical_item_rows": int(extraction.get("item_rows", 0) or 0),
+                "equipment_rows": int(extraction.get("equipment_rows", 0) or 0),
+                "ficha_metadata_rows": int(extraction.get("metadata_rows", 0) or 0),
+                "failed_source_files": failed_files,
+            }
+            decision_counts = {}
+            coverage_bands = {}
+            target_status = "TARGET_HOLD"
+            approved_candidates = 0
+            profile = {}
+            assessment = {}
+            mode = "STRUCTURAL_JSON_LONGFORM_AUDIT"
+        else:
+            raise StaticAuditManifestError(
+                "Legacy JSON assessment outputs are absent and no current extraction_summary.json "
+                "is available. Missing legacy outputs: "
+                + json.dumps([str(path) for path in missing_legacy])
+            )
     else:
         mode = "TECHNICAL_SHEET_CSV_AUDIT"
         csv_manifest_path = csv_path / "technical_sheet_exports_manifest.json"
@@ -200,10 +289,14 @@ def build_static_audit_manifest(
         "decision_counts": decision_counts,
         "coverage_bands": coverage_bands,
         "unit_discovery": {
-            "status": unit_status if mode == "LEGACY_JSON_STATIC_AUDIT" else (
-                "CSV_UNIT_DIMENSION_EXTRACTED"
-            ),
+            "status": unit_status if mode in {
+                "LEGACY_JSON_STATIC_AUDIT", "STRUCTURAL_JSON_LONGFORM_AUDIT"
+            } else "CSV_UNIT_DIMENSION_EXTRACTED",
             "units_discovered": unit_count,
+            "interpretation": (
+                "Zero means no validated unit-ficha population; equipment rows are reported separately."
+                if mode == "STRUCTURAL_JSON_LONGFORM_AUDIT" else None
+            ),
         },
         "gates": {
             "target_status": target_status,
