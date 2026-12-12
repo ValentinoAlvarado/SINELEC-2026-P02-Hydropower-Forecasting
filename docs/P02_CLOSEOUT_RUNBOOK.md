@@ -125,3 +125,19 @@ No ejecutar los trainers de Chronos-2 o TFT mientras `configs/experiment_daily_m
 ## 6. Criterio de cierre del proyecto
 
 El proyecto se considera técnicamente cerrado cuando se hayan versionado: originales y manifiestos reproducibles; target y cohorte Gold con evidencia; crosswalks y ventanas de validez; panel causal sin fugas temporales; protocolo de backtesting multi-origen; baselines y modelos comparables por los mismos folds/horizontes; predicciones cuantílicas y métricas (Pinball/WQL/cobertura/anchura); análisis de incertidumbre; pruebas; y documentación de limitaciones. La ejecución exitosa de un pipeline de adquisición por sí sola no satisface este criterio.
+
+## Corrección de rutas RAW relativas — diciembre de 2026
+
+El resolvedor de manifiestos PISCOp/ERA5-Land interpreta ahora las rutas relativas siempre
+desde `repo_root`. No consulta primero el directorio actual del proceso, porque un archivo
+homónimo en el CWD puede desviar una prueba o ejecución a un NetCDF diferente y provocar un
+falso SHA-256 mismatch. Las rutas absolutas existentes siguen siendo explícitas; las rutas
+absolutas de runners desaparecidos solo se relocalizan mediante su sufijo `data/` dentro
+del repositorio. Se añadió una prueba de regresión con un archivo señuelo en el CWD.
+
+Después de actualizar la rama, ejecuta primero la prueba focalizada y luego la suite:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q tests/test_piscop_basin_silver_parquet.py
+.\.venv\Scripts\python.exe -m pytest -q
+```

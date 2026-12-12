@@ -208,3 +208,31 @@ def test_negative_precipitation_is_held_and_out_of_grid_basin_is_retained(tmp_pa
     output_manifest = json.loads(Path(result["manifest"]).read_text(encoding="utf-8"))
     assert output_manifest["basins_without_grid_intersection"] == 1
     assert output_manifest["basin_days_with_negative_precipitation_cells"] == 1
+
+
+def test_relative_raw_manifest_path_is_resolved_under_repo_root_not_cwd(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A same-named CWD file must never shadow a repo_root-relative RAW path."""
+    raw, manifest, aoi = _source(tmp_path)
+
+    other_cwd = tmp_path / "unrelated_working_directory"
+    decoy = other_cwd / "data/raw/pisco/PISCOp_d_v3.0_1981-2025.nc"
+    decoy.parent.mkdir(parents=True)
+    decoy.write_bytes(b"not the manifest source")
+    monkeypatch.chdir(other_cwd)
+
+    result = build_silver(
+        manifest_path=manifest,
+        aoi_path=aoi,
+        repo_root=tmp_path,
+        output_dir=tmp_path / "silver_cwd_isolation",
+        chunk_days=1,
+        expected_aoi_count=1,
+        expected_time_count=2,
+    )
+
+    assert result["status"] == "BUILT"
+    output_manifest = json.loads(Path(result["manifest"]).read_text(encoding="utf-8"))
+    assert output_manifest["inputs"][0]["raw_sha256"] == hashlib.sha256(raw.read_bytes()).hexdigest()
