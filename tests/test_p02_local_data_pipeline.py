@@ -134,3 +134,33 @@ def test_coes_readiness_holds_conflicting_complete_source_folders(tmp_path: Path
     assert result["status"] == "AMBIGUOUS_CONFLICTING_SOURCE_DIRECTORIES"
     assert result["ready"] is False
     assert result["conflicting_workbooks"] == list(pipeline.COES_HYDRO_EXPECTED_STEMS)
+
+
+def test_missing_data_assessment_returns_every_crosswalk_counter_used_by_report(
+    tmp_path: Path, monkeypatch
+):
+    register = tmp_path / "required_external_data_register.csv"
+    register.write_text("requirement_id\nREQ-001\n", encoding="utf-8")
+    monkeypatch.setattr(pipeline, "ROOT", tmp_path)
+    monkeypatch.setattr(pipeline, "REGISTER", register)
+    monkeypatch.setattr(pipeline, "OUTPUT", tmp_path / "outputs/p02_local_data_pipeline")
+    monkeypatch.setattr(
+        pipeline,
+        "PROFILE",
+        tmp_path / "data/interim/coes/sicoes_probe/coes_sicoes_daily_source_profiles.csv",
+    )
+    monkeypatch.setattr(pipeline, "_latest", lambda pattern, directory: None)
+    monkeypatch.delenv("COES_COOKIE", raising=False)
+    monkeypatch.delenv("COES_COMPANIES", raising=False)
+    monkeypatch.delenv("CDSAPI_URL", raising=False)
+    monkeypatch.delenv("CDSAPI_KEY", raising=False)
+
+    result = pipeline.assess_missing_data()
+    assert result["validated_crosswalk_rows"] == 0
+    assert result["validated_coes_point_identity_links"] == 0
+    assert result["validated_station_to_basin_links"] == 0
+    assert result["validated_basin_to_plant_links"] == 0
+    assert result["coes_caudal_candidate_rows"] == 0
+    assert result["coes_volumen_candidate_rows"] == 0
+    assert result["era5_land_manifest_count"] == 0
+    assert result["era5_land_raw_files_present"] == 0
