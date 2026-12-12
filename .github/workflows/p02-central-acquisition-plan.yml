@@ -9,6 +9,11 @@ on:
       - "scripts/run_p02_local_data_pipeline.py"
       - "scripts/restore_p02_action_artifacts.py"
       - "scripts/build_ana_pfafstetter_basin_aois.py"
+      - "scripts/build_station_basin_candidates.py"
+      - "scripts/build_station_observation_acquisition_queue.py"
+      - "scripts/build_piscop_basin_silver_parquet.py"
+      - "scripts/build_pisco_arnovic_silver.py"
+      - "scripts/audit_pisco_arnovic_network.py"
       - "scripts/convert_coes_hydrology_xlsx_to_csv.py"
       - "src/hydropower_forecasting/data/coes_hydrology_workflow.py"
       - "scripts/acquire_coes_hydro_static.py"
@@ -80,6 +85,36 @@ jobs:
           github-token: ${{ github.token }}
           path: restored-ana-pfafstetter
 
+      - name: Restore latest SENAMHI station inventory and provenance
+        if: steps.latest_public_hydromet.outputs.run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: p02-senamhi-station-inventory-${{ steps.latest_public_hydromet.outputs.run_id }}
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.latest_public_hydromet.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: restored-senamhi
+
+      - name: Restore original PISCOp v3 NetCDF and manifest
+        if: steps.latest_public_hydromet.outputs.run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: p02-piscop-v3-${{ steps.latest_public_hydromet.outputs.run_id }}
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.latest_public_hydromet.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: restored-piscop
+
+      - name: Restore original PISCO-ARNOVIC NetCDF, network and manifest
+        if: steps.latest_public_hydromet.outputs.run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: p02-pisco-arnovic-v1-1-${{ steps.latest_public_hydromet.outputs.run_id }}
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.latest_public_hydromet.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: restored-pisco-arnovic
+
       - name: Resolve latest successful central acquisition artefact
         id: latest_central_plan
         uses: actions/github-script@v7
@@ -142,6 +177,20 @@ jobs:
           mkdir -p data/raw/coes/sicoes_meter_list data/interim/coes/sicoes_probe
           mkdir -p data/raw/ana/hydrographic_units_idep data/interim/ana/hydrographic_units data/interim/ana data/manifests/ana
           mkdir -p data/raw/senamhi data/interim/senamhi data/manifests/senamhi
+          mkdir -p data/raw/pisco data/manifests/pisco
+          mkdir -p data/raw/pisco_arnovic_v1_1 data/manifests/pisco_arnovic
+          if [ -d restored-piscop/raw/pisco ]; then
+            cp -an restored-piscop/raw/pisco/. data/raw/pisco/
+          fi
+          if [ -d restored-piscop/manifests/pisco ]; then
+            cp -an restored-piscop/manifests/pisco/. data/manifests/pisco/
+          fi
+          if [ -d restored-pisco-arnovic/raw/pisco_arnovic_v1_1 ]; then
+            cp -an restored-pisco-arnovic/raw/pisco_arnovic_v1_1/. data/raw/pisco_arnovic_v1_1/
+          fi
+          if [ -d restored-pisco-arnovic/manifests/pisco_arnovic ]; then
+            cp -an restored-pisco-arnovic/manifests/pisco_arnovic/. data/manifests/pisco_arnovic/
+          fi
           if [ -d restored-prior-central/raw/ana ]; then
             cp -an restored-prior-central/raw/ana/. data/raw/ana/
           fi
@@ -160,6 +209,16 @@ jobs:
           if [ -d restored-prior-central/manifests/senamhi ]; then
             cp -an restored-prior-central/manifests/senamhi/. data/manifests/senamhi/
           fi
+
+          if [ -d restored-senamhi/raw/senamhi ]; then
+            cp -a restored-senamhi/raw/senamhi/. data/raw/senamhi/
+          fi
+          if [ -d restored-senamhi/interim/senamhi ]; then
+            cp -a restored-senamhi/interim/senamhi/. data/interim/senamhi/
+          fi
+          if [ -d restored-senamhi/manifests/senamhi ]; then
+            cp -a restored-senamhi/manifests/senamhi/. data/manifests/senamhi/
+          fi
           if [ -d restored-prior-central/raw/coes/technical_sheets ]; then
             cp -an restored-prior-central/raw/coes/technical_sheets/. data/raw/coes/technical_sheets/
           fi
@@ -170,19 +229,24 @@ jobs:
             cp -an restored-prior-central/interim/coes/sicoes_probe/. data/interim/coes/sicoes_probe/
           fi
           if [ -d restored-ana-pfafstetter/raw/ana/hydrographic_units_idep ]; then
-            cp -an restored-ana-pfafstetter/raw/ana/hydrographic_units_idep/. data/raw/ana/hydrographic_units_idep/
+            cp -a restored-ana-pfafstetter/raw/ana/hydrographic_units_idep/. data/raw/ana/hydrographic_units_idep/
           fi
           if [ -d restored-ana-pfafstetter/interim/ana/hydrographic_units ]; then
-            cp -an restored-ana-pfafstetter/interim/ana/hydrographic_units/. data/interim/ana/hydrographic_units/
+            cp -a restored-ana-pfafstetter/interim/ana/hydrographic_units/. data/interim/ana/hydrographic_units/
           fi
           if [ -d restored-ana-pfafstetter/manifests/ana ]; then
-            cp -an restored-ana-pfafstetter/manifests/ana/. data/manifests/ana/
+            cp -a restored-ana-pfafstetter/manifests/ana/. data/manifests/ana/
           fi
           if [ -s data/interim/ana/hydrographic_units/ana_hydrographic_units_idep_candidate_catalog.csv ]; then
             echo "Reusing acquired ANA IDEP Pfafstetter candidate catalogue."
           else
             echo "ANA IDEP artifact unavailable; catalogue must be reacquired."
           fi
+          test -s data/raw/pisco/PISCOp_d_v3.0_1981-2025.nc
+          test -s data/manifests/pisco/piscop_v3_daily.json
+          test -s data/raw/pisco_arnovic_v1_1/PISCO_ARNOVIC_v1.1.nc
+          test -s data/manifests/pisco_arnovic/pisco_arnovic_daily.json
+          echo "Both source NetCDFs and their acquisition manifests are present."
           if [ -d restored-coes-technical/raw/coes/technical_sheets ]; then
             cp -an restored-coes-technical/raw/coes/technical_sheets/. data/raw/coes/technical_sheets/
           fi
@@ -307,6 +371,90 @@ jobs:
                       summary.write(f"- **{key}:** {data.get(key, 'not reported')}\n")
                   summary.write("\n**Training authorized:** false\n")
           PY
+
+      - name: Verify restored source integrity and disk capacity
+        run: |
+          python - <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+
+          checks = {
+              "piscop": Path("data/raw/pisco/PISCOp_d_v3.0_1981-2025.nc"),
+              "piscop_manifest": Path("data/manifests/pisco/piscop_v3_daily.json"),
+              "arnovic": Path("data/raw/pisco_arnovic_v1_1/PISCO_ARNOVIC_v1.1.nc"),
+              "arnovic_manifest": Path("data/manifests/pisco_arnovic/pisco_arnovic_daily.json"),
+              "ana_layer8": Path("data/interim/ana/hydrographic_units/ana_hydrographic_units_idep_candidate_aois.geojson"),
+              "ana_manifest": Path("data/manifests/ana/ana_hydrographic_units_manifest.json"),
+          }
+          missing = [name for name, path in checks.items() if not path.is_file() or path.stat().st_size == 0]
+          station_inventories = {
+              "ana": list(Path("data/interim/ana").glob("ana_station_candidates_*.csv")),
+              "senamhi": list(Path("data/interim/senamhi").glob("senamhi_station_candidates_*.csv")),
+          }
+          missing_stations = [name for name, files in station_inventories.items() if not files]
+          if missing or missing_stations:
+              raise SystemExit(
+                  f"Missing restored P02 sources: files={missing}, station_inventories={missing_stations}"
+              )
+          report = {}
+          for name, path in checks.items():
+              digest = hashlib.sha256()
+              with path.open("rb") as stream:
+                  for block in iter(lambda: stream.read(8 * 1024 * 1024), b""):
+                      digest.update(block)
+              report[name] = {
+                  "path": str(path),
+                  "bytes": path.stat().st_size,
+                  "sha256": digest.hexdigest(),
+              }
+          Path("outputs/p02_local_data_pipeline").mkdir(parents=True, exist_ok=True)
+          Path("outputs/p02_local_data_pipeline/restored_source_preflight.json").write_text(
+              json.dumps(report, indent=2) + "\n", encoding="utf-8"
+          )
+          print(json.dumps(report, indent=2))
+          PY
+          df -h .
+
+      - name: Run complete P02 local data preparation on acquired sources
+        id: p02_pipeline
+        continue-on-error: true
+        run: |
+          set +e
+          python scripts/run_p02_local_data_pipeline.py \
+            --skip-restore \
+            --chunk-days 8 \
+            --minimum-free-gb 4 \
+            --timeout-seconds 10800
+          exit_code=$?
+          echo "exit_code=$exit_code" >> "$GITHUB_OUTPUT"
+          echo "P02 local data pipeline exit code: $exit_code"
+          exit 0
+
+      - name: Publish P02 Silver Parquet and complete processing diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p02-processed-silver-and-diagnostics-${{ github.run_id }}
+          if-no-files-found: warn
+          retention-days: 30
+          compression-level: 0
+          path: |
+            data/interim/external/pisco_arnovic_silver/
+            data/interim/external/gridded_silver/piscop_v3_parquet/
+            data/interim/ana/hydrographic_units/ana_pfafstetter_layer8_basin_aois.geojson
+            data/interim/ana/hydrographic_units/ana_pfafstetter_layer8_basin_aois.manifest.json
+            data/interim/institutional_crosswalk_candidates/
+            data/manifests/external/hydromet_acquisition_summary.json
+            outputs/p02_local_data_pipeline/
+
+      - name: Fail when P02 processing reports a failed stage
+        if: always()
+        run: |
+          if [[ "${{ steps.p02_pipeline.outputs.exit_code }}" != "0" ]]; then
+            echo "::error::P02 processing failed; inspect the published pipeline report and stage logs."
+            exit 1
+          fi
 
       - name: Upload source evidence and central acquisition plan
         if: always()
