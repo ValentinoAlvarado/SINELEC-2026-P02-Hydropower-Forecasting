@@ -47,9 +47,24 @@ configuradas por el runner. También puede indicarse explícitamente:
 - `outputs/coes_generation_identity_pipeline/identity_pipeline_report.json`: resumen y logs por etapa.
 - `outputs/coes_generation_identity_pipeline/point_id_reconciliation/`: comparación SICOES↔catálogo, incluida la consulta directa del código SICOES como Ptomedicodi y la comparación de su Equicodi con la ficha de unidad.
 
+## Recuperar la semántica del encabezado desde HTML preservado
+
+Los perfiles recuperados antiguos no guardaban el encabezado original de la columna
+`measurement_point`. Para reconstruirlo sin descargas, reprocesa los HTML ya
+preservados y verificados por SHA-256:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\rebuild_sicoes_profiles_from_preserved_html.py --force
+```
+
+El comando actualiza solo los artefactos derivados dentro de
+`data/interim/coes/sicoes_probe/recovered_from_html/`; no modifica el HTML RAW
+ni el perfil de origen usado para la auditoría de linaje. Después ejecuta el
+pipeline de identidad descrito arriba.
+
 ## Interpretación
 
-La columna `direct_point_catalogue_status` ejecuta una segunda ruta independiente: busca el código de punto SICOES directamente como `Ptomedicodi` en el catálogo COES actual y compara el `Equicodi` devuelto con el `Equicodi` del puente de unidad. Esta prueba no se oculta detrás del primer cruce.
+El parser conserva `measurement_point_source_header` y `measurement_point_identifier_type`. Solo se consulta el catálogo como `Ptomedicodi` cuando el encabezado original es explícitamente `Ptomedicodi`; `Punto de Medición`, `Medidor` y `Punto` quedan como identificadores del portal no verificados. La columna `direct_point_catalogue_status` ejecuta la búsqueda directa y compara el `Equicodi` devuelto con el `Equicodi` del puente de unidad únicamente para ese caso explícito.
 
 El estado `CANDIDATE_POINT_ID_AGREEMENT_BOUNDARY_AND_VALIDITY_UNVERIFIED`
 significa que dos rutas independientes concuerdan en el código: el perfil SICOES

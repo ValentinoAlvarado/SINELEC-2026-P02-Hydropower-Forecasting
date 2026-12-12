@@ -37,6 +37,8 @@ def _sicoes_row(series_id: str, point: str, status: str = "MATCHED_EXACT_TRIPLE_
         "source_series_id": series_id,
         "source_series_label_candidate": f"COMPANY -{series_id.upper()}",
         "sicoes_measurement_point_source_value": point,
+        "sicoes_measurement_point_source_header": "Ptomedicodi",
+        "sicoes_measurement_point_identifier_type": "EXPLICIT_PTOMEDICODI_HEADER",
         "candidate_status": status,
     }
 
@@ -155,3 +157,43 @@ def test_direct_sicoes_point_lookup_holds_catalogue_equicodi_mismatch(tmp_path):
     assert report["direct_point_catalogue_status_counts"] == {
         "HOLD_SICOES_POINT_CATALOGUE_EQUI_CODI_MISMATCH": 1
     }
+
+
+
+def test_generic_punto_de_medicion_header_is_not_treated_as_ptomedicodi(tmp_path):
+    import json
+
+    catalogue_json = tmp_path / "point_catalogue.json"
+    catalogue_json.write_text(
+        json.dumps([{
+            "Ptomedicodi": 901,
+            "Ptomedielenomb": "MANTARO MRO1",
+            "Ptomedidesc": "MANTARO GENERADOR",
+            "Equicodi": 1001,
+            "Lastdate": "2026-12-01T00:00:00-05:00",
+        }]),
+        encoding="utf-8",
+    )
+    catalogue = _write(tmp_path / "catalogue.csv", [_catalogue_row("series_a", "")])
+    sicoes_row = _sicoes_row("series_a", "901")
+    sicoes_row["sicoes_measurement_point_source_header"] = "Punto de Medición"
+    sicoes_row["sicoes_measurement_point_identifier_type"] = (
+        "PORTAL_POINT_LABEL_IDENTIFIER_UNVERIFIED"
+    )
+    sicoes = _write(tmp_path / "sicoes.csv", [sicoes_row])
+
+    report = reconcile_point_candidates(
+        catalogue, sicoes, tmp_path / "out", point_catalogue_path=catalogue_json
+    )
+    import pandas as pd
+    result = pd.read_csv(
+        report["output"]["path"], dtype=str, keep_default_na=False
+    ).iloc[0]
+
+    assert result["direct_point_catalogue_status"] == (
+        "HOLD_SICOES_FIELD_NOT_EXPLICIT_PTOMEDICODI"
+    )
+    assert result["sicoes_point_found_in_current_catalogue"] == "False"
+    assert result["sicoes_point_source_value"] == "901"
+    assert result["sicoes_point_source_header"] == "Punto de Medición"
+    assert report["sicoes_point_values_found_in_current_catalogue"] == 0

@@ -15,6 +15,8 @@ def test_extracts_96_intervals_and_keeps_raw_semantics():
     assert len(frame) == 96
     assert frame.measurement_date.iloc[0] == "01/11/2026"
     assert frame.measurement_point.iloc[0] == "PT-001"
+    assert frame.measurement_point_source_header.iloc[0] == "Punto de Medición"
+    assert frame.measurement_point_identifier_type.iloc[0] == "PORTAL_POINT_LABEL_IDENTIFIER_UNVERIFIED"
     assert frame.total_energy_active_mwh.iloc[0] == "100"
     assert frame.raw_interval_value.iloc[0] == 0.5
     assert frame.interval_label.iloc[-1] == "23:45"
@@ -34,3 +36,11 @@ def test_shared_localized_number_parser_handles_grouping_and_decimal_marks():
     assert parse_localized_number("-2.500,125") == -2500.125
     assert pd.isna(parse_localized_number(""))
     assert pd.isna(parse_localized_number("not-a-number"))
+
+
+def test_explicit_ptomedicodi_header_is_distinguished_from_generic_point_label():
+    frame = parse_sicoes_meter_html(
+        fixture().replace("Punto de Medición", "Ptomedicodi")
+    )
+    assert frame.measurement_point_source_header.iloc[0] == "Ptomedicodi"
+    assert frame.measurement_point_identifier_type.iloc[0] == "EXPLICIT_PTOMEDICODI_HEADER"

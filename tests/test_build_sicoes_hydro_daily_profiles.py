@@ -79,3 +79,31 @@ def test_daily_total_parser_preserves_localized_decimal_and_grouping(
     profile, _ = build_daily_profiles(frame)
     assert profile.loc[0, "reported_total_energy_active_mwh"] == pytest.approx(expected)
 
+
+
+
+def test_profile_preserves_measurement_point_source_header_semantics():
+    frame = staging()
+    frame["measurement_point_source_header"] = "Punto de Medición"
+    frame["measurement_point_identifier_type"] = (
+        "PORTAL_POINT_LABEL_IDENTIFIER_UNVERIFIED"
+    )
+    profile, report = build_daily_profiles(frame)
+
+    assert profile.loc[0, "measurement_point_source_header"] == "Punto de Medición"
+    assert profile.loc[0, "measurement_point_identifier_type"] == (
+        "PORTAL_POINT_LABEL_IDENTIFIER_UNVERIFIED"
+    )
+    assert report["measurement_point_identifier_type_counts"] == {
+        "PORTAL_POINT_LABEL_IDENTIFIER_UNVERIFIED": 1
+    }
+
+
+def test_legacy_profile_does_not_assume_ptomedicodi_when_header_is_absent():
+    profile, _ = build_daily_profiles(staging())
+    assert profile.loc[0, "measurement_point_source_header"] == (
+        "LEGACY_HEADER_NOT_PRESERVED"
+    )
+    assert profile.loc[0, "measurement_point_identifier_type"] == (
+        "UNVERIFIED_LEGACY_PROFILE_SCHEMA"
+    )

@@ -40,6 +40,13 @@ def build_daily_profiles(staging: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
 
     for column in IDENTITY[1:]:
         frame[column] = frame[column].fillna("").astype(str).str.strip()
+    if "measurement_point_source_header" not in frame:
+        frame["measurement_point_source_header"] = "LEGACY_HEADER_NOT_PRESERVED"
+    if "measurement_point_identifier_type" not in frame:
+        frame["measurement_point_identifier_type"] = "UNVERIFIED_LEGACY_PROFILE_SCHEMA"
+    for column in ("measurement_point_source_header", "measurement_point_identifier_type"):
+        frame[column] = frame[column].fillna("").astype(str).str.strip()
+        frame.loc[frame[column].eq(""), column] = "MISSING_SOURCE_HEADER_EVIDENCE"
     if frame["measurement_point"].eq("").any():
         raise ValueError("Blank measurement_point values are not admissible.")
     frame["interval_label"] = frame["interval_label"].astype(str).str.strip()
@@ -80,8 +87,20 @@ def build_daily_profiles(staging: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     slot_map = dict(zip(labels, slot_names, strict=True))
     frame["source_slot"] = frame["interval_label"].map(slot_map)
 
+    def _single_source_value(values: pd.Series, mixed_label: str) -> str:
+        unique = sorted({str(value).strip() for value in values if str(value).strip()})
+        return unique[0] if len(unique) == 1 else mixed_label
+
     metadata = frame.groupby(group_keys, dropna=False).agg(
         reported_total_energy_active_mwh=("reported_total_energy_active_mwh", "first"),
+        measurement_point_source_header=(
+            "measurement_point_source_header",
+            lambda values: _single_source_value(values, "MIXED_SOURCE_HEADERS"),
+        ),
+        measurement_point_identifier_type=(
+            "measurement_point_identifier_type",
+            lambda values: _single_source_value(values, "MIXED_IDENTIFIER_TYPES"),
+        ),
         source_files=("source_file", lambda s: "|".join(sorted(set(s.astype(str))))),
         source_sha256s=("source_sha256", lambda s: "|".join(sorted(set(s.astype(str))))),
         source_rows=("source_row_number", "nunique"),
@@ -110,6 +129,14 @@ def build_daily_profiles(staging: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
         "status": "SOURCE_NATIVE_DAILY_PROFILES_BUILT",
         "rows": int(len(result)),
         "measurement_points": int(result["measurement_point"].nunique()),
+        "measurement_point_source_header_counts": {
+            str(key): int(value)
+            for key, value in result["measurement_point_source_header"].value_counts().items()
+        },
+        "measurement_point_identifier_type_counts": {
+            str(key): int(value)
+            for key, value in result["measurement_point_identifier_type"].value_counts().items()
+        },
         "date_min": result["measurement_date"].min(),
         "date_max": result["measurement_date"].max(),
         "profile_complete_rows": int(result["profile_complete"].sum()),

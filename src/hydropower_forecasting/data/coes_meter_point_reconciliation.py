@@ -107,7 +107,16 @@ def reconcile_point_candidates(
         cat = catalogue_by_id.get(series_id, {})
         sic = sicoes_by_id.get(series_id, {})
         catalogue_point = _positive_integer(cat.get("unit_ptomedicodi_candidate"))
-        sicoes_point = _positive_integer(sic.get("sicoes_measurement_point_source_value"))
+        sicoes_point_raw = str(sic.get("sicoes_measurement_point_source_value") or "").strip()
+        sicoes_point_identifier_type = str(
+            sic.get("sicoes_measurement_point_identifier_type")
+            or "UNVERIFIED_LEGACY_PROFILE_SCHEMA"
+        ).strip()
+        sicoes_point = (
+            _positive_integer(sicoes_point_raw)
+            if sicoes_point_identifier_type == "EXPLICIT_PTOMEDICODI_HEADER"
+            else None
+        )
         catalogue_status = str(cat.get("series_to_ptomedicodi_link_status") or "MISSING").strip()
         sicoes_status = str(sic.get("candidate_status") or "MISSING").strip()
         candidate_equicodi = _positive_integer(
@@ -118,6 +127,8 @@ def reconcile_point_candidates(
         )
         if point_catalogue_file is None:
             direct_point_status = "NOT_RUN_NO_POINT_CATALOGUE_INPUT"
+        elif sicoes_point_identifier_type != "EXPLICIT_PTOMEDICODI_HEADER":
+            direct_point_status = "HOLD_SICOES_FIELD_NOT_EXPLICIT_PTOMEDICODI"
         elif sicoes_point is None:
             direct_point_status = "HOLD_SICOES_POINT_CODE_INVALID_OR_MISSING"
         elif sicoes_point_catalogue_row is None:
@@ -138,9 +149,18 @@ def reconcile_point_candidates(
         elif not sic:
             status = "HOLD_NO_SICOES_EXACT_TRIPLE_CANDIDATE"
             reason = "No SICOES company/central/unit exact-triple candidate exists for this series."
-        elif sicoes_status != SICOES_MATCH_STATUS or sicoes_point is None:
+        elif sicoes_status != SICOES_MATCH_STATUS:
             status = "HOLD_SICOES_EXACT_TRIPLE_NOT_UNIQUE_OR_INVALID"
-            reason = f"SICOES candidate status is {sicoes_status}; no unique positive point code is admitted."
+            reason = f"SICOES candidate status is {sicoes_status}; no unique source point value is admitted."
+        elif sicoes_point_identifier_type != "EXPLICIT_PTOMEDICODI_HEADER":
+            status = "HOLD_SICOES_FIELD_NOT_EXPLICIT_PTOMEDICODI"
+            reason = (
+                "The HTML source header does not explicitly name Ptomedicodi; the displayed "
+                "measurement-point value is preserved but cannot be compared as an official point code."
+            )
+        elif sicoes_point is None:
+            status = "HOLD_SICOES_POINT_CODE_INVALID_OR_MISSING"
+            reason = "The source header names Ptomedicodi, but the value is not a positive integer."
         elif catalogue_point != sicoes_point:
             status = "HOLD_SICOES_POINT_DISAGREES_WITH_CATALOGUE_PTOMEDICODI"
             reason = "The SICOES source point value differs from the Ptomedicodi linked to the unit Equicodi."
@@ -178,7 +198,10 @@ def reconcile_point_candidates(
             "catalogue_ptomedicodi_candidate": catalogue_point or "",
             "catalogue_point_name_candidate": cat.get("catalog_point_name", ""),
             "catalogue_link_status": catalogue_status,
-            "sicoes_point_source_value": sicoes_point or "",
+            "sicoes_point_source_value": sicoes_point_raw,
+            "sicoes_point_source_header": sic.get("sicoes_measurement_point_source_header", ""),
+            "sicoes_point_identifier_type": sicoes_point_identifier_type,
+            "sicoes_ptomedicodi_candidate": sicoes_point or "",
             "sicoes_candidate_status": sicoes_status,
             "comparison_status": status,
             "comparison_reason": reason,

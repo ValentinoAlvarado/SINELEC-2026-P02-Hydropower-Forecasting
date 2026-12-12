@@ -81,6 +81,10 @@ def test_rebuild_recovers_locale_lost_total_without_modifying_original(tmp_path:
     assert result["remaining_missing_total_rows"] == 0
     recovered = pd.read_csv(result["recovered_profiles_csv"])
     assert recovered.loc[0, "reported_total_energy_active_mwh"] == pytest.approx(1234.56)
+    assert recovered.loc[0, "measurement_point_source_header"] == "Punto de Medición"
+    assert recovered.loc[0, "measurement_point_identifier_type"] == (
+        "PORTAL_POINT_LABEL_IDENTIFIER_UNVERIFIED"
+    )
     assert pd.read_csv(profiles_path).loc[0, "reported_total_energy_active_mwh"] != 1234.56
     manifest = json.loads(Path(result["manifest"]).read_text(encoding="utf-8"))
     assert manifest["engineering_decision"]["gold_authorized"] is False

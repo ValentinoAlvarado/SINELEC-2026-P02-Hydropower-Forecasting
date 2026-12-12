@@ -121,6 +121,26 @@ def _summarize_profiles(group: pd.DataFrame) -> dict[str, Any]:
             _safe_positive_point(value) for value in group["measurement_point"]
         ) if point is not None
     })
+    source_headers = sorted({
+        str(value).strip()
+        for value in group.get(
+            "measurement_point_source_header",
+            pd.Series(["LEGACY_HEADER_NOT_PRESERVED"] * len(group), index=group.index),
+        )
+        if str(value).strip()
+    })
+    identifier_types = sorted({
+        str(value).strip()
+        for value in group.get(
+            "measurement_point_identifier_type",
+            pd.Series(["UNVERIFIED_LEGACY_PROFILE_SCHEMA"] * len(group), index=group.index),
+        )
+        if str(value).strip()
+    })
+    source_header = source_headers[0] if len(source_headers) == 1 else "MIXED_SOURCE_HEADERS"
+    identifier_type = (
+        identifier_types[0] if len(identifier_types) == 1 else "MIXED_IDENTIFIER_TYPES"
+    )
     source_files = sorted({
         item.strip()
         for value in group["source_files"].astype(str)
@@ -136,6 +156,8 @@ def _summarize_profiles(group: pd.DataFrame) -> dict[str, Any]:
     complete = group["profile_complete"].map(_truthy)
 
     return {
+        "sicoes_measurement_point_source_header": source_header,
+        "sicoes_measurement_point_identifier_type": identifier_type,
         "sicoes_measurement_point_values_json": json.dumps(points, separators=(",", ":")),
         "sicoes_measurement_point_count": str(len(points)),
         "sicoes_profile_rows": str(int(len(group))),
@@ -230,6 +252,8 @@ def build_sicoes_unit_point_candidates(
         status = "HOLD_NO_UNIT_STATIC_CANDIDATE"
         reason = "No exact COES unit-ficha candidate is attached to this series."
         profile_summary: dict[str, Any] = {
+            "sicoes_measurement_point_source_header": "",
+            "sicoes_measurement_point_identifier_type": "",
             "sicoes_measurement_point_values_json": "",
             "sicoes_measurement_point_count": "",
             "sicoes_profile_rows": "",
@@ -315,6 +339,12 @@ def build_sicoes_unit_point_candidates(
             "matched_sicoes_central": matched_profile_central,
             "matched_sicoes_unit": matched_profile_unit,
             "sicoes_measurement_point_source_value": measurement_point,
+            "sicoes_measurement_point_source_header": profile_summary.get(
+                "sicoes_measurement_point_source_header", ""
+            ),
+            "sicoes_measurement_point_identifier_type": profile_summary.get(
+                "sicoes_measurement_point_identifier_type", ""
+            ),
             "candidate_status": status,
             "candidate_reason": reason,
             "measurement_point_identity_verified": False,
@@ -376,7 +406,8 @@ def build_sicoes_unit_point_candidates(
         "training_authorized": False,
         "matching_policy": (
             "EXACT_NORMALIZED_COMPANY_CENTRAL_AND_CONFIGURED_UNIT_ALIAS; "
-            "NO_FUZZY_MATCHING; ONE_SERIES_AND_ONE_SICOES_POINT_REQUIRED"
+            "NO_FUZZY_MATCHING; ONE_SERIES_AND_ONE_SICOES_POINT_REQUIRED; "
+            "SOURCE_POINT_HEADER_AND_IDENTIFIER_TYPE_PRESERVED"
         ),
         "limitations": [
             "SICOES measurement_point is retained as a source value candidate and is not asserted to be Ptomedicodi.",

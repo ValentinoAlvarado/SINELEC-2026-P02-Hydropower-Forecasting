@@ -173,6 +173,14 @@ def parse_sicoes_meter_html(source: str | Path, *, expected_intervals: int = 96)
         if len(row) != len(headers):
             raise SICOESHTMLParseError(f"Data row {row_number} has {len(row)} cells; header has {len(headers)}")
         base = {field: row[index] for field, index in positions.items()}
+        point_header = headers[positions["measurement_point"]].strip()
+        point_header_normalized = normalized[positions["measurement_point"]]
+        base["measurement_point_source_header"] = point_header
+        base["measurement_point_identifier_type"] = (
+            "EXPLICIT_PTOMEDICODI_HEADER"
+            if point_header_normalized == "ptomedicodi"
+            else "PORTAL_POINT_LABEL_IDENTIFIER_UNVERIFIED"
+        )
         for index in interval_indexes:
             raw = row[index].strip()
             value = _parse_localized_number(raw)
