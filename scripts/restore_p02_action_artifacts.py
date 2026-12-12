@@ -254,7 +254,7 @@ def restore_archive(
         if fatal_raw_conflicts:
             details = json.dumps(fatal_raw_conflicts, ensure_ascii=False)
             raise ArtifactRestoreError(
-                "Artifact contains RAW files that conflict with local immutable originals: "
+                "Artifact conflicts with local immutable RAW originals: "
                 + details
                 + ". No files from this archive were restored."
             )

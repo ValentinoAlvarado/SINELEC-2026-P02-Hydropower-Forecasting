@@ -40,7 +40,30 @@ def test_hydrology_workflow_reuses_conversion_manifest_and_writes_hold_report(
     (tmp_path / "scripts/build_coes_hydrology_daily_long.py").write_text("# mock", encoding="utf-8")
     (tmp_path / "manifests").mkdir()
     conversion_manifest = tmp_path / "manifests/conversion.json"
-    conversion_manifest.write_text(json.dumps({"files": []}), encoding="utf-8")
+    originals = tmp_path / "data/raw/coes/hydrology/xlsx"
+    csv_dir = tmp_path / "data/raw/coes/hydrology/csv"
+    originals.mkdir(parents=True)
+    csv_dir.mkdir(parents=True)
+    source_files = []
+    for stem in sorted(workflow.EXPECTED_WORKBOOK_STEMS):
+        filename = f"{stem}.xlsx"
+        original = originals / filename
+        original.write_bytes(f"source:{stem}".encode("utf-8"))
+        csv_path = csv_dir / f"{stem}__sheet.csv"
+        csv_path.write_text("date,value\n2020-01-01,1\n", encoding="utf-8")
+        source_files.append({
+            "source_filename": filename,
+            "preserved_original_path": str(original),
+            "source_sha256": hashlib.sha256(original.read_bytes()).hexdigest(),
+            "sheets": [{
+                "sheet_name": "sheet",
+                "csv_path": str(csv_path),
+                "csv_sha256": hashlib.sha256(csv_path.read_bytes()).hexdigest(),
+            }],
+        })
+    conversion_manifest.write_text(
+        json.dumps({"files": source_files}), encoding="utf-8"
+    )
     config = {
         "source_dir": "missing_download_directory",
         "conversion_manifest": "manifests/conversion.json",

@@ -140,7 +140,14 @@ def test_missing_data_assessment_returns_every_crosswalk_counter_used_by_report(
     tmp_path: Path, monkeypatch
 ):
     register = tmp_path / "required_external_data_register.csv"
-    register.write_text("requirement_id\nREQ-001\n", encoding="utf-8")
+    register.write_text(
+        "requirement_id,priority,variable_family,required_dataset,source_owner,"
+        "expected_grain,expected_unit,temporal_resolution,required_period,"
+        "minimum_native_fields,current_evidence,status_when_missing,access_dependency,hard_rule\n"
+        "REQ-001,P0,target,dataset,COES,plant-day,MWh/day,1D,2018-01-01,"
+        "plant_id;unit_id,evidence,,ACCESS,do not infer\n",
+        encoding="utf-8",
+    )
     monkeypatch.setattr(pipeline, "ROOT", tmp_path)
     monkeypatch.setattr(pipeline, "REGISTER", register)
     monkeypatch.setattr(pipeline, "OUTPUT", tmp_path / "outputs/p02_local_data_pipeline")

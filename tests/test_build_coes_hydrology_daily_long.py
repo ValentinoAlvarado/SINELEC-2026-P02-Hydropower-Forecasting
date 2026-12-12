@@ -20,7 +20,7 @@ def fixture(tmp: Path) -> Path:
     specs = [
         ("2018-2021_Caudal", "m3/s", "0.17"),
         ("2022-2026_Caudal", "m3/s", "0.20"),
-        ("2019-2020_Volumen", "Hm3", "5.82"),
+        ("2018-2020_Volumen", "Hm3", "5.82"),
         ("2021-2023_Volumen", "Hm3", "5.90"),
         ("2024-2026_Volumen", "Hm3", "6.00"),
     ]
@@ -111,7 +111,7 @@ def test_detects_filename_report_period_mismatch(tmp_path: Path):
     data["files"][2]["sheets"][0]["csv_sha256"] = sha(csv_path)
     manifest.write_text(json.dumps(data), encoding="utf-8")
     report = build_daily_long(manifest, tmp_path / "out", tmp_path)
-    mismatch = next(x for x in report["sheets"] if x["source_filename"] == "2019-2020_Volumen.xlsx")
+    mismatch = next(x for x in report["sheets"] if x["source_filename"] == "2018-2020_Volumen.xlsx")
     assert mismatch["actual_start"] == "2018-01-01"
     assert mismatch["reported_start"] == "2019-01-01"
     assert report["filename_vs_report_period_warnings"]
