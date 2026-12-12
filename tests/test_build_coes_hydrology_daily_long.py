@@ -140,3 +140,70 @@ def test_detects_filename_report_period_mismatch(tmp_path: Path):
     assert mismatch["actual_start"] == "2018-01-01"
     assert mismatch["reported_start"] == "2019-01-01"
     assert report["filename_vs_report_period_warnings"]
+
+
+def test_excel_numeric_sidecar_preserves_dot_decimal_with_three_places(tmp_path: Path):
+    manifest = fixture(tmp_path)
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    sheet = data["files"][0]["sheets"][0]
+    csv_path = Path(sheet["csv_path"])
+    rows = read_matrix(csv_path)
+    rows[11][2] = "1.234"
+    write_matrix(csv_path, rows)
+    sheet["csv_sha256"] = sha(csv_path)
+
+    numeric_cells_path = csv_path.with_name(f"{csv_path.stem}__numeric_cells.csv")
+    numeric_cells_path.write_text(
+        "row_index_zero_based,column_index_zero_based,cell_type\\n11,2,FLOAT\\n",
+        encoding="utf-8",
+    )
+    sheet["numeric_cells_path"] = str(numeric_cells_path)
+    sheet["numeric_cells_sha256"] = sha(numeric_cells_path)
+    sheet["numeric_cell_count"] = 1
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+
+    report = build_daily_long(manifest, tmp_path / "out", tmp_path)
+    caudal = next(x for x in report["datasets"] if x["variable"] == "caudal")
+    with gzip.open(caudal["output_path"], "rt", encoding="utf-8", newline="") as stream:
+        observations = list(csv.DictReader(stream))
+    numeric = next(
+        row for row in observations
+        if row["source_filename"] == "2018-2021_Caudal.xlsx"
+        and row["observation_date"] == "2018-01-01"
+    )
+
+    assert numeric["value_source"] == "1.234"
+    assert numeric["value_numeric"] == "1.234"
+    assert numeric["source_cell_type"] == "EXCEL_NUMERIC"
+    assert numeric["quality_flag"] == "SOURCE_VALUE_PRESERVED"
+    assert caudal["typed_excel_numeric_values"] == 1
+    assert caudal["ambiguous_numeric_values"] == 0
+
+
+def test_ambiguous_text_decimal_is_preserved_and_flagged_not_guessed(tmp_path: Path):
+    manifest = fixture(tmp_path)
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    csv_path = Path(data["files"][0]["sheets"][0]["csv_path"])
+    rows = read_matrix(csv_path)
+    rows[11][2] = "1.234"
+    write_matrix(csv_path, rows)
+    data["files"][0]["sheets"][0]["csv_sha256"] = sha(csv_path)
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+
+    report = build_daily_long(manifest, tmp_path / "out", tmp_path)
+    caudal = next(x for x in report["datasets"] if x["variable"] == "caudal")
+    with gzip.open(caudal["output_path"], "rt", encoding="utf-8", newline="") as stream:
+        observations = list(csv.DictReader(stream))
+    ambiguous = next(
+        row for row in observations
+        if row["source_filename"] == "2018-2021_Caudal.xlsx"
+        and row["observation_date"] == "2018-01-01"
+    )
+
+    assert ambiguous["value_source"] == "1.234"
+    assert ambiguous["value_numeric"] == ""
+    assert ambiguous["source_cell_type"] == "TEXT_OR_UNTYPED"
+    assert ambiguous["quality_flag"] == "AMBIGUOUS_NUMERIC_FORMAT_HOLD"
+    assert caudal["ambiguous_numeric_values"] == 1
+    assert caudal["status"] == "BUILT_WITH_NUMERIC_FORMAT_REVIEW_HOLDS"
+    assert report["status"] == "BUILT_WITH_NUMERIC_FORMAT_REVIEW_HOLDS"

@@ -39,7 +39,7 @@ FIELDS = [
     "dataset_id", "measurement_variable", "observation_date",
     "measurement_point_code", "measurement_point_code_source",
     "measurement_point_name", "basin", "company", "resource", "equipment",
-    "measurement_type", "unit", "value_source", "value_numeric", "quality_flag",
+    "measurement_type", "unit", "value_source", "value_numeric", "source_cell_type", "quality_flag",
     "source_filename", "source_sheet", "source_row_number", "source_column_number",
     "source_csv_sha256",
 ]
@@ -143,6 +143,49 @@ def parse_decimal(value: str) -> str | None:
     return format(number, "f") if number.is_finite() else None
 
 
+def parse_excel_numeric(value: str) -> str | None:
+    """Parse the canonical decimal text produced from a numeric Excel cell."""
+    candidate = str(value).strip()
+    if not candidate:
+        return None
+    try:
+        number = Decimal(candidate)
+    except InvalidOperation:
+        return None
+    return format(number, "f") if number.is_finite() else None
+
+
+def is_ambiguous_numeric_format(value: str) -> bool:
+    """Detect text values whose lone three-digit separator has two valid meanings."""
+    candidate = str(value).strip().replace("\u00a0", "").replace(" ", "")
+    if candidate[:1] in {"+", "-"}:
+        candidate = candidate[1:]
+    return bool(re.fullmatch(r"\d{1,3}[,.]\d{3}", candidate))
+
+
+def read_numeric_cell_positions(path: Path) -> set[tuple[int, int]]:
+    positions: set[tuple[int, int]] = set()
+    with path.open("r", encoding="utf-8-sig", newline="") as stream:
+        reader = csv.DictReader(stream)
+        required = {
+            "row_index_zero_based",
+            "column_index_zero_based",
+            "cell_type",
+        }
+        if not required.issubset(set(reader.fieldnames or [])):
+            raise ValueError(
+                f"Numeric-cell sidecar {path} misses columns: {sorted(required - set(reader.fieldnames or []))}"
+            )
+        for row in reader:
+            row_index = int(row["row_index_zero_based"])
+            column_index = int(row["column_index_zero_based"])
+            cell_type = str(row.get("cell_type") or "").strip().upper()
+            if row_index < 0 or column_index < 0 or cell_type not in {"INTEGER", "FLOAT"}:
+                raise ValueError(f"Invalid numeric-cell sidecar row in {path}: {row!r}")
+            positions.add((row_index, column_index))
+    return positions
+
+
 def read_matrix(path: Path) -> list[list[str]]:
     with path.open("r", encoding="utf-8-sig", newline="") as stream:
         return [[str(value).strip() if value is not None else "" for value in row]
@@ -187,6 +230,7 @@ def canonical_code(value: str) -> str:
 def parse_sheet(
     rows: list[list[str]], *, source_filename: str, source_sheet: str,
     category: str, csv_sha256: str,
+    numeric_cell_positions: set[tuple[int, int]] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     first_data_row, meta_indexes = find_layout(rows)
     meta_rows = {field: rows[index] for field, index in meta_indexes.items()}
@@ -210,7 +254,9 @@ def parse_sheet(
     records: list[dict[str, Any]] = []
     dates: list[date] = []
     invalid_dates: list[int] = []
-    blank_values = non_numeric = 0
+    blank_values = non_numeric = ambiguous_numeric_values = 0
+    typed_numeric_values = string_parsed_numeric_values = 0
+    numeric_cell_positions = numeric_cell_positions or set()
     for row_index in range(first_data_row, len(rows)):
         row = rows[row_index]
         if not any(cell.strip() for cell in row):
@@ -222,15 +268,27 @@ def parse_sheet(
         dates.append(day)
         for col, point in points:
             raw = row[col].strip() if col < len(row) else ""
-            numeric = parse_decimal(raw)
+            source_cell_is_numeric = (row_index, col) in numeric_cell_positions
+            numeric = (
+                parse_excel_numeric(raw)
+                if source_cell_is_numeric
+                else parse_decimal(raw)
+            )
             if not raw:
                 flag = "SOURCE_BLANK"
                 blank_values += 1
+            elif numeric is None and not source_cell_is_numeric and is_ambiguous_numeric_format(raw):
+                flag = "AMBIGUOUS_NUMERIC_FORMAT_HOLD"
+                ambiguous_numeric_values += 1
             elif numeric is None:
                 flag = "NON_NUMERIC_SOURCE_VALUE"
                 non_numeric += 1
             else:
                 flag = "SOURCE_VALUE_PRESERVED"
+                if source_cell_is_numeric:
+                    typed_numeric_values += 1
+                else:
+                    string_parsed_numeric_values += 1
             records.append({
                 "dataset_id": f"COES_SICOES_HYDRO_{category.upper()}_DAILY",
                 "measurement_variable": category,
@@ -246,6 +304,7 @@ def parse_sheet(
                 "unit": point["unit_source"],
                 "value_source": raw,
                 "value_numeric": numeric if numeric is not None else "",
+                "source_cell_type": "EXCEL_NUMERIC" if source_cell_is_numeric else "TEXT_OR_UNTYPED",
                 "quality_flag": flag,
                 "source_filename": source_filename,
                 "source_sheet": source_sheet,
@@ -278,6 +337,9 @@ def parse_sheet(
         "observation_rows": len(records),
         "blank_values": blank_values,
         "non_numeric_values": non_numeric,
+        "ambiguous_numeric_values": ambiguous_numeric_values,
+        "typed_numeric_values": typed_numeric_values,
+        "string_parsed_numeric_values": string_parsed_numeric_values,
         "invalid_date_rows": invalid_dates,
         "unit_values": sorted({p["unit_source"] for _, p in points}),
         "companies": sorted({p["company"] for _, p in points if p["company"]}),
@@ -326,11 +388,78 @@ def build_daily_long(manifest_path: Path, output_dir: Path, root: Path = ROOT) -
                 integrity_errors.append({"file": csv_name, "kind": "csv_sha256_mismatch"})
                 sheet_reports.append({"source_filename": filename, "source_sheet": sheet.get("sheet_name"), "status": "CSV_SHA256_MISMATCH"})
                 continue
+            numeric_cell_positions: set[tuple[int, int]] = set()
+            numeric_cells_path_text = str(sheet.get("numeric_cells_path") or "").strip()
+            if numeric_cells_path_text:
+                numeric_cells_name = Path(numeric_cells_path_text).name
+                numeric_cells_path = portable_path(
+                    numeric_cells_path_text,
+                    root,
+                    Path("data/raw/coes/hydrology/csv") / numeric_cells_name,
+                )
+                expected_numeric_sha = str(sheet.get("numeric_cells_sha256") or "").lower()
+                if not numeric_cells_path.is_file():
+                    integrity_errors.append({
+                        "file": numeric_cells_name,
+                        "kind": "numeric_cell_sidecar_missing",
+                    })
+                    sheet_reports.append({
+                        "source_filename": filename,
+                        "source_sheet": sheet.get("sheet_name"),
+                        "status": "NUMERIC_CELL_SIDECAR_MISSING",
+                    })
+                    continue
+                actual_numeric_sha = sha256_file(numeric_cells_path)
+                if len(expected_numeric_sha) != 64 or actual_numeric_sha != expected_numeric_sha:
+                    integrity_errors.append({
+                        "file": numeric_cells_name,
+                        "kind": "numeric_cell_sidecar_sha256_mismatch",
+                    })
+                    sheet_reports.append({
+                        "source_filename": filename,
+                        "source_sheet": sheet.get("sheet_name"),
+                        "status": "NUMERIC_CELL_SIDECAR_SHA256_MISMATCH",
+                    })
+                    continue
+                try:
+                    numeric_cell_positions = read_numeric_cell_positions(numeric_cells_path)
+                except (OSError, ValueError, TypeError) as exc:
+                    integrity_errors.append({
+                        "file": numeric_cells_name,
+                        "kind": f"numeric_cell_sidecar_invalid:{type(exc).__name__}",
+                    })
+                    sheet_reports.append({
+                        "source_filename": filename,
+                        "source_sheet": sheet.get("sheet_name"),
+                        "status": "NUMERIC_CELL_SIDECAR_INVALID",
+                    })
+                    continue
+                declared_numeric_count = sheet.get("numeric_cell_count")
+                if declared_numeric_count is not None and int(declared_numeric_count) != len(numeric_cell_positions):
+                    integrity_errors.append({
+                        "file": numeric_cells_name,
+                        "kind": "numeric_cell_count_mismatch",
+                    })
+                    sheet_reports.append({
+                        "source_filename": filename,
+                        "source_sheet": sheet.get("sheet_name"),
+                        "status": "NUMERIC_CELL_COUNT_MISMATCH",
+                    })
+                    continue
+
             records, summary = parse_sheet(
                 read_matrix(csv_path), source_filename=filename,
                 source_sheet=str(sheet.get("sheet_name") or ""),
                 category=category, csv_sha256=actual_hash,
+                numeric_cell_positions=numeric_cell_positions,
             )
+            summary.update({
+                "csv_filename": csv_name,
+                "csv_verified": True,
+                "xlsx_verified": xlsx_ok,
+                "numeric_cell_sidecar": numeric_cells_path_text or None,
+                "numeric_cell_count_verified": len(numeric_cell_positions),
+            })
             summary.update({"csv_filename": csv_name, "csv_verified": True, "xlsx_verified": xlsx_ok})
             records_by_category[category].extend(records)
             sheet_reports.append(summary)
@@ -412,9 +541,14 @@ def build_daily_long(manifest_path: Path, output_dir: Path, root: Path = ROOT) -
         else:
             temporary.replace(output)
         duplicate_holds = duplicate_keys > 0 or conflicting_duplicates > 0
+        ambiguous_values = sum(
+            r["quality_flag"] == "AMBIGUOUS_NUMERIC_FORMAT_HOLD" for r in records
+        )
         status = (
             "BUILT_WITH_INTEGRITY_HOLD"
             if integrity_errors
+            else "BUILT_WITH_NUMERIC_FORMAT_REVIEW_HOLDS"
+            if ambiguous_values > 0
             else "BUILT_WITH_DUPLICATE_RECONCILIATION_HOLD"
             if duplicate_holds
             else "BUILT_CANDIDATE"
@@ -436,6 +570,9 @@ def build_daily_long(manifest_path: Path, output_dir: Path, root: Path = ROOT) -
             "numeric_values": sum(r["quality_flag"] == "SOURCE_VALUE_PRESERVED" for r in records),
             "blank_values": sum(r["quality_flag"] == "SOURCE_BLANK" for r in records),
             "non_numeric_values": sum(r["quality_flag"] == "NON_NUMERIC_SOURCE_VALUE" for r in records),
+            "ambiguous_numeric_values": ambiguous_values,
+            "typed_excel_numeric_values": sum(r["source_cell_type"] == "EXCEL_NUMERIC" and r["quality_flag"] == "SOURCE_VALUE_PRESERVED" for r in records),
+            "string_parsed_numeric_values": sum(r["source_cell_type"] == "TEXT_OR_UNTYPED" and r["quality_flag"] == "SOURCE_VALUE_PRESERVED" for r in records),
             "duplicate_date_point_keys": duplicate_keys,
             "conflicting_duplicate_date_point_keys": conflicting_duplicates,
             "output_path": str(output),
@@ -468,6 +605,8 @@ def build_daily_long(manifest_path: Path, output_dir: Path, root: Path = ROOT) -
         "status": (
             "BUILT_WITH_INTEGRITY_HOLDS"
             if integrity_errors
+            else "BUILT_WITH_NUMERIC_FORMAT_REVIEW_HOLDS"
+            if any(item.get("ambiguous_numeric_values", 0) > 0 for item in datasets)
             else "BUILT_WITH_DATA_RECONCILIATION_HOLDS"
             if any(
                 item.get("duplicate_date_point_keys", 0) > 0

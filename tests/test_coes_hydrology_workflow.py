@@ -51,6 +51,10 @@ def test_hydrology_workflow_reuses_conversion_manifest_and_writes_hold_report(
         original.write_bytes(f"source:{stem}".encode("utf-8"))
         csv_path = csv_dir / f"{stem}__sheet.csv"
         csv_path.write_text("date,value\n2020-01-01,1\n", encoding="utf-8")
+        numeric_cells_path = csv_path.with_name(f"{csv_path.stem}__numeric_cells.csv")
+        numeric_cells_path.write_text(
+            "row_index_zero_based,column_index_zero_based,cell_type\n", encoding="utf-8"
+        )
         source_files.append({
             "source_filename": filename,
             "preserved_original_path": str(original),
@@ -59,6 +63,9 @@ def test_hydrology_workflow_reuses_conversion_manifest_and_writes_hold_report(
                 "sheet_name": "sheet",
                 "csv_path": str(csv_path),
                 "csv_sha256": hashlib.sha256(csv_path.read_bytes()).hexdigest(),
+                "numeric_cells_path": str(numeric_cells_path),
+                "numeric_cells_sha256": hashlib.sha256(numeric_cells_path.read_bytes()).hexdigest(),
+                "numeric_cell_count": 0,
             }],
         })
     conversion_manifest.write_text(
@@ -202,6 +209,10 @@ def test_workflow_rebuilds_stale_conversion_manifest_from_local_originals(
                 original.write_bytes((source_dir / filename).read_bytes())
                 csv_path = raw_csv / f"{stem}__sheet.csv"
                 csv_path.write_text("date,value\n2020-01-01,1\n", encoding="utf-8")
+                numeric_cells_path = csv_path.with_name(f"{csv_path.stem}__numeric_cells.csv")
+                numeric_cells_path.write_text(
+                    "row_index_zero_based,column_index_zero_based,cell_type\n", encoding="utf-8"
+                )
                 records.append({
                     "source_filename": filename,
                     "preserved_original_path": str(original),
@@ -210,6 +221,9 @@ def test_workflow_rebuilds_stale_conversion_manifest_from_local_originals(
                         "sheet_name": "sheet",
                         "csv_path": str(csv_path),
                         "csv_sha256": hashlib.sha256(csv_path.read_bytes()).hexdigest(),
+                        "numeric_cells_path": str(numeric_cells_path),
+                        "numeric_cells_sha256": hashlib.sha256(numeric_cells_path.read_bytes()).hexdigest(),
+                        "numeric_cell_count": 0,
                     }],
                 })
             conversion_manifest.write_text(
@@ -272,6 +286,10 @@ def test_conversion_manifest_requires_all_five_originals_and_csv_checksums(tmp_p
         xlsx.write_bytes(f"source:{stem}".encode("utf-8"))
         csv_path = csv_dir / f"{stem}__sheet.csv"
         csv_path.write_text("date,value\n2020-01-01,1\n", encoding="utf-8")
+        numeric_cells_path = csv_path.with_name(f"{csv_path.stem}__numeric_cells.csv")
+        numeric_cells_path.write_text(
+            "row_index_zero_based,column_index_zero_based,cell_type\n", encoding="utf-8"
+        )
         files.append({
             "source_filename": name,
             "preserved_original_path": str(xlsx),
@@ -280,6 +298,9 @@ def test_conversion_manifest_requires_all_five_originals_and_csv_checksums(tmp_p
                 "sheet_name": "sheet",
                 "csv_path": str(csv_path),
                 "csv_sha256": hashlib.sha256(csv_path.read_bytes()).hexdigest(),
+                "numeric_cells_path": str(numeric_cells_path),
+                "numeric_cells_sha256": hashlib.sha256(numeric_cells_path.read_bytes()).hexdigest(),
+                "numeric_cell_count": 0,
             }],
         })
     manifest = tmp_path / "data/manifests/coes/hydrology_excel_to_csv_manifest.json"

@@ -125,6 +125,31 @@ def _validate_conversion_manifest(
                     errors.append({"file": csv_name, "kind": "csv_missing_or_manifest_hash_missing"})
                 elif hashlib.sha256(csv_path.read_bytes()).hexdigest() != expected_csv_sha:
                     errors.append({"file": csv_name, "kind": "csv_sha256_mismatch"})
+
+                numeric_cells_text = str(sheet.get("numeric_cells_path") or "").strip()
+                numeric_cells_sha = str(sheet.get("numeric_cells_sha256") or "").lower()
+                if not numeric_cells_text or len(numeric_cells_sha) != 64:
+                    errors.append({
+                        "file": csv_name,
+                        "kind": "numeric_cell_type_sidecar_missing_from_manifest",
+                    })
+                else:
+                    numeric_cells_name = Path(numeric_cells_text).name
+                    numeric_cells_path = _resolve_manifest_local_path(
+                        numeric_cells_text,
+                        root,
+                        Path("data/raw/coes/hydrology/csv") / numeric_cells_name,
+                    )
+                    if not numeric_cells_path.is_file():
+                        errors.append({
+                            "file": numeric_cells_name,
+                            "kind": "numeric_cell_type_sidecar_missing",
+                        })
+                    elif hashlib.sha256(numeric_cells_path.read_bytes()).hexdigest() != numeric_cells_sha:
+                        errors.append({
+                            "file": numeric_cells_name,
+                            "kind": "numeric_cell_type_sidecar_sha256_mismatch",
+                        })
         if errors:
             return False, {"reason": "MANIFEST_SOURCE_INTEGRITY_FAILED", "errors": errors}
         return True, {

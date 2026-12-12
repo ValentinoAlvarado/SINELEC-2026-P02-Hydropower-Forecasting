@@ -93,7 +93,8 @@ def write_reports(report: dict[str, Any], output_dir: Path) -> None:
     )
     fields = [
         "source_filename", "source_category", "sheet_name", "csv_filename",
-        "csv_exists", "csv_sha256_ok", "rows_including_headers",
+        "csv_exists", "csv_sha256_ok", "numeric_cells_filename",
+        "numeric_cells_exists", "numeric_cells_sha256_ok", "rows_including_headers",
         "data_rows_candidate", "column_count_max", "header_candidate_row",
         "candidate_column_labels",
     ]
@@ -111,6 +112,9 @@ def write_reports(report: dict[str, Any], output_dir: Path) -> None:
                 "csv_filename": item.get("csv_filename"),
                 "csv_exists": item.get("csv_exists"),
                 "csv_sha256_ok": item.get("csv_sha256_ok"),
+                "numeric_cells_filename": item.get("numeric_cells_filename"),
+                "numeric_cells_exists": item.get("numeric_cells_exists"),
+                "numeric_cells_sha256_ok": item.get("numeric_cells_sha256_ok"),
                 "rows_including_headers": item.get("rows_including_headers"),
                 "data_rows_candidate": item.get("data_rows_candidate"),
                 "column_count_max": item.get("column_count_max"),
@@ -184,6 +188,35 @@ def inventory(manifest_path: Path, output_dir: Path, root: Path = ROOT) -> dict[
                 missing_csvs.append(csv_filename or f"{filename}:{sheet.get('sheet_name')}")
             elif not csv_ok:
                 hash_errors.append({"file": csv_filename, "kind": "csv_sha256_mismatch"})
+
+            numeric_cells_text = str(sheet.get("numeric_cells_path") or "").strip()
+            numeric_cells_sha = str(sheet.get("numeric_cells_sha256") or "").lower()
+            numeric_cells_name = Path(numeric_cells_text).name if numeric_cells_text else ""
+            numeric_cells_path = resolve_local_path(
+                numeric_cells_text,
+                root,
+                Path("data/raw/coes/hydrology/csv") / numeric_cells_name,
+            )
+            numeric_cells_exists = bool(numeric_cells_text and numeric_cells_path.is_file())
+            numeric_cells_actual_sha = (
+                sha256_file(numeric_cells_path) if numeric_cells_exists else None
+            )
+            numeric_cells_ok = bool(
+                numeric_cells_exists
+                and len(numeric_cells_sha) == 64
+                and numeric_cells_actual_sha == numeric_cells_sha
+            )
+            if not numeric_cells_exists:
+                hash_errors.append({
+                    "file": numeric_cells_name or csv_filename,
+                    "kind": "numeric_cell_type_sidecar_missing",
+                })
+            elif not numeric_cells_ok:
+                hash_errors.append({
+                    "file": numeric_cells_name,
+                    "kind": "numeric_cell_type_sidecar_sha256_mismatch",
+                })
+
             detail = inspect_csv(csv_path) if exists else {
                 "rows_including_headers": 0, "data_rows_candidate": 0,
                 "column_count_max": 0, "header_candidate": None, "sample_rows": [],
@@ -201,6 +234,11 @@ def inventory(manifest_path: Path, output_dir: Path, root: Path = ROOT) -> dict[
                 "csv_sha256_expected": sheet.get("csv_sha256"),
                 "csv_sha256_actual": actual_hash,
                 "csv_sha256_ok": csv_ok,
+                "numeric_cells_filename": numeric_cells_name or None,
+                "numeric_cells_exists": numeric_cells_exists,
+                "numeric_cells_sha256_expected": numeric_cells_sha or None,
+                "numeric_cells_sha256_actual": numeric_cells_actual_sha,
+                "numeric_cells_sha256_ok": numeric_cells_ok,
                 **detail,
             })
         file_reports.append({
@@ -233,6 +271,7 @@ def inventory(manifest_path: Path, output_dir: Path, root: Path = ROOT) -> dict[
         "sheet_count": len(sheet_reports),
         "xlsx_originals_verified": sum(bool(x["xlsx_sha256_ok"]) for x in file_reports),
         "csv_sheets_verified": sum(bool(x["csv_sha256_ok"]) for x in sheet_reports),
+        "numeric_cell_sidecars_verified": sum(bool(x.get("numeric_cells_sha256_ok")) for x in sheet_reports),
         "caudal_candidate_data_rows": rows_by_category["caudal"],
         "volumen_candidate_data_rows": rows_by_category["volumen"],
         "missing_expected_files": missing_expected,

@@ -29,6 +29,11 @@ def make_fixture(root: Path) -> Path:
             "Fecha,Empresa,Valor\n2020-01-01,A,1.5\n2020-01-02,A,2.0\n",
             encoding="utf-8-sig",
         )
+        numeric_cells = output.with_name(f"{output.stem}__numeric_cells.csv")
+        numeric_cells.write_text(
+            "row_index_zero_based,column_index_zero_based,cell_type\n",
+            encoding="utf-8",
+        )
         files.append({
             "source_filename": source.name,
             "preserved_original_path": str(source),
@@ -37,6 +42,9 @@ def make_fixture(root: Path) -> Path:
                 "sheet_name": "Datos",
                 "csv_path": str(output),
                 "csv_sha256": sha256(output),
+                "numeric_cells_path": str(numeric_cells),
+                "numeric_cells_sha256": sha256(numeric_cells),
+                "numeric_cell_count": 0,
             }],
         })
     manifest = root / "data/manifests/coes/hydrology_excel_to_csv_manifest.json"
@@ -77,3 +85,18 @@ def test_missing_conversion_manifest_is_reported_not_crashed(tmp_path: Path):
     report = inventory(tmp_path / "not-found.json", tmp_path / "inventory", tmp_path)
     assert report["status"] == "CONVERSION_MANIFEST_NOT_FOUND"
     assert len(report["missing_expected_files"]) == 5
+
+
+def test_inventory_requires_numeric_cell_sidecar_integrity(tmp_path: Path):
+    manifest = make_fixture(tmp_path)
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    sidecar = Path(data["files"][0]["sheets"][0]["numeric_cells_path"])
+    sidecar.write_text("tampered\\n", encoding="utf-8")
+    report = inventory(manifest, tmp_path / "inventory", tmp_path)
+
+    assert report["status"] == "INVENTORY_COMPLETED_WITH_INTEGRITY_HOLDS"
+    assert report["numeric_cell_sidecars_verified"] == 4
+    assert any(
+        item["kind"] == "numeric_cell_type_sidecar_sha256_mismatch"
+        for item in report["hash_errors"]
+    )

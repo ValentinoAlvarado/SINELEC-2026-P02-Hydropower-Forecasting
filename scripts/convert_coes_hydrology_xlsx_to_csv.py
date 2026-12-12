@@ -92,6 +92,15 @@ def copy_original(source: Path, destination: Path, force: bool) -> str:
     return source_hash
 
 
+def _is_finite_excel_number(value: Any) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
 def write_sheet_csv(sheet: Any, destination: Path, force: bool) -> dict[str, Any]:
     rows = sheet.to_python(skip_empty_area=False)
     if not rows:
@@ -103,37 +112,70 @@ def write_sheet_csv(sheet: Any, destination: Path, force: bool) -> dict[str, Any
 
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_suffix(destination.suffix + ".tmp")
-    with temporary.open("w", encoding="utf-8-sig", newline="") as stream:
-        writer = csv.writer(
-            stream,
-            delimiter=",",
-            quotechar='"',
-            quoting=csv.QUOTE_MINIMAL,
-            lineterminator="\n",
-        )
-        for row in rows:
-            normalized = [csv_value(value) for value in row]
-            normalized.extend([""] * (width - len(normalized)))
-            writer.writerow(normalized)
+    numeric_cells_path = destination.with_name(f"{destination.stem}__numeric_cells.csv")
+    temporary_numeric_cells = numeric_cells_path.with_suffix(numeric_cells_path.suffix + ".tmp")
+    numeric_cell_count = 0
 
-    generated_hash = sha256_file(temporary)
-    execution_status = "BUILT"
-    if destination.exists():
-        existing_hash = sha256_file(destination)
-        if existing_hash == generated_hash:
-            temporary.unlink(missing_ok=True)
-            execution_status = "REUSED_IDENTICAL_CSV"
-        elif not force:
-            temporary.unlink(missing_ok=True)
-            raise FileExistsError(
-                f"El CSV existente tiene contenido distinto y se preservó: {destination}. "
-                "Inspecciona sus hashes; usa --force sólo si deseas regenerarlo expresamente."
+    try:
+        with temporary.open("w", encoding="utf-8-sig", newline="") as stream:
+            writer = csv.writer(
+                stream,
+                delimiter=",",
+                quotechar='"',
+                quoting=csv.QUOTE_MINIMAL,
+                lineterminator="\\n",
             )
-        else:
+            for row in rows:
+                normalized = [csv_value(value) for value in row]
+                normalized.extend([""] * (width - len(normalized)))
+                writer.writerow(normalized)
+
+        with temporary_numeric_cells.open("w", encoding="utf-8", newline="") as stream:
+            writer = csv.writer(stream, lineterminator="\\n")
+            writer.writerow(["row_index_zero_based", "column_index_zero_based", "cell_type"])
+            for row_index, row in enumerate(rows):
+                for column_index, value in enumerate(row):
+                    if not _is_finite_excel_number(value):
+                        continue
+                    cell_type = "INTEGER" if isinstance(value, int) else "FLOAT"
+                    writer.writerow([row_index, column_index, cell_type])
+                    numeric_cell_count += 1
+
+        generated_hash = sha256_file(temporary)
+        numeric_cells_hash = sha256_file(temporary_numeric_cells)
+
+        def existing_status(path: Path, generated_sha: str, label: str) -> str:
+            if not path.exists():
+                return "BUILT"
+            existing_sha = sha256_file(path)
+            if existing_sha == generated_sha:
+                return "REUSED_IDENTICAL"
+            if not force:
+                raise FileExistsError(
+                    f"El {label} existente tiene contenido distinto y se preservó: {path}. "
+                    "Inspecciona sus hashes; usa --force sólo si deseas regenerarlo expresamente."
+                )
+            return "REBUILT_WITH_EXPLICIT_FORCE"
+
+        csv_status = existing_status(destination, generated_hash, "CSV")
+        numeric_status = existing_status(
+            numeric_cells_path, numeric_cells_hash, "numeric-cell sidecar"
+        )
+
+        if csv_status != "REUSED_IDENTICAL":
             temporary.replace(destination)
-            execution_status = "REBUILT_WITH_EXPLICIT_FORCE"
-    else:
-        temporary.replace(destination)
+        else:
+            temporary.unlink(missing_ok=True)
+
+        if numeric_status != "REUSED_IDENTICAL":
+            temporary_numeric_cells.replace(numeric_cells_path)
+        else:
+            temporary_numeric_cells.unlink(missing_ok=True)
+
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        temporary_numeric_cells.unlink(missing_ok=True)
+        raise
 
     return {
         "sheet_name": sheet.name,
@@ -142,11 +184,18 @@ def write_sheet_csv(sheet: Any, destination: Path, force: bool) -> dict[str, Any
         "columns": width,
         "csv_bytes": destination.stat().st_size,
         "csv_sha256": sha256_file(destination),
+        "numeric_cells_path": str(numeric_cells_path),
+        "numeric_cells_bytes": numeric_cells_path.stat().st_size,
+        "numeric_cells_sha256": sha256_file(numeric_cells_path),
+        "numeric_cell_count": numeric_cell_count,
+        "numeric_cells_execution_status": numeric_status,
         "encoding": "UTF-8 with BOM",
         "delimiter": ",",
-        "execution_status": execution_status,
+        "execution_status": (
+            "REUSED_IDENTICAL_CSV" if csv_status == "REUSED_IDENTICAL"
+            else csv_status
+        ),
     }
-
 
 def convert_one(source: Path, project_root: Path, force: bool) -> dict[str, Any]:
     raw_xlsx_dir = project_root / "data/raw/coes/hydrology/xlsx"
@@ -202,7 +251,7 @@ def main() -> int:
         results.append(convert_one(source, project_root, args.force))
 
     manifest = {
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "project": "SINELEC-2026-P02-Hydropower-Forecasting",
         "source_system": "COES SICOES - Histórico de Hidrología",
         "conversion_library": "python-calamine",
@@ -211,8 +260,9 @@ def main() -> int:
         "csv_directory": str(project_root / "data/raw/coes/hydrology/csv"),
         "files": results,
         "warning": (
-            "CSV conserva valores de celdas, no formato, estilos ni fórmulas de Excel. "
-            "No se han interpretado ni agregado series; inspeccionar encabezados y hojas antes de Silver."
+            "CSV conserva valores de celdas, no formato, estilos ni fórmulas. Un sidecar separado "
+            "registra las coordenadas y tipos de las celdas numéricas de Excel para evitar ambigüedades "
+            "de separadores decimales. No se han agregado series; revisar metadatos y periodos antes de Silver."
         ),
     }
     manifest_path = project_root / "data/manifests/coes/hydrology_excel_to_csv_manifest.json"
