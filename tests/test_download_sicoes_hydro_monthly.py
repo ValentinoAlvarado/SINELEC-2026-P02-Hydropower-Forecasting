@@ -180,6 +180,7 @@ def test_incomplete_month_resumes_from_next_page_only(tmp_path, monkeypatch):
     )
     assert first["status"] == "INCOMPLETE_PAGE_LIMIT"
     assert first["pages_received"] == 2
+    assert "max_pages reached" in first["pagination_contract"]
 
     resumed_session = FakeSession([b"", b"", page_three])
     second = downloader.run(
