@@ -13,10 +13,17 @@ The local project has two complementary assets:
 
 These data were already on the operator's machine. This stage does not download data or call an API.
 
-The unit-bridge producer writes the validated parent central label as
-static_central_name. The SICOES candidate builder normalizes that input to
-its internal candidate_central_name field when reading the file; users do
-not need to edit or rename the generated CSV.
+The unit-bridge producer carries the validated parent central label
+from the central bridge into `static_central_name`. If that field is absent in
+an older local output, regenerate the unit bridge before running this stage:
+
+```powershell
+python scripts/build_coes_series_unit_static_bridge.py
+python scripts/build_coes_sicoes_unit_point_candidate_bridge.py
+```
+
+The SICOES candidate builder normalizes `static_central_name` to its internal
+`candidate_central_name` field. Do not edit or rename the generated CSV manually.
 
 The SICOES `measurement_point` value is retained exactly as supplied by the recovered HTML export. The builder does **not** rename it to `Ptomedicodi`, nor assert that it is the physical measurement point for the 2018–2026 temporal series. It creates a review candidate only.
 
