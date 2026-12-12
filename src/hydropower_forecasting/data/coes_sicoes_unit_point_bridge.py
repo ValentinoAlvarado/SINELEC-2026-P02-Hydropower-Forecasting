@@ -138,23 +138,23 @@ def _summarize_profiles(group: pd.DataFrame) -> dict[str, Any]:
 
     return {
         "sicoes_measurement_point_values_json": json.dumps(points, separators=(",", ":")),
-        "sicoes_measurement_point_count": len(points),
-        "sicoes_profile_rows": int(len(group)),
-        "sicoes_distinct_profile_dates": int(dates.nunique()),
+        "sicoes_measurement_point_count": str(len(points)),
+        "sicoes_profile_rows": str(int(len(group))),
+        "sicoes_distinct_profile_dates": str(int(dates.nunique())),
         "sicoes_profile_start": (
             dates.min().date().isoformat() if dates.notna().any() else ""
         ),
         "sicoes_profile_end": (
             dates.max().date().isoformat() if dates.notna().any() else ""
         ),
-        "sicoes_complete_96_slot_profiles": int(
-            ((interval_count == 96) & (valid_count == 96)).sum()
+        "sicoes_complete_96_slot_profiles": str(
+            int(((interval_count == 96) & (valid_count == 96)).sum())
         ),
-        "sicoes_profile_complete_rows": int(complete.sum()),
-        "sicoes_reported_total_missing_rows": int(totals.isna().sum()),
-        "sicoes_reported_total_zero_rows": int(totals.eq(0).sum()),
-        "sicoes_reported_total_positive_rows": int(totals.gt(0).sum()),
-        "sicoes_reported_total_negative_rows": int(totals.lt(0).sum()),
+        "sicoes_profile_complete_rows": str(int(complete.sum())),
+        "sicoes_reported_total_missing_rows": str(int(totals.isna().sum())),
+        "sicoes_reported_total_zero_rows": str(int(totals.eq(0).sum())),
+        "sicoes_reported_total_positive_rows": str(int(totals.gt(0).sum())),
+        "sicoes_reported_total_negative_rows": str(int(totals.lt(0).sum())),
         "sicoes_source_files_json": json.dumps(source_files, ensure_ascii=False),
         "sicoes_source_sha256s_json": json.dumps(source_hashes),
     }
@@ -209,7 +209,22 @@ def build_sicoes_unit_point_candidates(
         source_id = str(source["source_series_id"])
         status = "HOLD_NO_UNIT_STATIC_CANDIDATE"
         reason = "No exact COES unit-ficha candidate is attached to this series."
-        profile_summary: dict[str, Any] = {}
+        profile_summary: dict[str, Any] = {
+            "sicoes_measurement_point_values_json": "",
+            "sicoes_measurement_point_count": "",
+            "sicoes_profile_rows": "",
+            "sicoes_distinct_profile_dates": "",
+            "sicoes_profile_start": "",
+            "sicoes_profile_end": "",
+            "sicoes_complete_96_slot_profiles": "",
+            "sicoes_profile_complete_rows": "",
+            "sicoes_reported_total_missing_rows": "",
+            "sicoes_reported_total_zero_rows": "",
+            "sicoes_reported_total_positive_rows": "",
+            "sicoes_reported_total_negative_rows": "",
+            "sicoes_source_files_json": "",
+            "sicoes_source_sha256s_json": "",
+        }
         measurement_point = ""
         matched_profile_company = ""
         matched_profile_central = ""
