@@ -41,6 +41,106 @@ class PiscopSilverError(ValueError):
     """The PISCOp NetCDF or basin AOI fails the candidate Silver contract."""
 
 
+def _validate_resolved_daily_axis(
+    times: pd.DatetimeIndex,
+    source_axis_status: str,
+    coverage: dict[str, Any],
+    *,
+    expected_time_count: int,
+) -> tuple[str, dict[str, Any]]:
+    """Verify decoded/fallback dates against the independent SENAMHI catalogue manifest.
+
+    A decoded CF coordinate is accepted only when every timestamp exactly matches
+    the catalogue-declared daily start/end/count. A dimension-only fallback remains
+    explicitly marked HOLD. No date is inferred from an integer coordinate here.
+    """
+    if source_axis_status not in {
+        "CF_COORDINATE",
+        "MANIFEST_DAILY_AXIS_FALLBACK_HOLD",
+    }:
+        raise PiscopSilverError(
+            f"Unsupported PISCOp time-axis resolution status: {source_axis_status!r}."
+        )
+
+    start_text = coverage.get("received_start")
+    end_text = coverage.get("received_end")
+    declared_count = coverage.get("time_count")
+    if not start_text or not end_text or declared_count is None:
+        raise PiscopSilverError(
+            "PISCOp acquisition manifest lacks received_start/received_end/time_count."
+        )
+    try:
+        start = pd.Timestamp(start_text)
+        end = pd.Timestamp(end_text)
+        declared_count = int(declared_count)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise PiscopSilverError(
+            "PISCOp manifest daily-axis metadata is not parseable."
+        ) from exc
+
+    start = start.tz_localize("UTC") if start.tzinfo is None else start.tz_convert("UTC")
+    end = end.tz_localize("UTC") if end.tzinfo is None else end.tz_convert("UTC")
+    if (
+        start != start.normalize()
+        or end != end.normalize()
+        or end < start
+        or declared_count != expected_time_count
+    ):
+        raise PiscopSilverError(
+            "PISCOp manifest daily-axis bounds/count do not satisfy the source contract: "
+            f"start={start.isoformat()}, end={end.isoformat()}, "
+            f"manifest_count={declared_count}, expected_count={expected_time_count}."
+        )
+
+    expected = pd.date_range(start, periods=declared_count, freq="D")
+    if expected[-1] != end:
+        raise PiscopSilverError(
+            "PISCOp manifest received_end is inconsistent with received_start/time_count: "
+            f"expected_end={expected[-1].isoformat()}, received_end={end.isoformat()}."
+        )
+
+    actual = pd.DatetimeIndex(times)
+    if actual.tz is None:
+        actual = actual.tz_localize("UTC")
+    else:
+        actual = actual.tz_convert("UTC")
+    if len(actual) != declared_count or not actual.equals(expected):
+        actual_start = actual[0].isoformat() if len(actual) else None
+        actual_end = actual[-1].isoformat() if len(actual) else None
+        mismatch_index = next(
+            (
+                index for index, (actual_value, expected_value)
+                in enumerate(zip(actual, expected))
+                if actual_value != expected_value
+            ),
+            None,
+        )
+        raise PiscopSilverError(
+            "Decoded PISCOp time coordinate does not match the exact manifest daily range: "
+            f"actual_start={actual_start}, actual_end={actual_end}, actual_count={len(actual)}, "
+            f"expected_start={expected[0].isoformat()}, expected_end={expected[-1].isoformat()}, "
+            f"expected_count={declared_count}, first_mismatch_index={mismatch_index}."
+        )
+
+    resolved_status = (
+        "CF_COORDINATE_VERIFIED_AGAINST_MANIFEST_RANGE"
+        if source_axis_status == "CF_COORDINATE"
+        else "MANIFEST_DAILY_AXIS_FALLBACK_HOLD"
+    )
+    return resolved_status, {
+        "source_coordinate_status": source_axis_status,
+        "resolved_time_axis_status": resolved_status,
+        "manifest_time_axis_basis": coverage.get("time_axis_basis"),
+        "expected_start": expected[0].isoformat(),
+        "expected_end": expected[-1].isoformat(),
+        "expected_count": declared_count,
+        "actual_start": actual[0].isoformat(),
+        "actual_end": actual[-1].isoformat(),
+        "actual_count": len(actual),
+        "exact_match": True,
+    }
+
+
 def sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
@@ -138,7 +238,7 @@ def build_silver(
         "chunk_days": chunk_days,
         "license_status": license_status,
         "license_eligible": license_eligible,
-        "contract_version": "1.0.0",
+        "contract_version": "1.1.0",
     }
     signature = hashlib.sha256(
         json.dumps(recipe, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -195,16 +295,18 @@ def build_silver(
             units = str(data.attrs.get("units") or "").strip()
             if units != "mm":
                 raise PiscopSilverError(f"Expected source-declared precipitation units 'mm'; found {units!r}.")
-            times, time_axis_status = _resolve_time_axis(
+            times, source_axis_status = _resolve_time_axis(
                 dataset,
                 source,
                 time_name,
                 allow_manifest_daily_fallback=True,
             )
-            if time_axis_status != "MANIFEST_DAILY_AXIS_FALLBACK_HOLD":
-                raise PiscopSilverError(
-                    "PISCOp axis was not processed through the expected explicit manifest fallback."
-                )
+            time_axis_status, time_axis_validation = _validate_resolved_daily_axis(
+                times,
+                source_axis_status,
+                coverage,
+                expected_time_count=expected_time_count,
+            )
             if len(times) != expected_time_count:
                 raise PiscopSilverError(
                     f"Expected {expected_time_count} daily records; found {len(times)}."
@@ -301,11 +403,14 @@ def build_silver(
                                 quality = "HOLD_NEGATIVE_SOURCE_PRECIPITATION"
                             elif coverage_value < minimum_spatial_coverage:
                                 quality = "HOLD_LOW_SPATIAL_COVERAGE"
-                            elif not license_eligible and time_axis_status != "CF_COORDINATE":
+                            elif (
+                                not license_eligible
+                                and time_axis_status == "MANIFEST_DAILY_AXIS_FALLBACK_HOLD"
+                            ):
                                 quality = "HOLD_TIME_AXIS_FALLBACK_AND_INFERRED_LICENSE"
                             elif not license_eligible:
                                 quality = "HOLD_INFERRED_LICENSE"
-                            elif time_axis_status != "CF_COORDINATE":
+                            elif time_axis_status == "MANIFEST_DAILY_AXIS_FALLBACK_HOLD":
                                 quality = "HOLD_TIME_AXIS_FALLBACK"
                             else:
                                 quality = "PASS_SCREENING_NOT_CAUSAL"
@@ -405,6 +510,7 @@ def build_silver(
             "expected_aoi_count": expected_aoi_count,
             "expected_time_count": expected_time_count,
             "time_axis_status": time_axis_status,
+            "time_axis_validation": time_axis_validation,
             "variable": "precipitation",
             "unit": units,
             "spatial_method": "WGS84_GEODESIC_FRACTIONAL_CELL_AREA_WEIGHTED_MEAN",
@@ -431,7 +537,12 @@ def build_silver(
             "training_authorized": False,
             "limitations": [
                 "PISCOp is a gridded retrospective precipitation analysis, not station observations or an archived NWP forecast.",
-                "Time was reconstructed from the source manifest's verified daily start/end/count because the Z1 dimension has no CF time units.",
+                (
+                    "The decoded CF Z1 coordinate was verified point-by-point against the source manifest's "
+                    "catalogue-declared daily start/end/count."
+                    if time_axis_status == "CF_COORDINATE_VERIFIED_AGAINST_MANIFEST_RANGE"
+                    else "Time was reconstructed from the source manifest's verified daily start/end/count because the Z1 dimension has no CF time units."
+                ),
                 "The dataset-level file licence is inferred from Figshare platform default policy, not explicit metadata in the file record.",
                 "Finite negative source-grid precipitation values are excluded from basin aggregates and explicitly held; source NetCDF bytes remain unchanged.",
                 "Basins outside the gridded spatial domain are retained as null rows with HOLD_NO_GRID_INTERSECTION.",
