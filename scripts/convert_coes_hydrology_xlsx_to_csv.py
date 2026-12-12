@@ -12,7 +12,6 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
 
-from python_calamine import CalamineWorkbook
 
 EXPECTED_STEMS = (
     "2018-2021_Caudal",
@@ -198,6 +197,13 @@ def write_sheet_csv(sheet: Any, destination: Path, force: bool) -> dict[str, Any
     }
 
 def convert_one(source: Path, project_root: Path, force: bool) -> dict[str, Any]:
+    try:
+        from python_calamine import CalamineWorkbook
+    except ImportError as exc:
+        raise RuntimeError(
+            'Excel workbook conversion requires: python -m pip install -e ".[excel-ingestion]"'
+        ) from exc
+
     raw_xlsx_dir = project_root / "data/raw/coes/hydrology/xlsx"
     raw_csv_dir = project_root / "data/raw/coes/hydrology/csv"
     copied_original = raw_xlsx_dir / source.name

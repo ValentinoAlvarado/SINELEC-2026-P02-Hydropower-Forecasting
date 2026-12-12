@@ -41,7 +41,7 @@ permissions:
 
 concurrency:
   group: p02-central-acquisition-plan-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   acquire-and-plan:
