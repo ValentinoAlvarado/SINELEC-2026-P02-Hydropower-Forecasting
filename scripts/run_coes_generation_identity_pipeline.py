@@ -275,7 +275,14 @@ def main(argv: list[str] | None = None) -> int:
             {
                 "status_counts": report["point_id_reconciliation"]["status_counts"],
                 "point_identity_corroborated_candidates": report["point_id_reconciliation"]["point_identity_corroborated_candidates"],
+                "direct_point_catalogue_status_counts": report["point_id_reconciliation"]["direct_point_catalogue_status_counts"],
+                "sicoes_point_values_found_in_current_catalogue": report["point_id_reconciliation"]["sicoes_point_values_found_in_current_catalogue"],
+                "sicoes_point_values_with_matching_unit_equicodi": report["point_id_reconciliation"]["sicoes_point_values_with_matching_unit_equicodi"],
+                "sicoes_point_values_with_equicodi_mismatch": report["point_id_reconciliation"]["sicoes_point_values_with_equicodi_mismatch"],
                 "matched_point_ids_reused_across_series": report["point_id_reconciliation"]["matched_point_ids_reused_across_series"],
+                "output": report["point_id_reconciliation"]["output"],
+                "manifest_path": report["point_id_reconciliation"]["manifest_path"],
+                "report_path": report["point_id_reconciliation"]["report_path"],
             } if report.get("point_id_reconciliation") else None
         ),
         "gold_authorized": False,
