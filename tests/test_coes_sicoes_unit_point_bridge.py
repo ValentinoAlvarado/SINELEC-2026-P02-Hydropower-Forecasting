@@ -24,7 +24,7 @@ def _write_inputs(
             "technology_candidate": "HYDRO",
             "unit_static_bridge_status": ATTACHED_STATUS,
             "candidate_central_element_id": "277",
-            "candidate_central_name": "C.H. MANTARO",
+            "static_central_name": "C.H. MANTARO",
             "candidate_unit_element_id": "1",
             "candidate_unit_name": "MRO1",
             "candidate_unit_alias": "MRO1",
@@ -36,7 +36,7 @@ def _write_inputs(
             "technology_candidate": "HYDRO",
             "unit_static_bridge_status": ATTACHED_STATUS,
             "candidate_central_element_id": "277",
-            "candidate_central_name": "C.H. MANTARO",
+            "static_central_name": "C.H. MANTARO",
             "candidate_unit_element_id": "2",
             "candidate_unit_name": "MRO2",
             "candidate_unit_alias": "MRO2",
@@ -98,6 +98,7 @@ def test_exact_company_central_unit_tuple_emits_candidate_point_not_verified_ide
     frame = pd.read_csv(result["output"]["path"], dtype=str, keep_default_na=False)
 
     mro1 = frame.loc[frame["source_series_id"].eq("series_mro1")].iloc[0]
+    assert mro1["candidate_central_name"] == "C.H. MANTARO"
     assert mro1["sicoes_measurement_point_source_value"] == "31"
     assert mro1["candidate_status"] == (
         "MATCHED_EXACT_TRIPLE_CANDIDATE_POINT_UNVERIFIED"
