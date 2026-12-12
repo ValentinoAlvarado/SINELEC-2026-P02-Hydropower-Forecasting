@@ -381,7 +381,12 @@ class SICOESMeterListDownloader:
                 "nroPagina observed; aggregate-only 96-slot page is an explicit terminal-page signal; "
                 "not independent total-count verification"
                 if status == "COMPLETE_BY_EMPTY_MEASUREMENT_PAGE"
-                else "nroPagina observed; short-page heuristic is not independent total-count verification"
+                else (
+                    "nroPagina observed; max_pages reached before any recognized terminal page; "
+                    "resume from the next page after increasing max_pages"
+                    if status == "INCOMPLETE_PAGE_LIMIT"
+                    else "nroPagina observed; short-page heuristic is not independent total-count verification"
+                )
             )
         )
         summary = {
