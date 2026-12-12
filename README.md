@@ -526,3 +526,14 @@ python scripts/run_p02_local_data_pipeline.py
 ~~~
 
 El pipeline no realiza entrenamiento ni inventa observaciones/crosswalks faltantes. Deja un reporte de ejecución y un registro accionable de requisitos externos.
+
+
+## Auditoría operativa de cierre P02
+
+Ejecuta la auditoría de requisitos desde los archivos reales de la máquina, sin confundir inventarios con observaciones ni candidatos con datos admitidos:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/audit_p02_closeout.py
+```
+
+Produce `outputs/p02_closeout_audit/readiness.json`, `requirements.csv` y `report.md`. La guía de ejecución y la lista de entregas externas están en [docs/P02_CLOSEOUT_RUNBOOK.md](docs/P02_CLOSEOUT_RUNBOOK.md). La auditoría no cambia gates, no modifica RAW y no entrena modelos.
