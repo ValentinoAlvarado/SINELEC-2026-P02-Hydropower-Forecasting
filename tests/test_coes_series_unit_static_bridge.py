@@ -40,11 +40,13 @@ def _write_inputs(tmp_path):
             "source_series_id": "s_mro1",
             "static_bridge_status": "ATTACHED_CENTRAL_STATIC_CANDIDATE_UNIT_AND_METER_UNVERIFIED",
             "candidate_central_element_id": 277,
+            "static_central_name": "C.H. MANTARO",
         },
         {
             "source_series_id": "s_bess",
             "static_bridge_status": "EXCLUDED_BESS_NO_HYDRO_STATIC_JOIN",
             "candidate_central_element_id": "",
+            "static_central_name": "",
         },
     ]).to_csv(central_bridge, index=False)
 
@@ -158,6 +160,7 @@ def test_attaches_unit_static_candidate_with_source_integrity_and_keeps_meter_un
     assert str(mro["candidate_unit_element_id"]) == "9001"
     assert str(mro["candidate_equicodi"]) == "9001"
     assert str(mro["candidate_unit_ficha_id"]) == "32"
+    assert mro["static_central_name"] == "C.H. MANTARO"
     assert mro["candidate_osinergcodi"] == "G0036"
     assert float(mro["unit_static_attribute__p46_potencia_efectiva"]) == 107.2
     assert bess["unit_static_bridge_status"] == "EXCLUDED_BESS_NO_HYDRO_UNIT_STATIC_JOIN"
