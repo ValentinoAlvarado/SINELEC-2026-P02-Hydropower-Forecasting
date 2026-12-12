@@ -189,6 +189,7 @@ def run_identity_pipeline(
                 point_bridge_path,
                 sicoes_candidate_path,
                 output_dir / "point_id_reconciliation",
+                point_catalogue_path=selected_point_catalog,
             )
         report = {
             "dataset_id": "P02_COES_GENERATION_IDENTITY_PIPELINE",

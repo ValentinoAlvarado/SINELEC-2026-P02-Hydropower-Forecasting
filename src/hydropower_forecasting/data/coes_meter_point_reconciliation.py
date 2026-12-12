@@ -14,6 +14,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from hydropower_forecasting.data.coes_measurement_point_bridge import (\n    _read_point_catalog,\n)\n
 CATALOGUE_REQUIRED = {
     "source_series_id",
     "source_series_label_candidate",
@@ -76,13 +77,25 @@ def reconcile_point_candidates(
     catalogue_candidates_path: str | Path,
     sicoes_candidates_path: str | Path,
     output_dir: str | Path,
+    point_catalogue_path: str | Path | None = None,
 ) -> dict[str, Any]:
     """Compare unit-ficha→Equicodi→Ptomedicodi candidates with exact SICOES tuple candidates."""
     catalogue_path = Path(catalogue_candidates_path).expanduser().resolve()
     sicoes_path = Path(sicoes_candidates_path).expanduser().resolve()
     output = Path(output_dir).expanduser().resolve()
+    point_catalogue_file = (
+        Path(point_catalogue_path).expanduser().resolve()
+        if point_catalogue_path is not None else None
+    )
     catalogue_rows = _read_csv(catalogue_path, CATALOGUE_REQUIRED, "COES catalogue point candidates")
     sicoes_rows = _read_csv(sicoes_path, SICOES_REQUIRED, "SICOES exact-triple point candidates")
+    point_catalogue_by_id: dict[str, dict[str, Any]] = {}
+    point_catalogue_audit: dict[str, Any] | None = None
+    if point_catalogue_file is not None:
+        raw_point_rows, point_catalogue_audit = _read_point_catalog(point_catalogue_file)
+        point_catalogue_by_id = {
+            str(row["ptomedicodi"]): row for row in raw_point_rows
+        }
     catalogue_by_id = {row["source_series_id"].strip(): row for row in catalogue_rows}
     sicoes_by_id = {row["source_series_id"].strip(): row for row in sicoes_rows}
 
@@ -94,6 +107,24 @@ def reconcile_point_candidates(
         sicoes_point = _positive_integer(sic.get("sicoes_measurement_point_source_value"))
         catalogue_status = str(cat.get("series_to_ptomedicodi_link_status") or "MISSING").strip()
         sicoes_status = str(sic.get("candidate_status") or "MISSING").strip()
+        candidate_equicodi = _positive_integer(
+            cat.get("candidate_equicodi_from_unit_bridge")
+        )
+        sicoes_point_catalogue_row = (
+            point_catalogue_by_id.get(sicoes_point) if sicoes_point else None
+        )
+        if point_catalogue_file is None:
+            direct_point_status = "NOT_RUN_NO_POINT_CATALOGUE_INPUT"
+        elif sicoes_point is None:
+            direct_point_status = "HOLD_SICOES_POINT_CODE_INVALID_OR_MISSING"
+        elif sicoes_point_catalogue_row is None:
+            direct_point_status = "HOLD_SICOES_POINT_NOT_FOUND_IN_CURRENT_CATALOGUE"
+        elif candidate_equicodi is None:
+            direct_point_status = "CANDIDATE_SICOES_POINT_FOUND_UNIT_EQUI_CODI_UNRESOLVED"
+        elif str(sicoes_point_catalogue_row["equicodi"]) == candidate_equicodi:
+            direct_point_status = "CANDIDATE_SICOES_POINT_AND_UNIT_EQUI_CODI_AGREE"
+        else:
+            direct_point_status = "HOLD_SICOES_POINT_CATALOGUE_EQUI_CODI_MISMATCH"
 
         if not cat:
             status = "HOLD_NO_CATALOGUE_UNIT_BRIDGE_ROW"
@@ -127,6 +158,20 @@ def reconcile_point_candidates(
             "candidate_central_element_id": cat.get("candidate_central_element_id", ""),
             "candidate_unit_element_id": cat.get("candidate_unit_element_id", ""),
             "candidate_equicodi": cat.get("candidate_equicodi_from_unit_bridge", ""),
+            "sicoes_point_found_in_current_catalogue": sicoes_point_catalogue_row is not None,
+            "sicoes_point_catalogue_equicodi": (
+                sicoes_point_catalogue_row["equicodi"] if sicoes_point_catalogue_row else ""
+            ),
+            "sicoes_point_catalogue_name": (
+                sicoes_point_catalogue_row["point_name"] if sicoes_point_catalogue_row else ""
+            ),
+            "sicoes_point_catalogue_description": (
+                sicoes_point_catalogue_row["point_description"] if sicoes_point_catalogue_row else ""
+            ),
+            "sicoes_point_catalogue_last_modified": (
+                sicoes_point_catalogue_row["last_modified_raw"] if sicoes_point_catalogue_row else ""
+            ),
+            "direct_point_catalogue_status": direct_point_status,
             "catalogue_ptomedicodi_candidate": catalogue_point or "",
             "catalogue_point_name_candidate": cat.get("catalog_point_name", ""),
             "catalogue_link_status": catalogue_status,
@@ -173,6 +218,10 @@ def reconcile_point_candidates(
         str(status): int(count)
         for status, count in Counter(row["comparison_status"] for row in records).items()
     }
+    direct_status_counts = {
+        str(status): int(count)
+        for status, count in Counter(row["direct_point_catalogue_status"] for row in records).items()
+    }
     input_fingerprints = {
         "catalogue_point_candidates": {
             "path": str(catalogue_path),
@@ -185,6 +234,12 @@ def reconcile_point_candidates(
             "sha256": sha256_file(sicoes_path),
         },
     }
+    if point_catalogue_file is not None:
+        input_fingerprints["raw_point_catalogue"] = {
+            "path": str(point_catalogue_file),
+            "bytes": point_catalogue_file.stat().st_size,
+            "sha256": sha256_file(point_catalogue_file),
+        }
     manifest = {
         "dataset_id": "P02_COES_CATALOGUE_SICOES_POINT_CANDIDATE_RECONCILIATION",
         "status": "CANDIDATE_RECONCILIATION_ONLY",
@@ -192,6 +247,17 @@ def reconcile_point_candidates(
         "catalogue_input_series": len(catalogue_rows),
         "sicoes_input_series": len(sicoes_rows),
         "status_counts": counts,
+        "direct_point_catalogue_status_counts": direct_status_counts,
+        "sicoes_point_values_found_in_current_catalogue": sum(
+            row["sicoes_point_found_in_current_catalogue"] is True for row in records
+        ),
+        "sicoes_point_values_with_matching_unit_equicodi": direct_status_counts.get(
+            "CANDIDATE_SICOES_POINT_AND_UNIT_EQUI_CODI_AGREE", 0
+        ),
+        "sicoes_point_values_with_equicodi_mismatch": direct_status_counts.get(
+            "HOLD_SICOES_POINT_CATALOGUE_EQUI_CODI_MISMATCH", 0
+        ),
+        "current_point_catalogue": point_catalogue_audit,
         "matched_point_ids_reused_across_series": reused_points,
         "point_identity_corroborated_candidates": counts.get(
             "CANDIDATE_POINT_ID_AGREEMENT_BOUNDARY_AND_VALIDITY_UNVERIFIED", 0
@@ -205,11 +271,12 @@ def reconcile_point_candidates(
         "matching_policy": (
             "EXACT_SOURCE_SERIES_ID_JOIN; EXACT_POSITIVE_INTEGER_EQUALITY BETWEEN "
             "SICOES_POINT_SOURCE_VALUE AND CATALOGUE_PTOMEDICODI_CANDIDATE; "
-            "REUSED POINT IDS ARE HELD; NO FUZZY MATCHING"
+            "REUSED POINT IDS ARE HELD; NO FUZZY MATCHING; DIRECT SICOES_PTOMEDICODI_LOOKUP_IN_CURRENT_CATALOGUE"
         ),
         "limitations": [
             "The SICOES point value is not asserted to be Ptomedicodi until the operator's field semantics are confirmed.",
             "The point catalogue is a current snapshot and does not establish historical point/equipment validity.",
+            "Direct SICOES point-code lookup is kept separate from the unit-Equicodi join; equality is corroboration only.",
             "Exact point-code agreement does not establish the physical metering boundary.",
             "No source availability vintage is inferred from retrieved_at.",
             "This output is a candidate reconciliation, not a validated institutional crosswalk.",
@@ -233,13 +300,26 @@ def reconcile_point_candidates(
         f"- Series comparadas: {len(records)}",
         f"- Candidatos con igualdad exacta de código: {manifest['point_identity_corroborated_candidates']}",
         f"- Códigos reutilizados entre series: {len(reused_points)}",
+        f"- Valores de punto SICOES encontrados directamente en el catálogo actual: {manifest['sicoes_point_values_found_in_current_catalogue']}",
+        f"- Valores SICOES cuyo Equicodi coincide con el candidato de unidad: {manifest['sicoes_point_values_with_matching_unit_equicodi']}",
+        f"- Valores SICOES cuyo Equicodi discrepa del candidato de unidad: {manifest['sicoes_point_values_with_equicodi_mismatch']}",
         "- Identidad física del medidor verificada: no",
         "- Frontera de medición verificada: no",
         "- Gold/entrenamiento autorizados: no",
         "",
-        "| Estado | Series |",
+        "## Consulta directa SICOES Ptomedicodi → catálogo actual",
+        "",
+        "| Estado directo | Series |",
         "|---|---:|",
     ]
+    report_lines.extend(f"| {status} | {count} |" for status, count in sorted(direct_status_counts.items()))
+    report_lines.extend([
+        "",
+        "## Estado del cruce unit-Equicodi → Ptomedicodi y SICOES",
+        "",
+        "| Estado | Series |",
+        "|---|---:|",
+    ])
     report_lines.extend(f"| {status} | {count} |" for status, count in sorted(counts.items()))
     report_lines.extend([
         "",

@@ -24,6 +24,7 @@ def main() -> int:
         ),
     )
     parser.add_argument("--sicoes-candidates", type=Path, required=True)
+    parser.add_argument("--point-catalogue", type=Path, default=Path("data/raw/coes/medidores_generacion/measurement_points.json"))
     parser.add_argument(
         "--output-dir",
         default="outputs/coes_generation_identity_pipeline/point_id_reconciliation",
@@ -33,12 +34,17 @@ def main() -> int:
         ROOT / args.catalogue_candidates,
         args.sicoes_candidates if args.sicoes_candidates.is_absolute() else ROOT / args.sicoes_candidates,
         ROOT / args.output_dir,
+        args.point_catalogue if args.point_catalogue.is_absolute() else ROOT / args.point_catalogue,
     )
     print(json.dumps({
         "status": report["status"],
         "source_series_rows": report["source_series_rows"],
         "status_counts": report["status_counts"],
         "point_identity_corroborated_candidates": report["point_identity_corroborated_candidates"],
+        "direct_point_catalogue_status_counts": report["direct_point_catalogue_status_counts"],
+        "sicoes_point_values_found_in_current_catalogue": report["sicoes_point_values_found_in_current_catalogue"],
+        "sicoes_point_values_with_matching_unit_equicodi": report["sicoes_point_values_with_matching_unit_equicodi"],
+        "sicoes_point_values_with_equicodi_mismatch": report["sicoes_point_values_with_equicodi_mismatch"],
         "matched_point_ids_reused_across_series": report["matched_point_ids_reused_across_series"],
         "output": report["output"],
         "manifest_path": report["manifest_path"],

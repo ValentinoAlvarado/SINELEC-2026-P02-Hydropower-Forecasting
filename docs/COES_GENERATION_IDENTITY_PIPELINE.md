@@ -45,9 +45,11 @@ configuradas por el runner. También puede indicarse explícitamente:
 - `data/processed/coes_series_static_bridge_2018_2026/`: candidatos de unidad.
 - `data/processed/coes_measurement_point_bridge_2018_2026/`: relación exacta actual Equicodi→Ptomedicodi.
 - `outputs/coes_generation_identity_pipeline/identity_pipeline_report.json`: resumen y logs por etapa.
-- `outputs/coes_generation_identity_pipeline/point_id_reconciliation/`: comparación SICOES↔catálogo si hay perfiles disponibles.
+- `outputs/coes_generation_identity_pipeline/point_id_reconciliation/`: comparación SICOES↔catálogo, incluida la consulta directa del código SICOES como Ptomedicodi y la comparación de su Equicodi con la ficha de unidad.
 
 ## Interpretación
+
+La columna `direct_point_catalogue_status` ejecuta una segunda ruta independiente: busca el código de punto SICOES directamente como `Ptomedicodi` en el catálogo COES actual y compara el `Equicodi` devuelto con el `Equicodi` del puente de unidad. Esta prueba no se oculta detrás del primer cruce.
 
 El estado `CANDIDATE_POINT_ID_AGREEMENT_BOUNDARY_AND_VALIDITY_UNVERIFIED`
 significa que dos rutas independientes concuerdan en el código: el perfil SICOES

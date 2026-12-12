@@ -101,3 +101,57 @@ def test_duplicate_series_ids_are_rejected_in_inputs(tmp_path):
             [_catalogue_row("series_a", "901"), _catalogue_row("series_a", "901")],
             [_sicoes_row("series_a", "901")],
         )
+
+
+def test_direct_sicoes_point_lookup_reports_catalogue_equicodi_match(tmp_path):
+    import json
+
+    catalogue_json = tmp_path / "point_catalogue.json"
+    catalogue_json.write_text(
+        json.dumps([{
+            "Ptomedicodi": 901,
+            "Ptomedielenomb": "MANTARO MRO1",
+            "Ptomedidesc": "MANTARO GENERADOR",
+            "Equicodi": 1001,
+            "Lastdate": "2026-12-01T00:00:00-05:00",
+        }]),
+        encoding="utf-8",
+    )
+    catalogue = _write(tmp_path / "catalogue.csv", [_catalogue_row("series_a", "")])
+    sicoes = _write(tmp_path / "sicoes.csv", [_sicoes_row("series_a", "901")])
+
+    report = reconcile_point_candidates(
+        catalogue, sicoes, tmp_path / "out", point_catalogue_path=catalogue_json
+    )
+    assert report["sicoes_point_values_found_in_current_catalogue"] == 1
+    assert report["sicoes_point_values_with_matching_unit_equicodi"] == 1
+    assert report["direct_point_catalogue_status_counts"] == {
+        "CANDIDATE_SICOES_POINT_AND_UNIT_EQUI_CODI_AGREE": 1
+    }
+
+
+def test_direct_sicoes_point_lookup_holds_catalogue_equicodi_mismatch(tmp_path):
+    import json
+
+    catalogue_json = tmp_path / "point_catalogue.json"
+    catalogue_json.write_text(
+        json.dumps([{
+            "Ptomedicodi": 901,
+            "Ptomedielenomb": "MANTARO CENTRAL",
+            "Ptomedidesc": "CENTRAL",
+            "Equicodi": 277,
+            "Lastdate": "",
+        }]),
+        encoding="utf-8",
+    )
+    catalogue = _write(tmp_path / "catalogue.csv", [_catalogue_row("series_a", "")])
+    sicoes = _write(tmp_path / "sicoes.csv", [_sicoes_row("series_a", "901")])
+
+    report = reconcile_point_candidates(
+        catalogue, sicoes, tmp_path / "out", point_catalogue_path=catalogue_json
+    )
+    assert report["sicoes_point_values_found_in_current_catalogue"] == 1
+    assert report["sicoes_point_values_with_equicodi_mismatch"] == 1
+    assert report["direct_point_catalogue_status_counts"] == {
+        "HOLD_SICOES_POINT_CATALOGUE_EQUI_CODI_MISMATCH": 1
+    }
