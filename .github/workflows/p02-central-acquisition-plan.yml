@@ -435,8 +435,8 @@ jobs:
           python scripts/run_p02_local_data_pipeline.py \
             --skip-restore \
             --chunk-days 64 \
-            --minimum-free-gb 4 \
-            --timeout-seconds 10800
+            --minimum-free-gb 10 \
+            --timeout-seconds 18000
           exit_code=$?
           echo "exit_code=$exit_code" >> "$GITHUB_OUTPUT"
           echo "P02 local data pipeline exit code: $exit_code"
