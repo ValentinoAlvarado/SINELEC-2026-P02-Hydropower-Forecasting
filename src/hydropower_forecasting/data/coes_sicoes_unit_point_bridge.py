@@ -25,7 +25,6 @@ UNIT_BRIDGE_REQUIRED = {
     "technology_candidate",
     "unit_static_bridge_status",
     "candidate_central_element_id",
-    "candidate_central_name",
     "candidate_unit_element_id",
     "candidate_unit_name",
     "candidate_unit_alias",
@@ -169,6 +168,17 @@ def build_sicoes_unit_point_candidates(
     profiles_path = Path(sicoes_profiles_path).expanduser().resolve()
     output = Path(output_dir).expanduser().resolve()
     unit = _read_csv(unit_path, UNIT_BRIDGE_REQUIRED, "COES unit-ficha bridge")
+    # The producer's real output carries the parent-ficha label as
+    # static_central_name. Accept the explicit normalized field too for
+    # compatibility with standalone fixtures/older hand-built inputs.
+    if "candidate_central_name" not in unit.columns:
+        if "static_central_name" not in unit.columns:
+            raise SicoesPointCandidateError(
+                "COES unit-ficha bridge requires one central-name field: "
+                "'static_central_name' (producer schema) or "
+                "'candidate_central_name' (normalized schema)."
+            )
+        unit["candidate_central_name"] = unit["static_central_name"]
     profiles = _read_csv(sicoes_profiles_path, SICOES_REQUIRED, "SICOES recovered daily profiles")
 
     if unit["source_series_id"].astype(str).duplicated().any():
