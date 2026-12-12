@@ -117,27 +117,58 @@ def test_hydrology_workflow_reuses_conversion_manifest_and_writes_hold_report(
     assert (tmp_path / "outputs/workflow.json").is_file()
 
 
-def test_daily_manifest_reuse_requires_source_and_output_checksums(tmp_path: Path):
+def test_daily_manifest_reuse_requires_source_output_and_duplicate_audit_checksums(
+    tmp_path: Path,
+):
     output = tmp_path / "daily/coes_hydrology_caudal_daily_long.csv.gz"
     output.parent.mkdir(parents=True)
     output.write_bytes(b"daily-source-native-candidate")
-    import hashlib
 
     conversion_manifest = tmp_path / "conversion_manifest.json"
     conversion_manifest.write_text(json.dumps({"files": []}), encoding="utf-8")
     conversion_sha = hashlib.sha256(conversion_manifest.read_bytes()).hexdigest()
 
     manifest_path = tmp_path / "daily/coes_hydrology_daily_build_manifest.json"
+    dataset = {
+        "variable": "caudal",
+        "rows": 10,
+        "output_path": str(output),
+        "output_bytes": output.stat().st_size,
+        "output_sha256": hashlib.sha256(output.read_bytes()).hexdigest(),
+    }
+    # A pre-audit manifest must not be reused, even when its Parquet/CSV output
+    # and source-conversion hashes are intact.
     manifest_path.write_text(json.dumps({
         "status": "BUILT_CANDIDATE",
         "conversion_manifest_sha256": conversion_sha,
-        "datasets": [{
-            "variable": "caudal",
-            "rows": 10,
-            "output_path": str(output),
-            "output_bytes": output.stat().st_size,
-            "output_sha256": hashlib.sha256(output.read_bytes()).hexdigest(),
-        }],
+        "datasets": [dataset],
+        "gold_authorized": False,
+        "training_authorized": False,
+    }), encoding="utf-8")
+    assert workflow._reusable_daily_manifest(
+        manifest_path, tmp_path, conversion_manifest
+    ) is None
+
+    audit_path = tmp_path / "daily/duplicate_reconciliation/caudal_duplicates.csv"
+    audit_path.parent.mkdir(parents=True)
+    audit_path.write_text(
+        "observation_date,measurement_point_code,occurrence_count,"
+        "extra_duplicate_rows,reconciliation_status,unique_numeric_values_json,"
+        "source_lineage_json\n",
+        encoding="utf-8-sig",
+    )
+    dataset.update({
+        "duplicate_reconciliation_report": str(audit_path),
+        "duplicate_reconciliation_report_sha256": hashlib.sha256(
+            audit_path.read_bytes()
+        ).hexdigest(),
+        "duplicate_key_groups": 0,
+        "source_rows_deduplicated": 0,
+    })
+    manifest_path.write_text(json.dumps({
+        "status": "BUILT_CANDIDATE",
+        "conversion_manifest_sha256": conversion_sha,
+        "datasets": [dataset],
         "gold_authorized": False,
         "training_authorized": False,
     }), encoding="utf-8")
@@ -154,11 +185,34 @@ def test_daily_manifest_reuse_requires_source_and_output_checksums(tmp_path: Pat
     ) is None
 
     output.write_bytes(b"daily-source-native-candidate")
-    conversion_manifest.write_text(json.dumps({"files": [{"changed": True}]}), encoding="utf-8")
+    audit_path.write_text(audit_path.read_text(encoding="utf-8-sig") + "bad\n", encoding="utf-8-sig")
     assert workflow._reusable_daily_manifest(
         manifest_path, tmp_path, conversion_manifest
     ) is None
 
+    audit_path.write_text(
+        "observation_date,measurement_point_code,occurrence_count,"
+        "extra_duplicate_rows,reconciliation_status,unique_numeric_values_json,"
+        "source_lineage_json\n",
+        encoding="utf-8-sig",
+    )
+    dataset["duplicate_reconciliation_report_sha256"] = hashlib.sha256(
+        audit_path.read_bytes()
+    ).hexdigest()
+    manifest_path.write_text(json.dumps({
+        "status": "BUILT_CANDIDATE",
+        "conversion_manifest_sha256": conversion_sha,
+        "datasets": [dataset],
+        "gold_authorized": False,
+        "training_authorized": False,
+    }), encoding="utf-8")
+
+    conversion_manifest.write_text(
+        json.dumps({"files": [{"changed": True}]}), encoding="utf-8"
+    )
+    assert workflow._reusable_daily_manifest(
+        manifest_path, tmp_path, conversion_manifest
+    ) is None
 
 def test_workflow_rebuilds_stale_conversion_manifest_from_local_originals(
     monkeypatch, tmp_path: Path

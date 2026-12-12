@@ -1,6 +1,7 @@
 """Orchestrate the COES SICOES historical hydrology raw-import workflow."""
 from __future__ import annotations
 
+import csv
 import hashlib
 import json
 import shutil
@@ -165,7 +166,7 @@ def _reusable_daily_manifest(
     root: Path,
     conversion_manifest_path: Path,
 ) -> dict[str, Any] | None:
-    """Reuse an existing daily build only when every emitted compressed dataset matches its SHA."""
+    """Reuse daily outputs only when datasets and duplicate-lineage audits are complete."""
     if not path.is_file():
         return None
     try:
@@ -179,6 +180,16 @@ def _reusable_daily_manifest(
         datasets = manifest.get("datasets")
         if not isinstance(datasets, list) or not datasets:
             return None
+
+        required_audit_fields = {
+            "observation_date",
+            "measurement_point_code",
+            "occurrence_count",
+            "extra_duplicate_rows",
+            "reconciliation_status",
+            "unique_numeric_values_json",
+            "source_lineage_json",
+        }
         for dataset in datasets:
             if int(dataset.get("rows", 0) or 0) <= 0:
                 continue
@@ -199,12 +210,41 @@ def _reusable_daily_manifest(
             with output_path.open("rb") as stream:
                 for block in iter(lambda: stream.read(1024 * 1024), b""):
                     digest.update(block)
-            digest = digest.hexdigest()
-            if digest != expected_sha:
+            if digest.hexdigest() != expected_sha:
                 return None
+
+            # Older daily manifests predate the duplicate-lineage audit. They must
+            # be rebuilt once; reusing their data files would silently skip the new
+            # mandatory reconciliation deliverable.
+            audit_text = str(
+                dataset.get("duplicate_reconciliation_report") or ""
+            ).strip()
+            audit_sha = str(
+                dataset.get("duplicate_reconciliation_report_sha256") or ""
+            ).strip().lower()
+            if not audit_text or len(audit_sha) != 64:
+                return None
+            audit_path = Path(audit_text).expanduser()
+            if not audit_path.is_absolute():
+                audit_path = root / audit_path
+            if not audit_path.is_file():
+                return None
+            audit_digest = hashlib.sha256()
+            with audit_path.open("rb") as stream:
+                for block in iter(lambda: stream.read(1024 * 1024), b""):
+                    audit_digest.update(block)
+            if audit_digest.hexdigest() != audit_sha:
+                return None
+            if int(dataset.get("source_rows_deduplicated", -1)) != 0:
+                return None
+            with audit_path.open("r", encoding="utf-8-sig", newline="") as stream:
+                reader = csv.DictReader(stream)
+                if not required_audit_fields.issubset(set(reader.fieldnames or [])):
+                    return None
+
         manifest["execution_status"] = "REUSED_VALID_DAILY_MANIFEST"
         return manifest
-    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+    except (OSError, ValueError, TypeError, json.JSONDecodeError, csv.Error):
         return None
 
 
