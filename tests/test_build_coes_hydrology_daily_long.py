@@ -154,7 +154,7 @@ def test_excel_numeric_sidecar_preserves_dot_decimal_with_three_places(tmp_path:
 
     numeric_cells_path = csv_path.with_name(f"{csv_path.stem}__numeric_cells.csv")
     numeric_cells_path.write_text(
-        "row_index_zero_based,column_index_zero_based,cell_type\\n11,2,FLOAT\\n",
+        "row_index_zero_based,column_index_zero_based,cell_type\n11,2,FLOAT\n",
         encoding="utf-8",
     )
     sheet["numeric_cells_path"] = str(numeric_cells_path)

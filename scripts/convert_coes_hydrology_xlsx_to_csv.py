@@ -122,7 +122,7 @@ def write_sheet_csv(sheet: Any, destination: Path, force: bool) -> dict[str, Any
                 delimiter=",",
                 quotechar='"',
                 quoting=csv.QUOTE_MINIMAL,
-                lineterminator="\\n",
+                lineterminator="\n",
             )
             for row in rows:
                 normalized = [csv_value(value) for value in row]
@@ -130,7 +130,7 @@ def write_sheet_csv(sheet: Any, destination: Path, force: bool) -> dict[str, Any
                 writer.writerow(normalized)
 
         with temporary_numeric_cells.open("w", encoding="utf-8", newline="") as stream:
-            writer = csv.writer(stream, lineterminator="\\n")
+            writer = csv.writer(stream, lineterminator="\n")
             writer.writerow(["row_index_zero_based", "column_index_zero_based", "cell_type"])
             for row_index, row in enumerate(rows):
                 for column_index, value in enumerate(row):
