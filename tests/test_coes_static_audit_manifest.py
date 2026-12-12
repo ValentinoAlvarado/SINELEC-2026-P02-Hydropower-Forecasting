@@ -51,20 +51,20 @@ def _fixture(root: Path, *, files_failed: int = 0) -> None:
         json.dumps(extraction), encoding="utf-8"
     )
     (audit / "coes_hydro_technical_items_long.csv").write_text(
-        "element_id,property_label_raw,value_raw\\n101,caudal,4\\n",
+        "element_id,property_label_raw,value_raw\n101,caudal,4\n",
         encoding="utf-8",
     )
     (audit / "coes_hydro_equipment_long.csv").write_text(
-        "element_id,Equicodi\\n101,501\\n",
+        "element_id,Equicodi\n101,501\n",
         encoding="utf-8",
     )
     (audit / "coes_hydro_ficha_metadata.csv").write_text(
-        "element_id,element_name_raw\\n"
-        + ("101,CENTRAL A\\n102,CENTRAL B\\n" if not files_failed else "101,CENTRAL A\\n"),
+        "element_id,element_name_raw\n"
+        + ("101,CENTRAL A\n102,CENTRAL B\n" if not files_failed else "101,CENTRAL A\n"),
         encoding="utf-8",
     )
     (audit / "coes_hydro_extraction_errors.csv").write_text(
-        "source_file,error_type,error\\n",
+        "source_file,error_type,error\n",
         encoding="utf-8",
     )
 
