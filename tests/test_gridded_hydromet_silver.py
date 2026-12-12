@@ -329,7 +329,7 @@ def test_non_cf_numeric_dimension_does_not_fallback_for_unapproved_sources(tmp_p
         "manifest": {"dataset_id": "era5_land_reanalysis", "coverage": {}},
     }
 
-    with pytest.raises(GriddedHydrometError, match="no CF units/datetime values"):
+    with pytest.raises(GriddedHydrometError, match="restricted to the acquired PISCOp v3 product"):
         _resolve_time_axis(
             dataset,
             record,
