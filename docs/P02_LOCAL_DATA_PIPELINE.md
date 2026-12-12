@@ -21,15 +21,18 @@ El pipeline procesa:
 Desde la raíz del repositorio y sobre la rama feature/coes-meter-export-ingestion-gate:
 
 ~~~powershell
-git checkout feature/coes-meter-export-ingestion-gate
-git pull origin feature/coes-meter-export-ingestion-gate
+git status --short
+git fetch origin
+git pull --ff-only origin feature/coes-meter-export-ingestion-gate
 
-py -3.13 -m venv .venv
+# Reutiliza el entorno existente; no lo recrees si ya existe.
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-python -m pip install -e ".[dev,hydromet]"
+python -m pip install -e ".[dev,hydromet,excel-ingestion]"
 python -m pip check
 ~~~
+
+
 
 Se recomienda disponer de **10 GB libres como mínimo**, preferiblemente 15 GB. La restauración recupera varios GB de NetCDF originales y la conversión crea Parquet particionado. El pipeline verifica el espacio disponible antes de procesar.
 
@@ -72,6 +75,32 @@ python scripts/run_p02_local_data_pipeline.py --overwrite-conflicting-raw
 
 No uses --allow-low-disk salvo que hayas confirmado que los volúmenes de trabajo y salida tienen espacio suficiente.
 
+## Exportaciones de hidrología COES (caudal y volumen)
+
+El importador de cinco libros Excel utiliza por defecto `~/Downloads/New folder`. En Windows, coloca allí exactamente un archivo por cada stem:
+
+| Archivo esperado | Categoría |
+|---|---|
+| `2018-2021_Caudal.xlsx` | Caudal |
+| `2022-2026_Caudal.xlsx` | Caudal |
+| `2018-2020_Volumen.xlsx` | Volumen |
+| `2021-2023_Volumen.xlsx` | Volumen |
+| `2024-2026_Volumen.xlsx` | Volumen |
+
+La conversión preserva los XLSX originales bajo `data/raw/coes/hydrology/xlsx/`, exporta cada hoja a CSV bajo `data/raw/coes/hydrology/csv/` y escribe `data/manifests/coes/hydrology_excel_to_csv_manifest.json`. Cada CSV tiene un sidecar `__numeric_cells.csv` que registra, por coordenada de celda, si Excel entregó un entero o un flotante. El manifiesto guarda SHA-256 de los originales, CSV y sidecars.
+
+El sidecar evita inferir separadores decimales a ciegas: un valor Excel numérico `1.234` se interpreta como 1.234; el mismo texto sin tipado se preserva como texto y queda en `AMBIGUOUS_NUMERIC_FORMAT_HOLD`. Los ceros se conservan como `0` y no se confunden con celdas vacías. La ingesta diaria produce caudal y volumen en datasets separados bajo `data/interim/coes/hydrology_daily/`, sin consolidar puntos ni convertirlos automáticamente en centrales.
+
+Si existe un manifiesto de conversión antiguo sin sidecars, el workflow lo respalda con sufijo `.stale-<sha256>` y solicita reconstruirlo desde los cinco XLSX locales. Si un CSV previo difiere del contenido que vuelve a exportar el libro, la conversión se detiene y lo preserva: inspecciona la diferencia antes de autorizar un reemplazo explícito. No uses `--force` de forma automática.
+
+Para ejecutar solo esta etapa:
+
+~~~powershell
+python scripts/run_coes_hydrology_ingestion.py --config configs/coes_hydrology_manual_exports.yaml --source-dir "$HOME\Downloads\New folder"
+~~~
+
+El resultado es un candidato de origen con metadatos de punto, unidad y procedencia. La identidad del punto de medición con una unidad/central, la conciliación de periodos superpuestos, la semántica de la magnitud y `available_at` permanecen en revisión; por tanto, el output no autoriza Gold ni entrenamiento.
+
 ## Qué produce
 
 Los reportes principales se escriben bajo outputs/p02_local_data_pipeline/:
@@ -98,7 +127,7 @@ Los Parquet se guardan bajo:
 
 El primero contiene hasta 16,436 × 11,913 = 195,802,068 registros COMID-día. Los negativos se conservan y marcan; no se recortan a cero. El segundo contiene hasta 16,436 × 231 = 3,796,716 registros cuenca-día. Las filas con cobertura espacial inferior al umbral quedan nulas y marcadas HOLD.
 
-Ambos productos conservan hashes y manifiestos de procedencia. PISCO-ARNOVIC se marca modelled_not_observed=true. PISCOp se marca retrospectivo, con eje temporal reconstruido desde el manifiesto y licencia de archivo inferida/no explícita. available_at permanece vacío cuando la publicación histórica no está probada.
+Ambos productos conservan hashes y manifiestos de procedencia. PISCO-ARNOVIC se marca modelled_not_observed=true. En PISCOp, `Z1` es un índice numérico, no un eje CF de fechas: el adaptador utiliza el fallback diario del manifiesto únicamente para este producto y verifica exactamente inicio, fin, número de días y dimensión NetCDF. El estado temporal queda como `MANIFEST_DAILY_AXIS_FALLBACK_HOLD`; el producto sigue siendo retrospectivo y la licencia de archivo es inferida/no explícita. `available_at` permanece vacío cuando la publicación histórica no está probada.
 
 ## Observaciones oficiales que todavía requieren acceso
 
