@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import yaml
@@ -62,7 +63,7 @@ def test_existing_coes_conversion_manifest_is_sufficient_for_reuse(
     manifest = tmp_path / "data/manifests/coes/hydrology_excel_to_csv_manifest.json"
     manifest.parent.mkdir(parents=True)
     manifest.write_text(
-        yaml.safe_dump({
+        json.dumps({
             "files": [
                 {"source_filename": f"{stem}.xlsx"}
                 for stem in pipeline.COES_HYDRO_EXPECTED_STEMS
