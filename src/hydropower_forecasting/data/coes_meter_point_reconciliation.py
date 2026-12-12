@@ -14,7 +14,10 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from hydropower_forecasting.data.coes_measurement_point_bridge import (\n    _read_point_catalog,\n)\n
+from hydropower_forecasting.data.coes_measurement_point_bridge import (
+    _read_point_catalog,
+)
+
 CATALOGUE_REQUIRED = {
     "source_series_id",
     "source_series_label_candidate",
