@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import yaml
@@ -237,3 +238,55 @@ def test_missing_data_assessment_rejects_extra_csv_columns_with_line_number(
 
     with pytest.raises(ValueError, match="line 2"):
         pipeline.assess_missing_data()
+
+
+def test_run_stage_streams_subprocess_output_and_persists_complete_log(
+    tmp_path: Path, monkeypatch, capsys
+):
+    output_dir = tmp_path / "outputs/p02_local_data_pipeline"
+    monkeypatch.setattr(pipeline, "ROOT", tmp_path)
+    monkeypatch.setattr(pipeline, "OUTPUT", output_dir)
+
+    stage = pipeline.run_stage(
+        "streaming_probe",
+        [
+            sys.executable,
+            "-c",
+            "print('progress-one', flush=True); print('progress-two', flush=True)",
+        ],
+        timeout_seconds=10,
+    )
+
+    captured = capsys.readouterr()
+    log_path = output_dir / "logs/streaming_probe.log"
+    assert stage["status"] == "SUCCESS"
+    assert stage["return_code"] == 0
+    assert "[streaming_probe] progress-one" in captured.out
+    assert "[streaming_probe] progress-two" in captured.out
+    assert "progress-one" in log_path.read_text(encoding="utf-8")
+    assert "progress-two" in log_path.read_text(encoding="utf-8")
+
+
+def test_run_stage_preserves_timeout_and_streams_partial_output(
+    tmp_path: Path, monkeypatch, capsys
+):
+    output_dir = tmp_path / "outputs/p02_local_data_pipeline"
+    monkeypatch.setattr(pipeline, "ROOT", tmp_path)
+    monkeypatch.setattr(pipeline, "OUTPUT", output_dir)
+
+    stage = pipeline.run_stage(
+        "timeout_probe",
+        [
+            sys.executable,
+            "-c",
+            "import time; print('started-before-timeout', flush=True); time.sleep(3)",
+        ],
+        timeout_seconds=0.3,
+    )
+
+    captured = capsys.readouterr()
+    log_path = output_dir / "logs/timeout_probe.log"
+    assert stage["status"] == "TIMEOUT"
+    assert stage["return_code"] == 124
+    assert "[timeout_probe] started-before-timeout" in captured.out
+    assert "started-before-timeout" in log_path.read_text(encoding="utf-8")

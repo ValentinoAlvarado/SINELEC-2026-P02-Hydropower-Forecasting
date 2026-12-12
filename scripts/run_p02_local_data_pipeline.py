@@ -83,27 +83,84 @@ def run_stage(
     env["PYTHONUTF8"] = "1"
     if environment:
         env.update(environment)
+
+    process: subprocess.Popen[str] | None = None
     try:
-        with log_path.open("w", encoding="utf-8") as log:
-            process = subprocess.run(
+        with log_path.open("w", encoding="utf-8", newline="") as log:
+            process = subprocess.Popen(
                 command,
                 cwd=ROOT,
                 env=env,
-                stdout=log,
+                stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
-                check=False,
                 text=True,
-                timeout=timeout_seconds,
+                encoding="utf-8",
+                errors="replace",
+                bufsize=1,
             )
-        stage["return_code"] = process.returncode
-        stage["status"] = "SUCCESS" if process.returncode == 0 else "FAILED"
-    except subprocess.TimeoutExpired:
-        stage["return_code"] = 124
-        stage["status"] = "TIMEOUT"
+            output_queue: queue.Queue[str | None] = queue.Queue()
+
+            def forward_output() -> None:
+                assert process is not None and process.stdout is not None
+                try:
+                    for output_line in process.stdout:
+                        output_queue.put(output_line)
+                finally:
+                    output_queue.put(None)
+
+            reader = threading.Thread(
+                target=forward_output,
+                name=f"p02-log-{name}",
+                daemon=True,
+            )
+            reader.start()
+            deadline = started + timeout_seconds
+            stream_closed = False
+            timed_out = False
+
+            while not stream_closed:
+                if (
+                    not timed_out
+                    and time.monotonic() >= deadline
+                    and process.poll() is None
+                ):
+                    timed_out = True
+                    process.kill()
+
+                try:
+                    output_line = output_queue.get(timeout=0.2)
+                except queue.Empty:
+                    if process.poll() is not None and not reader.is_alive():
+                        break
+                    continue
+
+                if output_line is None:
+                    stream_closed = True
+                    continue
+
+                log.write(output_line)
+                log.flush()
+                print(f"[{name}] {output_line.rstrip()}", flush=True)
+
+            process.wait()
+            reader.join(timeout=1)
+            if process.stdout is not None:
+                process.stdout.close()
+
+        stage["return_code"] = 124 if timed_out else process.returncode
+        stage["status"] = (
+            "TIMEOUT"
+            if timed_out
+            else "SUCCESS" if process.returncode == 0 else "FAILED"
+        )
     except OSError as exc:
+        if process is not None and process.poll() is None:
+            process.kill()
+            process.wait()
         stage["return_code"] = 127
         stage["status"] = "FAILED_TO_START"
         stage["error"] = f"{type(exc).__name__}: {exc}"
+
     stage["elapsed_seconds"] = round(time.monotonic() - started, 3)
     stage["finished_at_utc"] = datetime.now(UTC).isoformat()
     stage["log_tail"] = _last_lines(log_path)
