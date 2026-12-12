@@ -79,3 +79,29 @@ Until these conditions pass, 151/152/153 remain `HOLD / UNVERIFIED`, `configs/pl
 5. OSINERGMIN Resolution 178-2015-OS/CD, PR-10 VTER, section 6.2.1: https://www.osinergmin.gob.pe/Resoluciones/pdf/2015/OSINERGMIN%20No.178-2015-OS-CD.pdf
 
 **Reproducibility note:** The public API help and regulatory document were reviewed. The endpoint data itself was not successfully retrieved in this review environment, and no local 2025 meter export was available for examination. This document is a protocol, not a claim that the crosswalk has been run.
+
+## Exact point-catalogue candidate bridge (2026-12-10)
+
+The repository implements `scripts/build_coes_measurement_point_bridge.py`. It compares the COES point catalogue's `Ptomedicodi` and `Equicodi` against the central and unit equipment IDs already present in the COES ficha/static bridges, using exact integer equality only. It emits separate central and unit outputs and a series-to-unit-point candidate table:
+
+- `P02_COES_central_point_catalog_candidates.csv`
+- `P02_COES_unit_point_catalog_candidates.csv`
+- `P02_COES_series_unit_point_candidate_bridge.csv`
+
+The unit-point candidate is not replaced with a parent central point when absent. Multiple catalogue points for one Equicodi are held as ambiguous. The builder now reuses results only when all four data inputs, both builder source files, and all four derived outputs match their SHA-256/byte fingerprints; use `--force` to rebuild deliberately. Notebook 02 runs the builder after the static series-to-ficha bridge and presents the candidates for review.
+
+An exact Equicodi match is evidence of a code association in the point catalogue, not a proof of meter channel, active-power/energy semantics, meter boundary, availability, or valid time. All bridge outputs retain `measurement_boundary_verified=false`, `gold_authorized=false`, and `training_authorized=false`.
+
+
+## Identifier semantics correction (2026-12-10)
+
+The public COES WebApi schema explicitly describes `Ptomedicodi` as the measurement-point code and `Equicodi` as the equipment code. The `GET api/Equipo` schema independently describes `EQUICODI` as the COES equipment code. Therefore the identity crosswalk keeps two distinct fields: `equipment_unit_id` (the equipment code / `Equicodi`) and `coes_unit_element_id` (the unit element identifier from the ficha/static hierarchy). The exact point bridge now preserves the actual catalogue `Equicodi` as `unit_equicodi_candidate`; the identity validator compares that field only with `equipment_unit_id`, and compares `candidate_unit_element_id` only with `coes_unit_element_id`. Numeric coincidence is not used to collapse these namespaces.
+
+Official schema references:
+- COES `GET api/Mediciones`: https://appserver.coes.org.pe/waMediciones/Help/Api/GET-api-Mediciones
+- COES `GET api/Equipo`: https://appserver.coes.org.pe/waEquipamiento/Help/Api/GET-api-Equipo
+
+
+## Equicodi lineage from ListaEquipo to the point catalogue (2026-12-10)
+
+The series/unit bridge exposes `candidate_equicodi` only after it validates the unit row against the parent central RAW `ListaEquipo` record, including `Equicodi`, `Equipadre`, parent central, unit ficha 32, RAW hash and metadata. The point-catalogue bridge now consumes that explicit `candidate_equicodi` as its lookup key; it no longer uses `candidate_unit_element_id` as a proxy for the equipment code. It preserves three columns: `candidate_unit_element_id` (ficha element), `candidate_equicodi_from_unit_bridge` (COES equipment catalogue), and `unit_equicodi_candidate` (actual `Equicodi` returned on the matching `Ptomedicodi` row). The identity validator compares the first only with `coes_unit_element_id`, and both Equicodi fields only with `equipment_unit_id`.

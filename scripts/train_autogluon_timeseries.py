@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from hydropower_forecasting.models.timeseries_trainer import (  # noqa: E402
     TimeSeriesExperimentError,
+    aggregate_required_horizon_statuses,
     is_common_horizon_support_error,
     load_config,
     predeclared_horizons,
@@ -35,6 +36,11 @@ def main() -> int:
         "--all-horizons",
         action="store_true",
         help="Run every predeclared horizon sequentially from the same forecast origin.",
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Ignore completed-run cache and train a new run for every requested horizon.",
     )
     args = parser.parse_args()
     if args.all_horizons and args.prediction_length_steps is not None:
@@ -61,6 +67,7 @@ def main() -> int:
                     config_path,
                     prediction_length_steps=first_horizon,
                     anchor_horizon_steps=common_anchor,
+                    force=args.force,
                 )
             except (TimeSeriesExperimentError, FileNotFoundError, ValueError) as exc:
                 if optional_horizons and is_common_horizon_support_error(exc):
@@ -78,6 +85,7 @@ def main() -> int:
                             config_path,
                             prediction_length_steps=first_horizon,
                             anchor_horizon_steps=core_anchor,
+                            force=args.force,
                         )
                     except (TimeSeriesExperimentError, FileNotFoundError, ValueError) as retry_exc:
                         first_result = {
@@ -120,6 +128,7 @@ def main() -> int:
                             config_path,
                             prediction_length_steps=value,
                             anchor_horizon_steps=common_anchor,
+                            force=args.force,
                         )
                     except (TimeSeriesExperimentError, FileNotFoundError, ValueError) as exc:
                         run_result = {
@@ -132,12 +141,7 @@ def main() -> int:
                     else:
                         optional_results.append(run_result)
 
-            required_statuses = [item.get("status") for item in horizon_results]
-            overall_status = (
-                "COMPLETED" if all(status == "COMPLETED" for status in required_statuses)
-                else "HOLD" if any(status == "HOLD" for status in required_statuses)
-                else "FAIL"
-            )
+            overall_status = aggregate_required_horizon_statuses(horizon_results)
             optional_complete = all(
                 item.get("status") == "COMPLETED" for item in optional_results
             ) if optional_results else True
@@ -156,6 +160,7 @@ def main() -> int:
             result = run_experiment(
                 config_path,
                 prediction_length_steps=args.prediction_length_steps,
+                force=args.force,
             )
     except (TimeSeriesExperimentError, FileNotFoundError, ValueError) as exc:
         print(json.dumps({"status": "BLOCKED", "reason": str(exc)}, indent=2))

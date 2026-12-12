@@ -88,11 +88,16 @@ Cada archivo de covariables debe estar previamente reconciliado a entity_id medi
 
 Para el día objetivo D, el constructor selecciona la última observación disponible que cumpla simultáneamente available_at <= forecast_origin y event_time <= forecast_origin. Aplica una antigüedad máxima por fuente. Una observación diaria del mismo día objetivo, todavía no publicada en el origen, no se utiliza. Los NWP y los pronósticos hidrológicos futuros requieren vintages y un contrato de known covariates independiente; este constructor no los reclasifica como observaciones pasadas.
 
-Variables seleccionadas iniciales:
-- ANA: caudal medio diario observado (streamflow_m3_s).
-- SENAMHI: precipitación diaria (precipitation_mm) y temperatura media diaria (air_temperature_mean_c).
+Estado actual de selección (11-dic-2026):
 
-PISCO y ERA5-Land quedan para análisis de sensibilidad retrospectiva y no reemplazan caudales medidos.
+- **Los artefactos RAW sí están adquiridos.** PISCOp v3 contiene 16,436 pasos diarios (1981–2025) de precipitación en mm; PISCO-ARNOVIC contiene 16,436 pasos de caudal simulado y geometría para 11,913 COMID. ANA IDEP aporta 2,266 candidatos de estación y 462 features Pfafstetter; SENAMHI WFS aporta 5,343 elementos de inventario.
+- El inventario ANA/SENAMHI no equivale a series históricas observadas. Sus observaciones diarias no están en los artefactos examinados; los catálogos no deben convertirse en valores del panel.
+- PISCOp y PISCO-ARNOVIC están adquiridos como productos retrospectivos; todavía falta materializarlos como Silver por AOI/cuenca y resolver `available_at`. PISCO-ARNOVIC debe permanecer etiquetado como modeloado, no como aforo.
+- COES SICOES ya aporta 5,100 perfiles de generación candidatos para 170 puntos durante noviembre de 2026, con 96 slots por perfil; 659 totales diarios publicados están vacíos y su semántica/unidad/frontera no están aprobadas.
+- Las fichas COES ya están adquiridas: p46 potencia efectiva y p1483 potencia garantizada están presentes en 77/77; p932 rendimiento con unidad declarada MW/(m³/s) en 77/77; p1972 caudal a potencia efectiva en 9/77; límites de volumen p2270/p2271 en 12/77. Son snapshots, no series históricas.
+- El bloqueo para activar variables exógenas no es volver a adquirir todos estos archivos: es construir Silver, enlazar cada dato al grano del target, demostrar su disponibilidad en el origen y superar las reglas de unidad/frontera/validación.
+
+La matriz completa, las reglas de no redundancia y la separación entre AutoGluon TimeSeries y el benchmark tabular están en [`docs/DAILY_HYDRO_FEATURE_SELECTION.md`](DAILY_HYDRO_FEATURE_SELECTION.md) y [`configs/daily_hydro_feature_selection.yaml`](../configs/daily_hydro_feature_selection.yaml).
 
 ## Control de calidad previo al entrenamiento
 
@@ -120,6 +125,6 @@ La reserva de una sola ventana terminal es una comprobación inicial de alineaci
 Una vez obtenidas las evidencias primarias y validadas todas las compuertas del archivo configs/build_daily_mwh_panel.yaml, ejecutar:
 
     python scripts/build_daily_mwh_panel.py
-    python scripts/train_autogluon_timeseries.py --all-horizons
+    python scripts/train_autogluon_timeseries.py --config configs/experiment_daily_mwh_autogluon.yaml --all-horizons
 
 El constructor debe permanecer en HOLD mientras existan compuertas false. El estado actual del repositorio no contiene una cohorte aprobada ni series originales de ANA/SENAMHI enlazadas con las centrales; por tanto, no hay autorización para producir métricas empíricas del SEIN.

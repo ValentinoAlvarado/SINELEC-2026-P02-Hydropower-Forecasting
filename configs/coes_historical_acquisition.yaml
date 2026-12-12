@@ -1,0 +1,30 @@
+# COES historical acquisition contract. Company IDs must be supplied explicitly.
+coes:
+  source: sicoes_meter_generation
+  base_url: "https://www.coes.org.pe/Portal/mediciones/medidoresgeneracion"
+  endpoint: "https://www.coes.org.pe/Portal/mediciones/medidoresgeneracion/lista"
+  method: POST
+  default_period:
+    start: "2000-01-01"
+    end: null
+  partition: calendar_month
+  timezone: America/Lima
+  filters:
+    generation_type: "1"
+    central: "1"
+    parameter: "1"
+  pagination:
+    field: nroPagina
+    max_pages: 500
+    repeated_response: stop_and_mark_uncertified
+    short_page: stop_and_mark_heuristic_only
+  raw_directory: data/raw/coes/sicoes_meter_list
+  company_ids: []
+  gates:
+    valid_measurement_date: false
+    verified_meter_identity: false
+    interval_unit_and_statistic: false
+    measurement_boundary: false
+    pagination_completeness: false
+    reuse_terms: false
+  training_authorized: false

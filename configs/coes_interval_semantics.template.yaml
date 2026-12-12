@@ -1,0 +1,32 @@
+# P02 — COES measurement semantics review template.
+# This template is intentionally NOT approved. Do not set VERIFIED by copying it.
+# Populate every field from the selected SICOES filter, export metadata and primary
+# meter/point documentation, then have a second reviewer confirm the evidence.
+review_status: HOLD
+reviewer: ""
+reviewed_at: ""
+parameter_id: ""
+parameter_label: ""
+information_type: "Activa"
+# Choose exactly one only after source verification:
+# ACTIVE_ENERGY_DELIVERED or AVERAGE_ACTIVE_POWER_DELIVERED
+parameter_class: ""
+# ACTIVE_ENERGY_DELIVERED: Wh, kWh or MWh
+# AVERAGE_ACTIVE_POWER_DELIVERED: kW or MW
+quantity_unit: ""
+interval_minutes: 15
+intervals_per_day: 96
+timestamp_timezone: "America/Lima"
+# Must be confirmed from the export contract; never infer from file appearance.
+timestamp_semantics: ""
+operating_day_rule: "interval_end_minus_15min_calendar_date"
+parameter_evidence_ref: ""
+unit_evidence_ref: ""
+measurement_boundary: ""
+measurement_boundary_status: "HOLD"
+measurement_boundary_evidence_ref: ""
+# Also record the original COES identifiers and source files in the crosswalk:
+# Ptomedicodi, Ptomedielenomb, Tipoinfocodi, Emprcodi, Central, Equicodi.
+source_export_files: []
+source_filter_capture: ""
+notes: ""

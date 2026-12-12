@@ -1,0 +1,448 @@
+version: 2
+project: SINELEC-2026-P02
+timezone: America/Lima
+purpose: daily_hydropower_forecasting_covariates
+
+# temporal_kind is the record schema used by the panel builder.
+# product_class preserves scientific distinctions between measurements,
+# gridded analyses, reanalysis, modelled hydrology and forecasts.
+policy:
+  preserve_dataset_id_and_product_vintage: true
+  preserve_source_native_record_id: true
+  preserve_native_spatial_id: true
+  require_documented_entity_crosswalk: true
+  require_crosswalk_version_and_evidence_ref: true
+  require_entity_key_in_target: true
+  nearest_distance_only_is_not_valid: true
+  no_fuzzy_entity_matching: true
+  require_event_and_available_at_for_observation_schema: true
+  require_issue_available_member_and_valid_time_for_forecast_schema: true
+  no_future_observation_features: true
+  forecast_origin_must_precede_target_date_in_america_lima: true
+  forecast_vintages_must_be_preserved: true
+  spatial_aggregation_must_be_precomputed_and_documented: true
+  catalogued_sources_are_not_acquired_data: true
+  training_authorized: false
+  time_varying_attributes_require_longitudinal_records: true
+  single_snapshot_is_not_a_time_series: true
+  static_features_require_validity_period_and_origin_availability: true
+  snapshot_only_sources_are_not_panel_features: true
+
+sources:
+  ana_snirh:
+    dataset_id: ana_snirh_station_observations
+    source_id: ana_snirh
+    temporal_kind: observation
+    data_class: time_varying
+    panel_eligible: false
+    product_class: gauge_observations
+    record_id_recipe: station_id + variable + observed_at + provider_revision
+    spatial_id: station_id
+    entity_link_id: basin_id
+    variables: [streamflow, river_level, reservoir_level]
+    temporal_fields: [observed_at, available_at]
+    max_event_age: null  # Set only after reviewing cadence and release latency.
+    status: ONRH_SADHO_HISTORICAL_EXPORT_OR_APPROVED_ACCESS_REQUIRED
+    access_portal: "https://snirh.ana.gob.pe/onrh/Reportes.aspx?R=PRIOS"
+    operational_system: "https://snirh.ana.gob.pe/sadho/"
+    notes: ONRH exposes public hydrological reports and reservoir reports, while station-level operational SADHO records require a source-native export/access path. No observed ANA series is acquired by the station catalogue or basin polygon jobs. Preserve station/parameter, units, event time, publication time and source revision; do not substitute simulated PISCO-ARNOVIC flow. Station-to-basin/plant links require hydrographic and documentary evidence.
+
+  senamhi_station:
+    dataset_id: senamhi_station_observations
+    source_id: senamhi_hydrometeorology
+    temporal_kind: observation
+    data_class: time_varying
+    panel_eligible: false
+    product_class: gauge_and_station_observations
+    record_id_recipe: station_id + variable + observed_at + provider_revision
+    spatial_id: station_id
+    entity_link_id: basin_id
+    variables: [precipitation, temperature_max, temperature_min]
+    temporal_fields: [observed_at, available_at]
+    max_event_age: null  # Set only after reviewing cadence and release latency.
+    status: LOCAL_GARUA_OR_APPROVED_OBSERVATORY_API_REQUIRED
+    access_portal: "https://observatorio.senamhi.gob.pe/investigadores/"
+    interoperability_manual: "https://observatorio.senamhi.gob.pe/investigadores/interoperabilidad/guia/"
+    local_acquisition_tool: "Garua 0.32.0"
+    local_acquisition_script: "scripts/acquire_senamhi_garua_export.py"
+    local_request_template: "templates/senamhi_garua_request_template.json"
+    local_method_documentation: "docs/SENAMHI_GARUA_STATION_OBSERVATIONS.md"
+    notes: Historical station observations can be acquired through the SENAMHI REST API (approved account/API key/public-IP allowlist) or from the user's local browser with Garua 0.32.0, which downloads the official station CSV and completes Cloudflare Turnstile interactively when presented. Public WFS carries spatial inventory only. Garua acquisition preserves exact station code, source columns, unit/frequency metadata, received period and original CSV SHA-256. License/terms and available_at remain HOLD unless source evidence is recorded. Do not infer station-to-basin/plant links from nearest distance.
+
+  ana_pfafstetter_units:
+    dataset_id: ana_pfafstetter_hydrographic_units_2008
+    source_id: ana_idep_pfafstetter
+    data_class: static
+    temporal_kind: static
+    panel_eligible: false
+    product_class: hydrographic_reference_geometry
+    record_id_recipe: source_layer_id + source_feature_id + source_revision
+    spatial_id: source_hydrographic_unit_code
+    panel_spatial_id_types: [basin_aoi_id]
+    entity_link_id: basin_id
+    variables: [pfafstetter_hydrographic_unit, basin_hierarchy, area_km2]
+    status: ACQUIRED_IDEP_CANDIDATE_ONLY_462_FEATURES_231_CODES_NO_VALIDATED_PLANT_CROSSWALK
+    source_service_url: "https://www.idep.gob.pe/geoportal/rest/services/INSTITUCIONALES/ANA_WMS/FeatureServer"
+    catalogue_metadata_url: "https://catalogo.geoidep.gob.pe/metadatos/srv/api/records/7479fd98-28a4-4a33-8ee8-01b55dfc1108"
+    layers: [7, 8]
+    crs_output: EPSG:4326
+    pagination: 1000
+    notes: ANA Pfafstetter geometry is static reference data, not observed streamflow or station observations. The previous geosnirh ZIP endpoint timed out; P02 now downloads public IDEP layers 7 and 8, preserves every source GeoJSON page and validates CODIGO/NOMBRE/NIVEL1-7, polygon rings and SHA-256. No plant-to-basin crosswalk is inferred; AOIs remain candidate-only and panel_eligible=false.
+  senamhi_station:
+    dataset_id: senamhi_station_observations
+    source_id: senamhi_hydrometeorology
+    temporal_kind: observation
+    data_class: time_varying
+    panel_eligible: false
+    product_class: gauge_and_station_observations
+    record_id_recipe: station_id + variable + observed_at + provider_revision
+    spatial_id: station_id
+    entity_link_id: basin_id
+    variables: [precipitation, temperature_max, temperature_min]
+    temporal_fields: [observed_at, available_at]
+    max_event_age: null  # Set only after reviewing cadence and release latency.
+    status: LOCAL_GARUA_OR_APPROVED_OBSERVATORY_API_REQUIRED
+    access_portal: "https://observatorio.senamhi.gob.pe/investigadores/"
+    interoperability_manual: "https://observatorio.senamhi.gob.pe/investigadores/interoperabilidad/guia/"
+    local_acquisition_tool: "Garua 0.32.0"
+    local_acquisition_script: "scripts/acquire_senamhi_garua_export.py"
+    local_request_template: "templates/senamhi_garua_request_template.json"
+    local_method_documentation: "docs/SENAMHI_GARUA_STATION_OBSERVATIONS.md"
+    notes: Historical station observations can be acquired through the SENAMHI REST API (approved account/API key/public-IP allowlist) or from the user's local browser with Garua 0.32.0, which downloads the official station CSV and completes Cloudflare Turnstile interactively when presented. Public WFS carries spatial inventory only. Garua acquisition preserves exact station code, source columns, unit/frequency metadata, received period and original CSV SHA-256. License/terms and available_at remain HOLD unless source evidence is recorded. Do not infer station-to-basin/plant links from nearest distance.
+
+  ana_pfafstetter_units:
+    dataset_id: ana_pfafstetter_hydrographic_units_2008
+    source_id: ana_idep_pfafstetter
+    data_class: static
+    temporal_kind: static
+    panel_eligible: false
+    product_class: hydrographic_reference_geometry
+    record_id_recipe: source_layer_id + source_feature_id + source_revision
+    spatial_id: source_hydrographic_unit_code
+    panel_spatial_id_types: [basin_aoi_id]
+    entity_link_id: basin_id
+    variables: [pfafstetter_hydrographic_unit, basin_hierarchy, area_km2]
+    status: PUBLIC_IDEP_FEATURESERVER_ACQUISITION_ENABLED_CANDIDATE_ONLY
+    source_service_url: "https://www.idep.gob.pe/geoportal/rest/services/INSTITUCIONALES/ANA_WMS/FeatureServer"
+    catalogue_metadata_url: "https://catalogo.geoidep.gob.pe/metadatos/srv/api/records/7479fd98-28a4-4a33-8ee8-01b55dfc1108"
+    layers: [7, 8]
+    crs_output: EPSG:4326
+    pagination: 1000
+    notes: ANA Pfafstetter geometry is static reference data, not observed streamflow or station observations. The previous geosnirh ZIP endpoint timed out; P02 now downloads public IDEP layers 7 and 8, preserves every source GeoJSON page and validates CODIGO/NOMBRE/NIVEL1-7, polygon rings and SHA-256. No plant-to-basin crosswalk is inferred; AOIs remain candidate-only and panel_eligible=false.
+
+
+  senamhi_station_catalogue:
+    dataset_id: senamhi_public_station_geospatial_inventory
+    source_id: senamhi_public_wfs
+    data_class: static
+    temporal_kind: static
+    panel_eligible: false
+    product_class: station_location_and_metadata_inventory
+    record_id_recipe: service_layer + source_feature_id + service_revision
+    spatial_id: station_code_candidate
+    panel_spatial_id_types: [basin_aoi_id]
+    entity_link_id: basin_id
+    variables: [station_location, station_metadata]
+    status: PUBLIC_WFS_INVENTORY_ACQUIRED_CANDIDATE_ONLY
+    service_base_url: "https://idesep.senamhi.gob.pe/geoserver/ows"
+    manual_url: "https://observatorio.senamhi.gob.pe/investigadores/interoperabilidad/guia/"
+    notes: The 2026-12-09 acquisition downloaded 5,343 Point features from station-specific/SEMAP WFS layers, preserving source GeoJSON responses, layer metadata and SHA-256. This is a location/metadata inventory, not historical weather or streamflow observations. WFS service reuse terms and station-to-basin/plant crosswalk remain under review; no panel or training admission.
+  piscop_v3:
+    dataset_id: senamhi_piscop_v3_daily_precipitation
+    source_id: piscop_v3
+    product_version: "3.0"
+    temporal_kind: observation
+    data_class: time_varying
+    panel_eligible: false
+    product_class: gridded_precipitation_analysis
+    record_id_recipe: product_version + grid_cell_id + valid_date + product_revision
+    spatial_id: grid_cell_id
+    panel_spatial_id_types: [basin_aoi_id]
+    entity_link_id: basin_id
+    variables: [precipitation]
+    temporal_fields: [observed_at, available_at]
+    max_event_age: null  # Set only after reviewing cadence and release latency.
+    status: ACQUIRED_BRONZE_RETROSPECTIVE_ONLY_SILVER_AOI_AND_AVAILABLE_AT_PENDING
+    publication_date: "2026-05-28"
+    coverage: "1981-01-01/2025-12-31"
+    spatial_resolution_degrees: 0.1
+    source_record_url: "https://doi.org/10.6084/m9.figshare.32411886.v2"
+    notes: Public NetCDF acquisition is automated by .github/workflows/p02-public-hydromet-parallel.yml and scripts/acquire_piscop_v3.py. The adapter verifies Figshare DOI/version, byte count, MD5, NetCDF daily axis and 1981-2025 coverage. The item API omits per-record licence fields; the manifest records the CC0 default only as an inference from Figshare's published platform policy (not as a file-level declaration). Public-source artifact delivery is separated from model-use approval; check SENAMHI attribution and rights before redistributing derived data. Do not backdate available_at; coverage alone does not prove historical availability at 2018-2025 forecast origins.
+
+  pisco_arnovic_v1_1:
+    dataset_id: senamhi_pisco_arnovic_v1_1_daily_simulated_streamflow
+    source_id: pisco_arnovic_v1_1
+    product_version: "1.1"
+    temporal_kind: observation
+    data_class: time_varying
+    panel_eligible: false
+    product_class: hydrological_model_simulation
+    record_id_recipe: model_version + comid + valid_date + product_revision
+    spatial_id: comid
+    panel_spatial_id_types: [river_reach_id, basin_aoi_id]
+    entity_link_id: basin_id
+    variables: [simulated_daily_discharge]
+    quantity_unit: m3/s
+    temporal_fields: [observed_at, available_at]
+    max_event_age: null
+    status: ACQUIRED_BRONZE_QUALITY_REVIEW_REQUIRED_RETROSPECTIVE_ONLY
+    source_record_url: "https://www.hydroshare.org/resource/f723d6c762ca45b6936dd9489bc44842/"
+    source_catalog_url: "https://thredds.hydroshare.org/thredds/catalog/hydroshare/resources/f723d6c762ca45b6936dd9489bc44842/data/contents/catalog.html"
+    license: "CC BY 4.0"
+    coverage: "1981-01-01/2025-12-31"
+    spatial_support: "11913 river reaches identified by COMID"
+    quality_gate: NEGATIVE_VALUES_REVIEW_REQUIRED
+    observed_quality_evidence:
+      minimum_simulated_flow_m3_s: -905.796875
+      maximum_simulated_flow_m3_s: 401510.59375
+      negative_value_count: 13993
+      negative_value_fraction_of_finite: 0.00007146502661044418
+      finite_value_count: 195802068
+      missing_or_nonfinite_value_count: 0
+      disposition: PRESERVE_RAW_NO_CLIPPING_NO_PANEL_ADMISSION
+    notes: >-
+      Current HydroShare THREDDS NetCDF header declares 16,436 daily time steps
+      from 1981-01-01 through 2025-12-31 and title update 2025; the legacy
+      resource readme states 1981-2020 and is stale for the current NetCDF.
+      Model calibration period remains 1981-2020 (43 gauges). Four source
+      components are retained: header_info.txt, NetCDF discharge, river-network
+      GeoPackage and catchment GeoPackage. Daily discharge is simulated by
+      ARNO/VIC and routed by RAPID, not observed gauge data. The current Bronze
+      scan found a minimum value of -905.796875 m3/s; the next full scan records
+      the exact negative-value count and fraction. Negative values are retained
+      unchanged and require review against model/source documentation before
+      any Silver, spatial aggregation, panel or training use. COMID-to-COES
+      plant/basin crosswalk and operational availability vintage remain HOLD.
+      Never label as observed gauge discharge.
+
+  piscot_v1_2:
+    dataset_id: piscot_v1_2_daily_temperature
+    source_id: piscot_v1_2
+    temporal_kind: observation
+    data_class: time_varying
+    panel_eligible: false
+    product_class: gridded_temperature_analysis
+    record_id_recipe: product_version + grid_cell_id + valid_date + product_revision
+    spatial_id: grid_cell_id
+    panel_spatial_id_types: [basin_aoi_id]
+    entity_link_id: basin_id
+    variables: [temperature_max, temperature_min]
+    temporal_fields: [observed_at, available_at]
+    max_event_age: null  # Set only after reviewing cadence and release latency.
+    status: NOT_ACQUIRED
+    notes: Verify exact product version, variables, units, licence and historical release time before forecasting use.
+
+  era5_land:
+    dataset_id: era5_land_reanalysis
+    source_id: era5_land
+    temporal_kind: observation
+    data_class: time_varying
+    panel_eligible: false
+    product_class: reanalysis
+    record_id_recipe: product_version + grid_cell_id + valid_time + stream_or_revision
+    spatial_id: grid_cell_id
+    panel_spatial_id_types: [basin_aoi_id]
+    entity_link_id: basin_id
+    variables: [temperature_2m, total_precipitation, total_evaporation, potential_evaporation, runoff, wind_u10, wind_v10]
+    temporal_fields: [observed_at, available_at]
+    max_event_age: null  # Set only after reviewing cadence and release latency.
+    status: CDSAPI_TOKEN_MANUAL_TERMS_ACCEPTANCE_AND_APPROVED_AOI_REQUIRED
+    notes: Reanalysis, not forecast. Historical values are not automatically available in real time; use only with documented release/vintage availability or classify as retrospective analysis.
+
+  sm2rain_ascat:
+    dataset_id: sm2rain_ascat_v2_1_2
+    source_id: sm2rain_ascat
+    temporal_kind: observation
+    data_class: time_varying
+    panel_eligible: false
+    product_class: satellite_precipitation_estimate
+    record_id_recipe: product_version + grid_cell_id + valid_date + product_revision
+    spatial_id: grid_cell_id
+    panel_spatial_id_types: [basin_aoi_id]
+    entity_link_id: basin_id
+    variables: [satellite_precipitation]
+    temporal_fields: [observed_at, available_at]
+    max_event_age: null  # Set only after reviewing cadence and release latency.
+    status: DEFERRED
+    notes: Verify release vintage, grid, units and latency.
+
+  gsmap:
+    dataset_id: gsmap_v8
+    source_id: gsmap
+    temporal_kind: observation
+    data_class: time_varying
+    panel_eligible: false
+    product_class: satellite_precipitation_estimate
+    record_id_recipe: product_variant + grid_cell_id + valid_time + product_revision
+    spatial_id: grid_cell_id
+    panel_spatial_id_types: [basin_aoi_id]
+    entity_link_id: basin_id
+    variables: [precipitation]
+    temporal_fields: [observed_at, available_at]
+    max_event_age: null  # Set only after reviewing cadence and release latency.
+    status: JAXA_ACCESS_AND_VARIANT_HOLD
+    notes: Product variant must be fixed in the dataset manifest; do not mix near-real-time and gauge-adjusted variants in one dataset_id.
+
+  imerg_v07_early:
+    dataset_id: gpm_imerg_v07_early
+    source_id: imerg
+    product_version: V07
+    product_vintage: Early
+    temporal_kind: observation
+    data_class: time_varying
+    panel_eligible: false
+    product_class: satellite_precipitation_estimate
+    record_id_recipe: product_vintage + granule_id + grid_cell_id + valid_time
+    spatial_id: grid_cell_id
+    panel_spatial_id_types: [basin_aoi_id]
+    entity_link_id: basin_id
+    variables: [precipitation_rate, precipitation]
+    temporal_fields: [observed_at, available_at]
+    max_event_age: null  # Set only after reviewing cadence and release latency.
+    status: EARTHDATA_ACCESS_AND_VINTAGE_HOLD
+
+  imerg_v07_late:
+    dataset_id: gpm_imerg_v07_late
+    source_id: imerg
+    product_version: V07
+    product_vintage: Late
+    temporal_kind: observation
+    data_class: time_varying
+    panel_eligible: false
+    product_class: satellite_precipitation_estimate
+    record_id_recipe: product_vintage + granule_id + grid_cell_id + valid_time
+    spatial_id: grid_cell_id
+    panel_spatial_id_types: [basin_aoi_id]
+    entity_link_id: basin_id
+    variables: [precipitation_rate, precipitation]
+    temporal_fields: [observed_at, available_at]
+    max_event_age: null  # Set only after reviewing cadence and release latency.
+    status: EARTHDATA_ACCESS_AND_VINTAGE_HOLD
+
+  imerg_v07_final:
+    dataset_id: gpm_imerg_v07_final
+    source_id: imerg
+    product_version: V07
+    product_vintage: Final
+    temporal_kind: observation
+    data_class: time_varying
+    panel_eligible: false
+    product_class: satellite_precipitation_estimate
+    record_id_recipe: product_vintage + granule_id + grid_cell_id + valid_time
+    spatial_id: grid_cell_id
+    panel_spatial_id_types: [basin_aoi_id]
+    entity_link_id: basin_id
+    variables: [precipitation_rate, precipitation]
+    temporal_fields: [observed_at, available_at]
+    max_event_age: null  # Set only after reviewing cadence and release latency.
+    status: EARTHDATA_ACCESS_AND_VINTAGE_HOLD
+    notes: Final is a retrospectively processed vintage; do not use as if it had been available at the Early/Late release date.
+
+  seas5:
+    dataset_id: ecmwf_seas5_forecast
+    source_id: seas5
+    temporal_kind: forecast
+    data_class: time_varying
+    panel_eligible: false
+    product_class: seasonal_ensemble_forecast
+    record_id_recipe: model_version + forecast_issue_at + ensemble_member + grid_cell_id + valid_time
+    spatial_id: grid_cell_id
+    panel_spatial_id_types: [basin_aoi_id]
+    entity_link_id: basin_id
+    variables: [total_precipitation, temperature_2m, runoff_if_available]
+    temporal_fields: [forecast_issue_at, available_at, ensemble_member, valid_time]
+    status: ARCHIVE_VINTAGE_RELEVANCE_HOLD
+    notes: Preserve forecast issue, operational availability, lead, member and product version. Select the latest issue actually available at the historical forecast origin.
+
+
+  copernicus_dem_basin_morphometry:
+    dataset_id: copernicus_dem_glo30_basin_morphometry_v1
+    source_id: copernicus_dem_glo30
+    data_class: static
+    panel_eligible: false
+    temporal_kind: static
+    product_class: terrain_derived_basin_attributes
+    record_id_recipe: dem_product_version + basin_aoi_id + derived_variable + processing_version
+    spatial_id: grid_cell_id
+    panel_spatial_id_types: [basin_aoi_id]
+    entity_link_id: basin_id
+    variables: [elevation_mean, elevation_min, elevation_max, mean_slope, hypsometric_mean]
+    temporal_fields: [valid_from, valid_to, available_at]
+    status: NOT_ACQUIRED
+    notes: Candidate static basin descriptors derived from a fixed DEM and approved basin AOIs. Pin DEM release, processing code, vertical datum, CRS, and source cell IDs before use.
+
+  coes_technical_fiche_snapshot:
+    dataset_id: coes_technical_fiche_snapshot_2026_12
+    source_id: coes_sicoes
+    data_class: static_snapshot
+    panel_eligible: false
+    temporal_kind: static
+    product_class: official_technical_sheet_snapshot
+    record_id_recipe: coes_element_id + attribute_key + snapshot_date
+    spatial_id: unit_element_id
+    entity_link_id: canonical_unit_id
+    variables: [technical_attribute]
+    temporal_fields: [valid_from, valid_to, available_at]
+    status: ACQUIRED_CURRENT_SNAPSHOT_HISTORICAL_VALIDITY_HOLD
+    notes: Uses 2026-12 technical-sheet CSV snapshot. It is not evidence of historical validity or operational availability. Keep separate from canonical plant target until COES identity crosswalk passes.
+
+  coes_operational_hydrology:
+    dataset_id: coes_sicoes_historical_hydrology
+    source_id: coes_sicoes
+    data_class: time_varying
+    panel_eligible: false
+    temporal_kind: observation
+    product_class: operator_reported_hydrological_measurement_or_estimate
+    record_id_recipe: point_id + parameter_id + valid_time + provider_revision
+    spatial_id: measurement_point_id
+    entity_link_id: basin_id
+    variables: [natural_inflow, reservoir_level, reservoir_volume, turbinated_flow, ecological_flow, suspended_solids]
+    temporal_fields: [observed_at, available_at]
+    status: SICOES_HISTORICAL_HYDROLOGY_EXPORT_REQUIRED
+    notes: Query the official SICOES Histórico de Hidrología by company, basin, installation, parameter, measurement point and hourly/daily resolution. Preserve observed/estimated/reported information type, unit, point ID, source vintage and publication availability. PR-41 modified by Osinergmin 020-2026-OS/CD requires reservoir-to-plant travel-time ranges to depend on flow range and avenida/estiaje; do not apply one fixed lag.
+
+  coes_daily_target:
+    dataset_id: coes_official_daily_generation
+    source_id: coes
+    data_class: target_series
+    panel_eligible: false
+    temporal_kind: target
+    product_class: official_generation_target
+    record_id_recipe: measurement_point_id + target_date + provider_revision
+    spatial_id: measurement_point_id
+    entity_link_id: canonical_unit_id
+    variables: [generation_energy_mwh]
+    temporal_fields: [target_date, available_at]
+    status: TARGET_IDENTITY_QUANTITY_BOUNDARY_AND_AVAILABILITY_HOLD
+    notes: Require exact active-delivered point parameter, quantity unit, official measurement boundary, point/unit/plant identity, source checksum and historical publication availability. Never infer MWh/day by integrating 15-minute values until source semantics are reviewed.
+
+snapshot_catalogue:
+  minem_installed_capacity:
+    dataset_id: minem_installed_capacity_2026_12_snapshot
+    source_id: minem
+    data_class: snapshot_only
+    attribute_behavior: time_varying_in_principle
+    observed_snapshot_at: "2026-12-08"
+    status: ACQUIRED_SNAPSHOT_ONLY
+    feature_eligibility: false
+    reason: Installed capacity can change with commissioning, uprating and retirement. The acquired file has no validity interval; it cannot be backfilled as constant capacity.
+
+  minem_company_directory:
+    dataset_id: minem_company_directory_2026_12_snapshot
+    source_id: minem
+    data_class: administrative_snapshot
+    observed_snapshot_at: "2026-12-08"
+    status: ACQUIRED_CONTEXT_ONLY
+    feature_eligibility: false
+    reason: Administrative company directory; it is not a generator/unit register or a physical predictor.
+
+  osinergmin_hydro_inventory:
+    dataset_id: osinergmin_hydro_inventory_2014_snapshot
+    source_id: osinergmin
+    data_class: snapshot_only
+    attribute_behavior: mixed_static_and_time_varying
+    source_vintage: "2014 (layer description; field dates conflict)"
+    retrieved_at: "2026-12-08"
+    status: ACQUIRED_REUSE_RIGHTS_AND_VINTAGE_HOLD
+    feature_eligibility: false
+    reason: Coordinates can be static after identity review; operating status and capacity vary. Vintage and reuse rights are unresolved.

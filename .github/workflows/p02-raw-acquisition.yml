@@ -1,0 +1,58 @@
+name: p02-raw-acquisition
+
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: Source adapter
+        required: true
+        default: coes-sicoes
+        type: choice
+        options: [coes-sicoes, coes-portal]
+      date_from:
+        description: Inclusive start date for SICOES (YYYY-MM-DD)
+        required: true
+        default: "2018-01-01"
+        type: string
+      date_to:
+        description: Inclusive end date for SICOES (YYYY-MM-DD)
+        required: true
+        default: "2026-12-01"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  acquire:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/coes-meter-export-ingestion-gate
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install package
+        run: python -m pip install -e .
+      - name: Acquire RAW
+        env:
+          COES_COOKIE: ${{ secrets.COES_COOKIE }}
+          COES_COMPANY_IDS: ${{ vars.COES_COMPANY_IDS }}
+        run: |
+          if [ "${{ inputs.source }}" = "coes-sicoes" ]; then
+            python scripts/acquire_raw_sources.py --source coes-sicoes --date-from "${{ inputs.date_from }}" --date-to "${{ inputs.date_to }}"
+          else
+            START=${{ inputs.date_from }}
+            END=${{ inputs.date_to }}
+            python scripts/acquire_raw_sources.py --source coes-portal --portal-start "${START:0:7}" --portal-end "${END:0:7}"
+          fi
+      - name: Upload RAW only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p02-raw-acquisition-${{ github.run_id }}
+          path: data/raw/**
+          if-no-files-found: warn
+          retention-days: 90

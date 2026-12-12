@@ -123,22 +123,49 @@ model:
   prediction_length_steps: 96
   frequency: 15min
   quantiles: [0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95]
-  presets: medium_quality
+  presets: null
   time_limit_seconds: 1800
   device: cuda
   num_gpus: 1
   use_past_covariates: true
   use_known_covariates: true
+  enable_ensemble: true
+  num_val_windows: 1
+  prediction_model: best
+  fine_tuning_eligibility:
+    enabled: true
+    minimum_item_count_exclusive: 100
+    minimum_median_history_multiple: 3
   hyperparameters:
     Chronos2:
-      device: cuda
-      cross_learning: true
-      context_length: 2048
-      fine_tune: false
+      - device: cuda
+        cross_learning: true
+        context_length: 2048
+        fine_tune: false
+        ag_args:
+          name_suffix: ZeroShot
+      - device: cuda
+        cross_learning: true
+        context_length: 2048
+        fine_tune: true
+        fine_tune_mode: lora
+        fine_tune_steps: 300
+        fine_tune_batch_size: 8
+        fine_tune_lr: 0.00001
+        ag_args:
+          name_suffix: LoRA
 
 metrics:
   quantiles: [0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95]
   report: [MAE, RMSE, PinballLoss, WQL, coverage_50, coverage_80, coverage_90, interval_width_50, interval_width_80, interval_width_90, quantile_crossing_rate]
+
+runtime:
+  require_cuda: true
+  minimum_free_ram_gib: 2.5
+  minimum_free_vram_gib: 1.5
+  expected_torch_version: "2.10.0"
+  expected_torchvision_version: "0.25.0"
+  expected_cuda_runtime_version: "12.8"
 
 scientific_gates:
   target_unit_confirmed: false

@@ -1,0 +1,518 @@
+name: P02 Central-by-Central Acquisition Plan
+
+on:
+  push:
+    branches:
+      - feature/coes-meter-export-ingestion-gate
+    paths:
+      - "scripts/build_plant_hydrology_acquisition_plan.py"
+      - "scripts/run_p02_local_data_pipeline.py"
+      - "scripts/restore_p02_action_artifacts.py"
+      - "scripts/build_ana_pfafstetter_basin_aois.py"
+      - "scripts/build_station_basin_candidates.py"
+      - "scripts/build_station_observation_acquisition_queue.py"
+      - "scripts/build_piscop_basin_silver_parquet.py"
+      - "scripts/build_pisco_arnovic_silver.py"
+      - "scripts/audit_pisco_arnovic_network.py"
+      - "scripts/build_coes_hydrology_daily_long.py"
+      - "scripts/convert_coes_hydrology_xlsx_to_csv.py"
+      - "src/hydropower_forecasting/data/gridded_hydromet_silver.py"
+      - "tests/test_gridded_hydromet_silver.py"
+      - "tests/test_piscop_basin_silver_parquet.py"
+      - "tests/test_build_coes_hydrology_daily_long.py"
+      - "tests/test_coes_static_audit_manifest.py"
+      - "tests/test_convert_coes_hydrology_xlsx_to_csv.py"
+      - "tests/test_coes_hydrology_workflow.py"
+      - "tests/test_inventory_coes_hydrology_exports.py"
+      - "scripts/inventory_coes_hydrology_exports.py"
+      - "src/hydropower_forecasting/data/coes_hydrology_workflow.py"
+      - "src/hydropower_forecasting/data/coes_static_audit_manifest.py"
+      - "scripts/acquire_coes_hydro_static.py"
+      - "scripts/extract_coes_hydro_technical_features.py"
+      - "scripts/acquire_ana_station_catalogs.py"
+      - "scripts/acquire_ana_hydrographic_units.py"
+      - "scripts/acquire_senamhi_station_catalogue.py"
+      - ".github/workflows/p02-central-acquisition-plan.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: p02-central-acquisition-plan-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  acquire-and-plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install project and acquisition dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,hydromet]"
+
+      - name: Resolve latest successful public hydrometeorological acquisition
+        id: latest_public_hydromet
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { data } = await github.rest.actions.listWorkflowRuns({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: "p02-public-hydromet-parallel.yml",
+              branch: "feature/coes-meter-export-ingestion-gate",
+              status: "completed",
+              per_page: 20
+            });
+            const latest = data.workflow_runs.find(
+              (run) => run.conclusion === "success"
+            );
+            if (!latest) {
+              core.setFailed("No successful P02 public hydromet acquisition run is available.");
+              return;
+            }
+            core.setOutput("run_id", String(latest.id));
+            core.info(`Reusing acquired ANA Pfafstetter artefact from run ${latest.id}.`);
+
+      - name: Restore acquired ANA Pfafstetter polygons and candidate catalogue
+        if: steps.latest_public_hydromet.outputs.run_id != ''
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: p02-ana-pfafstetter-${{ steps.latest_public_hydromet.outputs.run_id }}
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.latest_public_hydromet.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: restored-ana-pfafstetter
+
+      - name: Restore latest SENAMHI station inventory and provenance
+        if: steps.latest_public_hydromet.outputs.run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: p02-senamhi-station-inventory-${{ steps.latest_public_hydromet.outputs.run_id }}
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.latest_public_hydromet.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: restored-senamhi
+
+      - name: Restore original PISCOp v3 NetCDF and manifest
+        if: steps.latest_public_hydromet.outputs.run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: p02-piscop-v3-${{ steps.latest_public_hydromet.outputs.run_id }}
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.latest_public_hydromet.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: restored-piscop
+
+      - name: Restore original PISCO-ARNOVIC NetCDF, network and manifest
+        if: steps.latest_public_hydromet.outputs.run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: p02-pisco-arnovic-v1-1-${{ steps.latest_public_hydromet.outputs.run_id }}
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.latest_public_hydromet.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: restored-pisco-arnovic
+
+      - name: Resolve latest successful central acquisition artefact
+        id: latest_central_plan
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { data } = await github.rest.actions.listWorkflowRuns({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: "p02-central-acquisition-plan.yml",
+              branch: "feature/coes-meter-export-ingestion-gate",
+              status: "completed",
+              per_page: 20
+            });
+            const latest = data.workflow_runs.find(
+              (run) => run.conclusion === "success"
+            );
+            if (!latest) {
+              core.info("No previous successful central-plan artifact; the independent source restore/acquisition steps remain available.");
+              core.setOutput("run_id", "");
+              return;
+            }
+            core.setOutput("run_id", String(latest.id));
+            core.info(`Reusing ANA/SENAMHI candidate evidence from central run ${latest.id}.`);
+
+      - name: Restore prior ANA/SENAMHI inventories and crosswalk evidence
+        if: steps.latest_central_plan.outputs.run_id != ''
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: p02-central-acquisition-plan-${{ steps.latest_central_plan.outputs.run_id }}
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.latest_central_plan.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: restored-prior-central
+
+      - name: Restore previously acquired COES technical-sheet evidence
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: p02-central-acquisition-plan-48513673541
+          repository: ${{ github.repository }}
+          run-id: 48513673541
+          github-token: ${{ github.token }}
+          path: restored-coes-technical
+
+      - name: Restore previously acquired SICOES generation profiles
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: p02-coes-sicoes-47979787062
+          repository: ${{ github.repository }}
+          run-id: 47979787062
+          github-token: ${{ github.token }}
+          path: restored-coes-sicoes
+
+      - name: Seed reusable acquired source directories
+        if: always()
+        run: |
+          mkdir -p data/raw/coes/technical_sheets data/interim/coes/technical_sheets
+          mkdir -p data/raw/coes/sicoes_meter_list data/interim/coes/sicoes_probe
+          mkdir -p data/raw/ana/hydrographic_units_idep data/interim/ana/hydrographic_units data/interim/ana data/manifests/ana
+          mkdir -p data/raw/senamhi data/interim/senamhi data/manifests/senamhi
+          mkdir -p data/raw/pisco data/manifests/pisco
+          mkdir -p data/raw/pisco_arnovic_v1_1 data/manifests/pisco_arnovic
+          if [ -d restored-piscop/raw/pisco ]; then
+            cp -an restored-piscop/raw/pisco/. data/raw/pisco/
+          fi
+          if [ -d restored-piscop/manifests/pisco ]; then
+            cp -an restored-piscop/manifests/pisco/. data/manifests/pisco/
+          fi
+          if [ -d restored-pisco-arnovic/raw/pisco_arnovic_v1_1 ]; then
+            cp -an restored-pisco-arnovic/raw/pisco_arnovic_v1_1/. data/raw/pisco_arnovic_v1_1/
+          fi
+          if [ -d restored-pisco-arnovic/manifests/pisco_arnovic ]; then
+            cp -an restored-pisco-arnovic/manifests/pisco_arnovic/. data/manifests/pisco_arnovic/
+          fi
+          if [ -d restored-prior-central/raw/ana ]; then
+            cp -an restored-prior-central/raw/ana/. data/raw/ana/
+          fi
+          if [ -d restored-prior-central/interim/ana ]; then
+            cp -an restored-prior-central/interim/ana/. data/interim/ana/
+          fi
+          if [ -d restored-prior-central/manifests/ana ]; then
+            cp -an restored-prior-central/manifests/ana/. data/manifests/ana/
+          fi
+          if [ -d restored-prior-central/raw/senamhi ]; then
+            cp -an restored-prior-central/raw/senamhi/. data/raw/senamhi/
+          fi
+          if [ -d restored-prior-central/interim/senamhi ]; then
+            cp -an restored-prior-central/interim/senamhi/. data/interim/senamhi/
+          fi
+          if [ -d restored-prior-central/manifests/senamhi ]; then
+            cp -an restored-prior-central/manifests/senamhi/. data/manifests/senamhi/
+          fi
+
+          if [ -d restored-senamhi/raw/senamhi ]; then
+            cp -a restored-senamhi/raw/senamhi/. data/raw/senamhi/
+          fi
+          if [ -d restored-senamhi/interim/senamhi ]; then
+            cp -a restored-senamhi/interim/senamhi/. data/interim/senamhi/
+          fi
+          if [ -d restored-senamhi/manifests/senamhi ]; then
+            cp -a restored-senamhi/manifests/senamhi/. data/manifests/senamhi/
+          fi
+          if [ -d restored-prior-central/raw/coes/technical_sheets ]; then
+            cp -an restored-prior-central/raw/coes/technical_sheets/. data/raw/coes/technical_sheets/
+          fi
+          if [ -d restored-prior-central/interim/coes/technical_sheets ]; then
+            cp -an restored-prior-central/interim/coes/technical_sheets/. data/interim/coes/technical_sheets/
+          fi
+          if [ -d restored-prior-central/interim/coes/sicoes_probe ]; then
+            cp -an restored-prior-central/interim/coes/sicoes_probe/. data/interim/coes/sicoes_probe/
+          fi
+          if [ -d restored-ana-pfafstetter/raw/ana/hydrographic_units_idep ]; then
+            cp -a restored-ana-pfafstetter/raw/ana/hydrographic_units_idep/. data/raw/ana/hydrographic_units_idep/
+          fi
+          if [ -d restored-ana-pfafstetter/interim/ana/hydrographic_units ]; then
+            cp -a restored-ana-pfafstetter/interim/ana/hydrographic_units/. data/interim/ana/hydrographic_units/
+          fi
+          if [ -d restored-ana-pfafstetter/manifests/ana ]; then
+            cp -a restored-ana-pfafstetter/manifests/ana/. data/manifests/ana/
+          fi
+          if [ -s data/interim/ana/hydrographic_units/ana_hydrographic_units_idep_candidate_catalog.csv ]; then
+            echo "Reusing acquired ANA IDEP Pfafstetter candidate catalogue."
+          else
+            echo "ANA IDEP artifact unavailable; catalogue must be reacquired."
+          fi
+          test -s data/raw/pisco/PISCOp_d_v3.0_1981-2025.nc
+          test -s data/manifests/pisco/piscop_v3_daily.json
+          test -s data/raw/pisco_arnovic_v1_1/PISCO_ARNOVIC_v1.1.nc
+          test -s data/manifests/pisco_arnovic/pisco_arnovic_daily.json
+          echo "Both source NetCDFs and their acquisition manifests are present."
+          if [ -d restored-coes-technical/raw/coes/technical_sheets ]; then
+            cp -an restored-coes-technical/raw/coes/technical_sheets/. data/raw/coes/technical_sheets/
+          fi
+          if [ -d restored-coes-technical/interim/coes/technical_sheets ]; then
+            cp -an restored-coes-technical/interim/coes/technical_sheets/. data/interim/coes/technical_sheets/
+          fi
+          if [ -d restored-coes-sicoes/raw/coes/sicoes_meter_list ]; then
+            cp -an restored-coes-sicoes/raw/coes/sicoes_meter_list/. data/raw/coes/sicoes_meter_list/
+          fi
+          if [ -d restored-coes-sicoes/interim/coes/sicoes_probe ]; then
+            cp -an restored-coes-sicoes/interim/coes/sicoes_probe/. data/interim/coes/sicoes_probe/
+          fi
+
+      - name: Reuse COES technical-sheet originals or acquire only when absent
+        continue-on-error: true
+        run: |
+          json_count=$(find data/raw/coes/technical_sheets/json -maxdepth 1 -name 'coes_hydro_*.json' -type f 2>/dev/null | wc -l)
+          if [ "$json_count" -ge 70 ] && [ -s data/interim/coes/technical_sheets/coes_hydro_technical_items_long.csv ]; then
+            echo "Reusing $json_count acquired COES technical JSON files and extracted long table."
+          else
+            echo "COES technical evidence incomplete ($json_count JSON files); running the source acquisition adapter."
+            python scripts/acquire_coes_hydro_static.py \
+              --timeout 120 \
+              --pause-seconds 0.5
+          fi
+
+      - name: Extract COES central technical variables
+        if: always()
+        continue-on-error: true
+        run: |
+          if compgen -G "data/raw/coes/technical_sheets/json/coes_hydro_*.json" > /dev/null; then
+            python scripts/extract_coes_hydro_technical_features.py \
+              --input-dir data/raw/coes/technical_sheets/json \
+              --output-dir data/interim/coes/technical_sheets \
+              --catalog configs/coes_hydro_technical_sheets.json
+          else
+            echo "No validated COES central JSON payloads; technical-ficha signals remain unavailable."
+          fi
+
+      - name: Reuse acquired ANA station inventory or acquire if absent
+        continue-on-error: true
+        run: |
+          if compgen -G "data/interim/ana/ana_station_candidates_*.csv" > /dev/null; then
+            echo "Using previously acquired ANA station candidate catalogue."
+          else
+            python scripts/acquire_ana_station_catalogs.py --source all --batch-size 500
+          fi
+
+      - name: Reuse acquired ANA Pfafstetter catalogue or acquire from IDEP
+        continue-on-error: true
+        run: |
+          if [ -s data/interim/ana/hydrographic_units/ana_hydrographic_units_idep_candidate_catalog.csv ]; then
+            echo "Using previously acquired ANA IDEP candidate catalogue."
+          else
+            python scripts/acquire_ana_hydrographic_units_idep.py --page-size 25 --timeout 120
+          fi
+
+      - name: Reuse acquired SENAMHI station inventory or acquire if absent
+        continue-on-error: true
+        run: |
+          if compgen -G "data/interim/senamhi/senamhi_station_candidates_*.csv" > /dev/null; then
+            echo "Using previously acquired SENAMHI WFS station candidate catalogue."
+          else
+            python scripts/acquire_senamhi_station_catalogue.py \
+              --max-layers 20 \
+              --page-size 1000 \
+              --max-features 10000 \
+              --timeout 90
+          fi
+
+      - name: Acquire COES SICOES generation profile snapshot
+        continue-on-error: true
+        env:
+          COES_COOKIE: ${{ secrets.COES_COOKIE }}
+        run: |
+          if [ -n "${COES_COOKIE}" ]; then
+            python scripts/acquire_coes_sicoes_probe.py \
+              --date-from 2026-11-01 \
+              --date-to 2026-11-30 \
+              --pause-seconds 0.25 \
+              --timeout 120 \
+              --max-pages 100
+          else
+            echo "COES_COOKIE is not configured. Existing COES SICOES profile evidence is not refreshed."
+          fi
+
+      - name: Build central-by-central acquisition plan
+        if: always()
+        run: |
+          python scripts/build_plant_hydrology_acquisition_plan.py \
+            --catalog configs/coes_hydro_technical_sheets.json \
+            --technical-items data/interim/coes/technical_sheets/coes_hydro_technical_items_long.csv \
+            --coes-hydrology-dir data/interim/coes/hydrology_daily \
+            --sicoes-profiles data/interim/coes/sicoes_probe/coes_sicoes_daily_source_profiles.csv \
+            --sicoes-profiles-manifest data/interim/coes/sicoes_probe/coes_sicoes_daily_source_profiles.manifest.json \
+            --ana-dir data/interim/ana \
+            --ana-basin-catalog data/interim/ana/hydrographic_units/ana_hydrographic_units_idep_candidate_catalog.csv \
+            --senamhi-dir data/interim/senamhi \
+            --crosswalk data/interim/institutional_crosswalk/institutional_crosswalk.csv \
+            --output-dir data/interim/plant_hydrology_acquisition
+
+      - name: Add acquisition plan summary
+        if: always()
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          path = Path("data/interim/plant_hydrology_acquisition/central_hydrology_acquisition_plan.json")
+          with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as summary:
+              if not path.is_file():
+                  summary.write("## P02 central acquisition plan\n\nThe plan manifest was not generated.\n")
+              else:
+                  data = json.loads(path.read_text(encoding="utf-8"))
+                  summary.write("## P02 central acquisition plan\n\n")
+                  for key in (
+                      "central_count", "series_requirement_rows", "source_candidate_rows",
+                      "sicoes_generation_profile_rows", "sicoes_generation_measurement_points",
+                      "ana_pfafstetter_basin_aoi_rows", "ana_station_inventory_rows",
+                      "senamhi_station_inventory_rows", "centrals_with_validated_links",
+                  ):
+                      summary.write(f"- **{key}:** {data.get(key, 'not reported')}\n")
+                  summary.write("\n**Training authorized:** false\n")
+          PY
+
+      - name: Verify restored source integrity and disk capacity
+        run: |
+          python - <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+
+          checks = {
+              "piscop": Path("data/raw/pisco/PISCOp_d_v3.0_1981-2025.nc"),
+              "piscop_manifest": Path("data/manifests/pisco/piscop_v3_daily.json"),
+              "arnovic": Path("data/raw/pisco_arnovic_v1_1/PISCO_ARNOVIC_v1.1.nc"),
+              "arnovic_manifest": Path("data/manifests/pisco_arnovic/pisco_arnovic_daily.json"),
+              "ana_layer8": Path("data/interim/ana/hydrographic_units/ana_hydrographic_units_idep_candidate_aois.geojson"),
+              "ana_manifest": Path("data/manifests/ana/ana_hydrographic_units_manifest.json"),
+          }
+          missing = [name for name, path in checks.items() if not path.is_file() or path.stat().st_size == 0]
+          station_inventories = {
+              "ana": list(Path("data/interim/ana").glob("ana_station_candidates_*.csv")),
+              "senamhi": list(Path("data/interim/senamhi").glob("senamhi_station_candidates_*.csv")),
+          }
+          missing_stations = [name for name, files in station_inventories.items() if not files]
+          if missing or missing_stations:
+              raise SystemExit(
+                  f"Missing restored P02 sources: files={missing}, station_inventories={missing_stations}"
+              )
+          report = {}
+          for name, path in checks.items():
+              digest = hashlib.sha256()
+              with path.open("rb") as stream:
+                  for block in iter(lambda: stream.read(8 * 1024 * 1024), b""):
+                      digest.update(block)
+              report[name] = {
+                  "path": str(path),
+                  "bytes": path.stat().st_size,
+                  "sha256": digest.hexdigest(),
+              }
+          Path("outputs/p02_local_data_pipeline").mkdir(parents=True, exist_ok=True)
+          Path("outputs/p02_local_data_pipeline/restored_source_preflight.json").write_text(
+              json.dumps(report, indent=2) + "\n", encoding="utf-8"
+          )
+          print(json.dumps(report, indent=2))
+          PY
+          df -h .
+
+      - name: Run complete P02 local data preparation on acquired sources
+        id: p02_pipeline
+        continue-on-error: true
+        run: |
+          set +e
+          python scripts/run_p02_local_data_pipeline.py \
+            --skip-restore \
+            --chunk-days 64 \
+            --minimum-free-gb 10 \
+            --timeout-seconds 18000
+          exit_code=$?
+          echo "exit_code=$exit_code" >> "$GITHUB_OUTPUT"
+          echo "P02 local data pipeline exit code: $exit_code"
+          exit 0
+
+      - name: Print failed P02 stage diagnostics
+        if: always()
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          report_path = Path("outputs/p02_local_data_pipeline/pipeline_report.json")
+          if not report_path.is_file():
+              print("P02 pipeline report was not generated.")
+              raise SystemExit(0)
+          report = json.loads(report_path.read_text(encoding="utf-8"))
+          print("P02 PIPELINE STATUS:", report.get("status"))
+          print("P02 PIPELINE SUMMARY:", json.dumps(report.get("summary", {}), ensure_ascii=False))
+          for stage in report.get("stages", []):
+              if stage.get("status") not in {"FAILED", "TIMEOUT", "FAILED_TO_START"}:
+                  continue
+              print("\\n===== FAILED STAGE:", stage.get("name"), "=====")
+              print(json.dumps({
+                  key: stage.get(key)
+                  for key in ("status", "return_code", "error", "elapsed_seconds", "log")
+              }, ensure_ascii=False))
+              log_path = Path(stage.get("log") or "")
+              if not log_path.is_absolute():
+                  log_path = Path.cwd() / log_path
+              if log_path.is_file():
+                  print("\\n".join(log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-120:]))
+              else:
+                  print("Stage log is missing:", log_path)
+          PY
+
+      - name: Publish P02 Silver Parquet and complete processing diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p02-processed-silver-and-diagnostics-${{ github.run_id }}
+          if-no-files-found: warn
+          retention-days: 30
+          compression-level: 0
+          path: |
+            data/interim/external/pisco_arnovic_silver/
+            data/interim/external/gridded_silver/piscop_v3_parquet/
+            data/interim/ana/hydrographic_units/ana_pfafstetter_layer8_basin_aois.geojson
+            data/interim/ana/hydrographic_units/ana_pfafstetter_layer8_basin_aois.manifest.json
+            data/interim/institutional_crosswalk_candidates/
+            data/manifests/external/hydromet_acquisition_summary.json
+            outputs/p02_local_data_pipeline/
+
+      - name: Fail when P02 processing reports a failed stage
+        if: always()
+        run: |
+          if [[ "${{ steps.p02_pipeline.outputs.exit_code }}" != "0" ]]; then
+            echo "::error::P02 processing failed; inspect the published pipeline report and stage logs."
+            exit 1
+          fi
+
+      - name: Upload source evidence and central acquisition plan
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p02-central-acquisition-plan-${{ github.run_id }}
+          if-no-files-found: warn
+          retention-days: 30
+          path: |
+            data/raw/coes/technical_sheets/
+            data/interim/coes/technical_sheets/
+            data/interim/coes/sicoes_probe/
+            data/raw/ana/
+            data/interim/ana/
+            data/manifests/ana/
+            data/raw/senamhi/
+            data/interim/senamhi/
+            data/manifests/senamhi/
+            data/interim/plant_hydrology_acquisition/

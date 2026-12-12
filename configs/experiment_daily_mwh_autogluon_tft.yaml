@@ -1,0 +1,215 @@
+project:
+  id: SINELEC-2026-P02
+  experiment_id: P02-HYDRO-GENERATION-ENERGY-DAILY-TFT
+  target_profile: primary_daily_energy_mwh_tft_native_static
+  timezone: America/Lima
+  target_frequency: 1D
+  forecast_horizon_steps: [1, 3, 7]
+  optional_forecast_horizon_steps: [14]
+  forecast_origin_rule: interval_start_minus_1ns
+
+target:
+  variable: generation_energy_mwh
+  unit: MWh
+  source: COES or plant-owner verified energy meter
+  timestamp_column: interval_start
+  timestamp_semantics: interval_start
+  interval_start_column: interval_start
+  interval_end_column: interval_end
+  forecast_origin_column: forecast_origin
+  target_available_at_column: target_available_at
+  interval_duration: 1D
+  interpretation: Total electrical energy generated during one complete plant-boundary day
+  admissible_source:
+    - official daily generation-energy meter
+    - sum of verified interval-average MW multiplied by exact interval duration in hours, only with complete coverage and a verified measurement boundary
+  forbidden_substitutions:
+    - active_power_mw_15min
+    - dispatch_mean_mw
+    - installed_capacity_mw
+  availability:
+    source_field: null
+    semantics_status: UNVERIFIED
+    note: Target availability must come from a documented source publication timestamp. Do not use retrieval time or interval_end as a proxy.
+
+data:
+  raw_dir: data/raw
+  interim_dir: data/interim
+  processed_dir: data/processed
+  manifests_dir: data/manifests
+  training_table: data/processed/coes_hydro_daily/multisource_training_table.csv
+  require_target_available_at: true
+  require_source_event_and_availability_timestamps: true
+  maximum_target_missing_fraction: 0.0
+  reject_duplicate_entity_timestamp: true
+  future_known_dataset: null
+
+quality_control:
+  required_before_every_model_run: true
+  report_root: outputs/quality_control_daily
+  preserve_all_calendar_rows: true
+  require_complete_daily_calendar_spine: true
+  drop_rows_to_hide_missingness: false
+  missing_target_policy: preserve_nan_and_hold_training
+  missing_selected_past_covariate_policy: preserve_nan_and_hold_training
+  target_imputation: disabled
+  covariate_imputation: disabled
+  required_checks:
+    - timezone_aware_local_midnight_daily_timestamps
+    - unique_entity_timestamp
+    - continuous_entity_daily_calendar
+    - exact_24_hour_target_interval
+    - target_unit_and_measurement_boundary
+    - nonnegative_finite_daily_energy
+    - target_publication_availability
+    - source_event_time_and_available_at
+    - no_future_information_at_forecast_origin
+    - per_entity_and_per_source_coverage
+    - missingness_report_without_imputation
+
+covariates:
+  past:
+    # No external predictor is active until its source and join are approved.
+    # See configs/daily_hydro_feature_selection.yaml for the ranked shortlist.
+    selected: []
+  known:
+    deterministic:
+      - calendar__day_of_week_sin
+      - calendar__day_of_week_cos
+      - calendar__day_of_year_sin
+      - calendar__day_of_year_cos
+    external_selected: []
+    static_metadata:
+      delivery_mode: native_static
+      regulation_regime_column: regulation_regime
+      regulation_regime_status_column: regulation_regime_status
+      metadata_available_at_column: metadata_available_at
+      metadata_valid_from_column: metadata_valid_from
+      metadata_valid_to_column: metadata_valid_to
+      metadata_status_column: metadata_status
+      regulation_regime_source_ref_column: regulation_regime_source_ref
+      regulation_regime_rationale_column: regulation_regime_classification_rationale
+      metadata_source_ref_column: metadata_source_ref
+      regulation_regime_levels:
+        - run_of_river
+        - intraday_pondage
+        - short_term_reservoir
+        - seasonal_reservoir
+        - multiannual_reservoir
+      numeric_columns:
+        - effective_capacity_mw
+        - gross_head_m
+      # Installed capacity duplicates the primary effective-capacity definition.
+      # The broader technology label duplicates the more specific turbine_type.
+      optional_numeric_columns:
+        - useful_reservoir_capacity_m3
+        - basin_area_km2
+      optional_categorical_columns:
+        - turbine_type
+      encoding: native_autogluon_static_features
+      native_autogluon_static_features: true
+      availability_rule: metadata_available_at <= forecast_origin
+      validity_rule: metadata_valid_from <= target_date <= metadata_valid_to
+      within_entity_policy: metadata_constant_per_entity_or_split_entity_by_validity_epoch
+    future_vintage_candidates:
+      - senamhi_nwp_daily__precipitation_forecast_mm
+      - senamhi_nwp_daily__air_temperature_forecast_c
+      - ana_hydrology_forecast_daily__streamflow_forecast_m3_s
+      - coes_schedule_daily__planned_dispatch_mw
+      - coes_schedule_daily__planned_outage_flag
+      - reservoir_schedule_daily__planned_release_m3_s
+    future_vintage_contract:
+      requires_issue_time: true
+      requires_available_at: true
+      requires_valid_time: true
+      issue_time_or_available_at_must_be_lte_forecast_origin: true
+      valid_time_must_equal_forecast_timestamp: true
+      retrospective_reanalysis_is_known_future: false
+
+validation:
+  chronological: true
+  group_by_entity: true
+  no_random_split: true
+  no_future_covariates: true
+  require_available_at_le_forecast_origin: true
+  target_labels_must_be_available_at_forecast_origin: true
+  holdout_steps: 7
+  same_forecast_origin_for_all_entities: true
+  require_regular_complete_series: true
+  minimum_training_steps: 365
+  common_origin_horizon_steps: 7
+
+model:
+  engine: AutoGluon-TimeSeries
+  distribution: autogluon.timeseries
+  version: 1.6.3
+  model: TemporalFusionTransformer
+  prediction_length_steps: 1
+  frequency: 1D
+  quantiles: [0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95]
+  presets: null
+  time_limit_seconds: 600
+  device: cuda
+  num_gpus: 1
+  use_past_covariates: true
+  use_known_covariates: true
+  enable_ensemble: true
+  num_val_windows: 1
+  prediction_model: best
+  hyperparameters:
+    TemporalFusionTransformer:
+      - context_length: 90
+        hidden_dim: 32
+        variable_dim: 32
+        num_heads: 4
+        dropout_rate: 0.1
+        max_epochs: 30
+        batch_size: 16
+        num_batches_per_epoch: 20
+        lr: 0.0005
+        early_stopping_patience: 6
+        trainer_kwargs:
+          accelerator: gpu
+          devices: 1
+        ag_args:
+          name_suffix: Base
+      - context_length: 180
+        hidden_dim: 64
+        variable_dim: 32
+        num_heads: 4
+        dropout_rate: 0.2
+        max_epochs: 40
+        batch_size: 8
+        num_batches_per_epoch: 20
+        lr: 0.0003
+        early_stopping_patience: 8
+        trainer_kwargs:
+          accelerator: gpu
+          devices: 1
+        ag_args:
+          name_suffix: Wider
+
+metrics:
+  quantiles: [0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95]
+  report: [MAE_MWh, RMSE_MWh, PinballLoss, WQL, coverage_50, coverage_80, coverage_90, interval_width_50_MWh, interval_width_80_MWh, interval_width_90_MWh, quantile_crossing_rate]
+
+output_dir: outputs/autogluon_daily_tft
+
+environment:
+  python: "3.13"
+
+runtime:
+  require_cuda: true
+  minimum_free_ram_gib: 2.5
+  minimum_free_vram_gib: 1.5
+  expected_torch_version: "2.10.0"
+  expected_torchvision_version: "0.25.0"
+  expected_cuda_runtime_version: "12.8"
+
+scientific_gates:
+  target_unit_confirmed: false
+  point_crosswalk_approved: false
+  measurement_boundary_verified: false
+  source_availability_audited: false
+  hydrological_station_crosswalk_approved: false
+  training_authorized: false

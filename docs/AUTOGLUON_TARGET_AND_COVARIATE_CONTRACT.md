@@ -137,18 +137,42 @@ Reglas:
 
 El recurso COES documenta `FechaUltimoEnvio`, `EnvioFechaPeriodoAct` y otros campos como tipos `date`, pero el Help público no establece de forma suficiente cuál representa la primera disponibilidad del valor medido ni su granularidad. Ninguno se asigna automáticamente a `target_available_at`. Las capturas POST 2024/2025 disponibles no contienen fechas válidas por fila; por ello el target builder exige un campo de publicación explícitamente documentado y mantiene el entrenamiento bloqueado mientras no exista esa evidencia. Véase [COES MedidoresGeneracion POST Help](https://appserver.coes.org.pe/waMediciones/Help/Api/POST-api-MedidoresGeneracion_fechaInicio).
 
-## 6. Modelo AutoGluon seleccionado
+## 6. Modelos AutoGluon TimeSeries
 
-Se fija `Chronos2` de `autogluon.timeseries==1.6.3` para los perfiles multivariantes porque admite nativamente past-only y known-future covariates. DeepAR no admite covariables exclusivamente pasadas y, por tanto, no es el motor principal para este contrato hidrológico. La matriz oficial de capacidades está en [AutoGluon TimeSeries Model Zoo](https://auto.gluon.ai/1.6/tutorials/timeseries/forecasting-model-zoo.html).
+El motor principal del target diario es `autogluon.timeseries==1.6.3` mediante `TimeSeriesPredictor`. El proyecto mantiene dos perfiles complementarios con el mismo target, cohorte y protocolo temporal:
 
-La configuración selecciona Chronos-2 en CUDA, inicialmente en modo zero-shot (`fine_tune: false`). No se activa fine-tuning automáticamente: primero debe existir una cohorte con suficientes series y cobertura; una comparación zero-shot/fine-tuned se registra como experimento aparte. El entrenador debe pasar:
-- `train_data`: target + past covariates + known covariates históricos;
-- `known_covariates_names`: únicamente las columnas conocidas durante todo el horizonte;
-- `predict(data=train_data, known_covariates=future_known)`: sin past covariates futuras.
+| Perfil | Modelo | Past covariates | Known covariates | Static features |
+|---|---|---:|---:|---:|
+| `experiment_daily_mwh_autogluon.yaml` | Chronos-2 | Sí | Sí | No nativamente; atributos estáticos verificados se expanden como known covariates con control de vintage |
+| `experiment_daily_mwh_autogluon_tft.yaml` | TemporalFusionTransformer | Sí | Sí | Sí, mediante `TimeSeriesDataFrame.static_features` |
 
-Las variables de calendario se generan también en `future_known`. Las variables NWP/operativas futuras no se habilitan hasta implementar la carga y comprobación de vintages.
+Chronos-2 es el perfil pretrained de referencia y parte de zero-shot (`fine_tune: false`). TFT es el perfil neuronal multivariante que aprovecha la dimensión estática nativa. La selección del modelo es explícita en cada YAML; no se mezclan sus configuraciones ni se presentan como si tuvieran idéntica parametrización. La matriz de capacidades del proveedor se documenta en [AutoGluon TimeSeries Model Zoo 1.6](https://auto.gluon.ai/1.6/tutorials/timeseries/forecasting-model-zoo.html).
 
-Chronos-2 no declara soporte nativo para `static_features` en la matriz de capacidades de AutoGluon. Capacidad instalada, salto, tipo de turbina y régimen de regulación se conservan en el registro de centrales; para incorporarlos al entrenamiento se debe evaluar por separado un modelo que sí admita static features (por ejemplo, TemporalFusionTransformer), o justificar una codificación dinámica constante sin falsear la naturaleza temporal de los campos.
+### Datos que recibe cada modelo
+
+- `train_data`: un único target por `item_id`, más covariables pasadas y known históricas admitidas por el perfil.
+- `known_covariates_names`: solo columnas determinísticas o vintages de pronóstico disponibles para **todos** los timestamps del horizonte.
+- `predict(data=train_data, known_covariates=future_known)`: no se suministran observaciones futuras de covariables pasadas.
+- TFT recibe además una tabla `static_features` con una fila por `item_id`; no se duplican los atributos en cada fecha.
+- Chronos-2 no recibe `static_features` nativas. El adaptador de su perfil solo expande los atributos estáticos verificados y válidos como known covariates, conservando las reglas de disponibilidad y vigencia.
+
+### Gobierno de variables estáticas
+
+Para TFT, los campos estáticos obligatorios del primer contrato son régimen de regulación, potencia efectiva y salto bruto. Los campos opcionales —capacidad instalada, capacidad útil de embalse, tipo de turbina, área de cuenca y tecnología— solo se incorporan si están presentes, completos, constantes por entidad y cuentan con evidencia. Los opcionales ausentes o incompletos se omiten y se reportan en el manifiesto; nunca se imputan.
+
+Cada fila exige `metadata_status=VERIFIED`, referencia de fuente, `metadata_available_at`, intervalo `metadata_valid_from/metadata_valid_to` y justificación documental del régimen. La tabla estática debe tener una sola fila por entidad. Si un atributo cambia con el tiempo, se separa la entidad por épocas de validez o se construye una dimensión versionada; no se fuerza como estático.
+
+### Horizonte y entrenamiento
+
+Cada predictor ajusta un único `prediction_length`. El CLI ejecuta D+1, D+3 y D+7 secuencialmente con el mismo origen de pronóstico y la misma ventana terminal común de siete días. D+14 es adicional; solo se ejecuta si la cohorte soporta una ventana común de catorce días y conserva el historial causal mínimo. Chronos-2 y TFT se ajustan por separado, sin paralelizar los entrenamientos pesados.
+
+Las covariables NWP, pronóstico de caudal, despacho programado, indisponibilidad programada y liberación futura permanecen deshabilitadas hasta disponer de vintage completa (`issue_time`, `available_at`, `valid_time`, referencia de fuente). Una observación futura, reanálisis retrospectivo o dato descargado después del origen no se clasifica como known future.
+
+### Memoria, reproducibilidad y caché
+
+Antes de ajustar, el CLI comprueba CUDA y memoria libre. Los perfiles fijan límites conservadores de RAM/VRAM; la ejecución se bloquea antes de `fit` cuando no se alcanzan. Cada ejecución guarda predictor, forecasts de holdout, leaderboard cuando la API lo entrega y manifiesto con hashes SHA-256 de datos y YAML. Corridas `COMPLETED` con hashes/modelo/horizonte idénticos se reutilizan; `--force` permite solicitar un nuevo ajuste deliberadamente.
+
+La ruta principal se orquesta desde `notebooks/03_gold_model_evaluation.ipynb`, que llama a los CLIs y muestra resultados. No debe contener limpieza, ingeniería de variables ni joins implementados manualmente.
 
 ## 7. Escenarios experimentales recomendados
 
@@ -166,7 +190,7 @@ Los modelos A/B/C deben usar exactamente las mismas entidades, timestamps de tes
 - `configs/experiment_15min_multisource.yaml`: target exploratorio `active_power_mw_15min`, MW/15 min, horizonte principal de 96 pasos (24 h), con sensibilidades 1, 4, 8, 24 y 96 pasos.
 - `configs/autogluon_target_registry.yaml`: catálogo consolidado de los perfiles y de las covariables disponibles/candidatas.
 
-Un `TimeSeriesPredictor` tiene un único target y un único `prediction_length`. El CLI permite seleccionar un horizonte solo si está incluido en la lista preespecificada del perfil. Cada combinación target/horizonte produce una ejecución y un directorio de artefactos distinto. El comando predeterminado usa el target diario MWh.
+Un `TimeSeriesPredictor` tiene un único target y un único `prediction_length`. El CLI permite seleccionar un horizonte solo si está incluido en la lista preespecificada del perfil. Cada combinación target/horizonte produce una ejecución y un directorio de artefactos distinto. La CLI predeterminada usa el perfil exploratorio de potencia activa active_power_mw_15min (MW a 15 min), definido en configs/experiment_15min_multisource.yaml. Para entrenar el target primario diario generation_energy_mwh (MWh/día), se debe indicar explícitamente --config configs/experiment_daily_mwh_autogluon.yaml.
 
 La energía diaria MWh puede obtenerse de datos de potencia únicamente si se confirma que cada valor es potencia media del intervalo, la frontera de medición es la misma, la unidad MW está certificada y la cobertura temporal del día es completa. Para intervalos de 15 min, la integración sería `sum(P_interval_average_MW * 0.25 h)` sobre los 96 intervalos. No se integra potencia instantánea ni se imputan huecos para fabricar MWh.
 

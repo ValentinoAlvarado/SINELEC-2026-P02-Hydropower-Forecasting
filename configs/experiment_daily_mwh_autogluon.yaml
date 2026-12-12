@@ -69,62 +69,20 @@ quality_control:
 
 covariates:
   past:
-    selected:
-      - ana_hydrology_daily__streamflow_m3_s
-      - senamhi_station_daily__precipitation_mm
-      - senamhi_station_daily__air_temperature_mean_c
-    optional:
-      - ana_hydrology_daily__river_stage_m
-      - senamhi_station_daily__relative_humidity_pct
-    regulation_and_operations_candidates:
-      - reservoir_daily__water_level_m
-      - reservoir_daily__useful_storage_m3
-      - reservoir_daily__release_m3_s
-      - reservoir_daily__spill_m3_s
-      - coes_operations_daily__forced_outage_flag
-      - coes_operations_daily__available_capacity_mw
-      - coes_operations_daily__actual_dispatch_mw
-    retrospective_sensitivity_only:
-      - pisco_daily__precipitation_mm
-      - pisco_daily__temperature_min_c
-      - pisco_daily__temperature_max_c
-      - era5_land_daily__total_precipitation_mm
-      - era5_land_daily__runoff_mm
-      - era5_land_daily__soil_water
+    # No external predictor is active until the registry clears its source and join.
+    # See configs/daily_hydro_feature_selection.yaml for the ranked, nonredundant shortlist.
+    selected: []
   known:
     deterministic:
       - calendar__day_of_week_sin
       - calendar__day_of_week_cos
       - calendar__day_of_year_sin
       - calendar__day_of_year_cos
-      - calendar__month_sin
-      - calendar__month_cos
-      - calendar__is_weekend
     external_selected: []
-    static_metadata:
-      regulation_regime_column: regulation_regime
-      regulation_regime_status_column: regulation_regime_status
-      metadata_available_at_column: metadata_available_at
-      metadata_valid_from_column: metadata_valid_from
-      metadata_valid_to_column: metadata_valid_to
-      metadata_status_column: metadata_status
-      regulation_regime_source_ref_column: regulation_regime_source_ref
-      regulation_regime_rationale_column: regulation_regime_classification_rationale
-      metadata_source_ref_column: metadata_source_ref
-      regulation_regime_levels:
-        - run_of_river
-        - intraday_pondage
-        - short_term_reservoir
-        - seasonal_reservoir
-        - multiannual_reservoir
-      numeric_columns:
-        - effective_capacity_mw
-        - gross_head_m
-      encoding: one_hot_regime_plus_positive_numeric_metadata
-      native_autogluon_static_features: false
-      availability_rule: metadata_available_at <= forecast_origin
-      validity_rule: metadata_valid_from <= target_date <= metadata_valid_to
-      within_entity_policy: metadata_constant_per_entity_or_split_entity_by_validity_epoch
+    # Static features stay contract-gated; they are not inferred from labels or snapshots.
+    # Pure autoregressive/calendar baseline: no static ficha is mandatory.
+    # Static-vintage ablation is isolated in experiment_daily_mwh_autogluon_tft.yaml.
+    static_metadata: {}
     future_vintage_candidates:
       - senamhi_nwp_daily__precipitation_forecast_mm
       - senamhi_nwp_daily__air_temperature_forecast_c
@@ -161,22 +119,54 @@ model:
   prediction_length_steps: 1
   frequency: 1D
   quantiles: [0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95]
-  presets: medium_quality
-  time_limit_seconds: 1800
+  presets: null
+  time_limit_seconds: 600
   device: cuda
   num_gpus: 1
   use_past_covariates: true
   use_known_covariates: true
+  enable_ensemble: true
+  num_val_windows: 1
+  prediction_model: best
+  fine_tuning_eligibility:
+    enabled: true
+    minimum_item_count_exclusive: 100
+    minimum_median_history_multiple: 3
   hyperparameters:
     Chronos2:
-      device: cuda
-      cross_learning: true
-      context_length: 2048
-      fine_tune: false
+      - device: cuda
+        cross_learning: true
+        context_length: 2048
+        fine_tune: false
+        ag_args:
+          name_suffix: ZeroShot
+      - device: cuda
+        cross_learning: true
+        context_length: 2048
+        fine_tune: true
+        fine_tune_mode: lora
+        fine_tune_steps: 300
+        fine_tune_batch_size: 8
+        fine_tune_lr: 0.00001
+        ag_args:
+          name_suffix: LoRA
 
 metrics:
   quantiles: [0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95]
   report: [MAE_MWh, RMSE_MWh, PinballLoss, WQL, coverage_50, coverage_80, coverage_90, interval_width_50_MWh, interval_width_80_MWh, interval_width_90_MWh, quantile_crossing_rate]
+
+output_dir: outputs/autogluon_daily_chronos2
+
+environment:
+  python: "3.13"
+
+runtime:
+  require_cuda: true
+  minimum_free_ram_gib: 2.5
+  minimum_free_vram_gib: 1.5
+  expected_torch_version: "2.10.0"
+  expected_torchvision_version: "0.25.0"
+  expected_cuda_runtime_version: "12.8"
 
 scientific_gates:
   target_unit_confirmed: false

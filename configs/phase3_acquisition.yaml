@@ -1,0 +1,151 @@
+# Acquisition inventory. Source acquisition is distinct from scientific approval.
+# The approved cohort remains empty in configs/plants.yaml; no AOI or station link is inferred.
+sources:
+  coes_daily_energy:
+    institution: COES
+    acquisition_status: previously_acquired_reuse_only
+    action: audit_existing_local_original_and_manifest
+    do_not_redownload: true
+    scientific_status: HOLD_until_identity_quantity_unit_boundary_daily_coverage_and_available_at_verified
+  coes_portal_wide_15min_candidate:
+    institution: COES
+    source_file_received_for_audit: 2018-2019.csv
+    expected_local_path: data/raw/coes/energy_daily/2018-2019.csv
+    acquisition_status: USER_FILE_RECEIVED_SOURCE_PROVENANCE_TO_CONFIRM
+    candidate_generation_type: hydroelectric
+    candidate_parameter: active_power
+    candidate_unit: MW_as_defined_by_repository_portal_parameter_code_1
+    timestamp_resolution_minutes: 15
+    rows: 70080
+    measurement_columns: 173
+    first_timestamp: "2018-01-01 00:15"
+    last_timestamp: "2020-01-01 00:00"
+    sha256: f17b30bc90097cb685e292a7f55026a5a03e73a49761891701397917be06af11
+    structural_audit: PASS_15MIN_CADENCE_NO_DUPLICATES_NO_TIMESTAMP_GAPS
+    physical_unit_status: VERIFY_FILE_ORIGINAL_EXPORT_PROVENANCE
+    interval_statistic_status: HOLD_UNVERIFIED
+    series_to_plant_crosswalk: HOLD_UNVERIFIED
+    parent_child_double_count_check: REQUIRED
+    daily_mwh_formula_if_interval_mean_mw_verified: "0.25 * sum(96 interval MW values)"
+    silver_status: READY_FOR_STRUCTURAL_QC_ONLY
+    gold_status: HOLD
+    training_authorized: false
+  ana_snirh:
+    institution: ANA
+    portal: https://snirh.ana.gob.pe/observatoriosnirh/Index.aspx
+    acquisition_status: automated_endpoint_timeout_manual_SNIRH_VIEWER_OR_ANA_REQUEST_REQUIRED
+    candidate_layer: OA_Mantaro/SW_Estaciones_Aforo/FeatureServer/0
+    catalog_feature_count_reported_by_layer_description: 37
+    latest_attempt_run_id: 47984607015
+    latest_status_artifact_id: 16134311257
+    latest_status_artifact_sha256: c6f824f6ec3fff5662737e2cbf76fe3448021a1a2375a604a3fc66658a93d7d8
+    latest_status_artifact_bytes: 639
+    raw_station_catalogue_generated: false
+    historical_series_obtained: false
+    license_status: no_explicit_reuse_license_in_layer_metadata
+    access: public_observatory_layer_specific_export_conditions
+    required_metadata: [station_id, basin_id, variable, declared_unit, frequency, period, retrieval_time, license]
+    variables_to_discover: [streamflow, river_level, reservoir_level, basin_metadata, station_metadata]
+    silver_status: HOLD_until_event_time_available_at_and_unit_verified
+    station_plant_link: candidate_until_hydrographic_or_documentary_evidence
+    manual_fallback: SNIRH_Visor_por_Cuencas_Datos_Exportar_then_ANDREA_or_ANA_request_for_series
+    contact: snirh@ana.gob.pe
+  senamhi_station_observations:
+    institution: SENAMHI
+    portal: https://www.senamhi.gob.pe/?p=descarga-datos-hidrometeorologicos
+    acquisition_status: user_registration_and_station_selection_required
+    manual_steps: register_at_senamhi_download_portal_select_station_period_download_TXT
+    registration_url: https://www.senamhi.gob.pe/?p=registro
+    access: historical_daily_data_requires_registration
+    variables: [precipitation, temperature_max, temperature_min]
+    required_metadata: [station_id, variable, unit, frequency, period, publication_time, license]
+    silver_status: HOLD_until_available_at_and_quality_verified
+  piscop_v3_daily:
+    institution: SENAMHI
+    product: PISCOp_v3.0_daily_precipitation
+    record: https://doi.org/10.6084/m9.figshare.32411886.v2
+    file: PISCOp_d.nc
+    period_catalog: 1981-01-01/2025-12-31
+    spatial_resolution_catalog: 0.1_degree
+    expected_bytes_catalog: 1527191910
+    expected_md5_catalog: 01a7259f4a4fa38158496e3670bb1794
+    acquisition_status: PUBLIC_FIGSHARE_RECORD_FOUND_LICENSE_DECLARED_ACQUISITION_PENDING
+    declared_license: GPL_3.0_plus_on_public_Figshare_record
+    license_gate: verify_exact_article_and_version_license_url_against_allowlist
+    latest_attempt_run_id: 47983785287
+    latest_status_artifact_id: 16133671559
+    latest_status_artifact_sha256: 660444110eb2a424e725071fca47ed8ae85599ec7d5e5a163869cbff2eca077a
+    latest_status_artifact_bytes: 496
+    raw_file_generated: false
+    next_action: run_manual_workflow_dispatch_after_metadata_license_verification
+    workflow: .github/workflows/pisco-v3-acquisition.yml
+    artifact_prefix: p02-pisco-v3
+    silver_status: HOLD_until_AOI_and_hydrographic_crosswalk
+    causal_status: HOLD_until_historical_product_vintage_available_at_verified
+  era5_land:
+    institution: Copernicus_CDS_ECMWF
+    product: reanalysis-era5-land
+    portal: https://cds.climate.copernicus.eu/datasets/reanalysis-era5-land
+    acquisition_status: blocked_CDS_credentials_terms_and_approved_AOI
+    access_requirements: [CDS_account, personal_CDSAPI_KEY, manual_dataset_terms_acceptance, basin_AOI]
+    variables: [2m_temperature, total_precipitation, total_evaporation, potential_evaporation, runoff, 10m_u_component_of_wind, 10m_v_component_of_wind]
+    workflow: .github/workflows/era5-land-acquisition.yml
+    artifact_prefix: p02-era5-land
+    temporal_resolution: hourly
+    spatial_resolution: approximately_0.1_degree
+    silver_status: HOLD_until_AOI_and_spatial_aggregation_method
+    causal_status: HOLD_reanalysis_vintage_not_forecast
+  sm2rain_ascat:
+    product: SM2RAIN-ASCAT_v2.1.2
+    record: https://zenodo.org/records/10376109
+    catalog_period: 2007-01/2022-12
+    catalog_size: approximately_10.2_GB_global
+    acquisition_status: deferred_not_downloaded
+    rationale: defer until AOI-specific comparison demonstrates incremental benefit over PISCO/IMERG
+    license_status: verify_exact_record_metadata_before_reuse
+  gsmap:
+    institution: JAXA
+    portal: https://sharaku.eorc.jaxa.jp/GSMaP/registration.html
+    acquisition_status: blocked_JAXA_registration_and_terms_acceptance
+    license_status: JAXA_terms_and_required_attribution
+  imerg:
+    institution: NASA_GPM
+    product: IMERG_V07
+    access: Earthdata_Login_and_GES_DISC_or_Earthdata_Cloud_authorization
+    acquisition_status: blocked_missing_user_credentials
+    catalog_resolution: 0.1_degree_30_minutes
+    vintage_choice_required: [Early, Late, Final]
+  seas5:
+    institution: ECMWF_CDS
+    product: SEAS5_or_SEAS5.1
+    acquisition_status: pending_forecast_vintage_and_lead_time_relevance_review
+    required_temporal_fields: [forecast_issue_at, available_at, ensemble_member, valid_time]
+    rationale: not acquired until archived vintages demonstrably cover the intended lead times
+  minem:
+    acquisition_status: acquired_Bronze_verified_in_artifact_16128402558
+    artifact_run_id: 47971561569
+    license: Open_Data_Commons_Attribution
+    silver_status: built_and_checksums_verified_semantics_hold
+    silver_build_run_id: 47983976262
+    silver_artifact_id: 16134221622
+    silver_artifact_zip_sha256: 85f2c6335f15c7b339fe13961948ec88ae54d7f203017abd308b4fa871cd272b
+  osinergmin:
+    acquisition_status: acquired_Bronze_verified_in_artifact_16128402558
+    artifact_run_id: 47971561569
+    catalog_vintage: 2014
+    license_status: no_explicit_license_reuse_HOLD
+    silver_status: built_but_reuse_rights_hold
+    silver_build_run_id: 47983976262
+    silver_artifact_id: 16134445491
+    silver_artifact_zip_sha256: c06e64560dc7b9cabe7d6c2ad0930bde9e9ac6303e022c9c86fb9af8e15d4a27
+policy:
+  target: generation_energy_mwh
+  target_unit: MWh/day
+  timezone: America/Lima
+  daily_support: "[D 00:00, D+1 00:00)"
+  preserve_event_time_and_available_at: true
+  no_available_at_inference_from_download_time: true
+  partial_target_days_remain_missing: true
+  station_to_plant_links_require_hydrographic_or_documentary_evidence: true
+  nearest_distance_only_is_not_valid: true
+  training_authorized: false
