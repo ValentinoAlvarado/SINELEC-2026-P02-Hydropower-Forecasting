@@ -102,7 +102,7 @@ def _identity_key(company: Any, central: Any, unit: Any) -> tuple[str, str, str]
 
 def _safe_positive_point(value: Any) -> str | None:
     text = str(value or "").strip()
-    if not text or not re.fullmatch(r"\\d+(?:\\.0+)?", text):
+    if not text or not re.fullmatch(r"\d+(?:\.0+)?", text):
         return None
     numeric = int(float(text))
     if numeric <= 0:
