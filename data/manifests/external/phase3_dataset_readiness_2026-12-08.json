@@ -1,0 +1,364 @@
+{
+  "schema_version": "1.0.0",
+  "project": "SINELEC-2026-P02-Hydropower-Forecasting",
+  "generated_at": "2026-12-08T07:20:00-05:00",
+  "branch": "feature/coes-meter-export-ingestion-gate",
+  "source_registry": [
+    "configs/multisource_sources.yaml",
+    "configs/phase3_acquisition.yaml"
+  ],
+  "core_registry_entry_count": 15,
+  "supplemental_streams": [
+    "coes_sicoes_meter_list",
+    "piscop_v3_daily"
+  ],
+  "gold_status": "HOLD",
+  "training_authorized": false,
+  "gold_blocker": "No source-authenticated COES daily target with verified unit, measurement boundary, plant identity, full-day coverage and available_at; no approved plant cohort or verified crosswalk.",
+  "sources": [
+    {
+      "id": "coes_generation_target",
+      "acquisition": "PARTIAL_IMPLEMENTATION_NO_VERIFIED_RAW_TARGET",
+      "bronze": "NOT_PROMOTED",
+      "silver": "HOLD",
+      "gold": "HOLD",
+      "artifact_ids": [],
+      "blockers": [
+        "official_daily_energy",
+        "quantity_unit_boundary",
+        "plant_identity",
+        "daily_coverage",
+        "available_at"
+      ]
+    },
+    {
+      "id": "coes_sicoes_meter_list",
+      "acquisition": "ACQUIRED_SOURCE_NATIVE",
+      "bronze": "RAW_PAGES_AND_MANIFESTS_PRESENT_PARSE_ERRORS_ZERO",
+      "silver": "INTERVAL_AND_DAILY_SOURCE_NATIVE_STAGING_BUILT",
+      "gold": "HOLD",
+      "artifact_ids": [
+        16130634308
+      ],
+      "blockers": [
+        "interval_statistic_and_unit",
+        "interval_boundary",
+        "meter_to_plant_identity",
+        "availability"
+      ]
+    },
+    {
+      "id": "coes_wide_15min_active_power_candidate",
+      "acquisition": "FIVE_LOCAL_PARTITIONS_PRESENT_USER_CONFIRMED",
+      "bronze": "FULL_PERIOD_AUDIT_PENDING",
+      "silver": "FULL_PERIOD_AUDIT_PENDING",
+      "gold": "HOLD_PENDING_UNIT_STATISTIC_IDENTITY_BOUNDARY_AND_PARENT_CHILD_AUDIT",
+      "artifact_ids": [],
+      "expected_local_path": "data/raw/coes/energy_daily/2018-2019.csv",
+      "bytes": 89918425,
+      "sha256": "f17b30bc90097cb685e292a7f55026a5a03e73a49761891701397917be06af11",
+      "rows": 70080,
+      "measurement_columns": 173,
+      "timestamp_range": [
+        "2018-01-01T00:15:00",
+        "2020-01-01T00:00:00"
+      ],
+      "cadence_minutes": 15,
+      "duplicate_timestamps": 0,
+      "missing_cadence_intervals": 0,
+      "interval_end_bucket_days": 730,
+      "rows_per_bucket_day": 96,
+      "fully_complete_series": 126,
+      "partial_series": 47,
+      "missing_measurement_cells": 1759008,
+      "blockers": [
+        "five_partition_full_period_Bronze_and_Silver_audit_not_yet_run",
+        "parameter_and_unit_provenance_for_all_partitions",
+        "interval_average_statistic_not_verified",
+        "point_to_unit_to_plant_crosswalk",
+        "parent_child_or_duplicate_meter_scope",
+        "measurement_boundary",
+        "causal_availability"
+      ],
+      "expected_period": [
+        "2018-01-01T00:15:00",
+        "2026-11-01T00:00:00"
+      ],
+      "partition_files": [
+        "data/raw/coes/energy_daily/2018-2019.csv",
+        "data/raw/coes/energy_daily/2020-2021.csv",
+        "data/raw/coes/energy_daily/2022-2023.csv",
+        "data/raw/coes/energy_daily/2024-2025.csv",
+        "data/raw/coes/energy_daily/2026.csv"
+      ],
+      "expected_rows_if_no_gaps_or_overlaps": 309696,
+      "full_period_metrics_verified": false,
+      "verified_single_partition_metrics": {
+        "file": "2018-2019.csv",
+        "bytes": 89918425,
+        "sha256": "f17b30bc90097cb685e292a7f55026a5a03e73a49761891701397917be06af11",
+        "rows": 70080,
+        "measurement_columns": 173
+      }
+    },
+    {
+      "id": "ana_snirh",
+      "acquisition": "AUTOMATED_ENDPOINT_TIMEOUT_MANUAL_SNIRH_VIEWER_AND_ANDREA_FALLBACK",
+      "bronze": "NONE",
+      "silver": "HOLD",
+      "gold": "HOLD",
+      "artifact_ids": [
+        16134311257
+      ],
+      "blockers": [
+        "service_timeout",
+        "no_station_catalogue_or_series",
+        "reuse_terms"
+      ],
+      "next_action": "export station catalogue from SNIRH Visor por Cuencas; request historic series from ANDREA/ONRH or snirh@ana.gob.pe"
+    },
+    {
+      "id": "senamhi_station_observations",
+      "acquisition": "USER_REGISTRATION_AND_STATION_EXPORT_REQUIRED",
+      "bronze": "NONE",
+      "silver": "HOLD",
+      "gold": "HOLD",
+      "artifact_ids": [],
+      "blockers": [
+        "authorized_access",
+        "station_selection",
+        "publication_time",
+        "license"
+      ],
+      "next_action": "register with SENAMHI, select stations/date range, download original daily TXT and manifest"
+    },
+    {
+      "id": "osinergmin_hydro_plants_2014",
+      "acquisition": "ACQUIRED",
+      "bronze": "CHECKSUM_VERIFIED",
+      "silver": "BUILT_WITH_SEMANTIC_AND_RIGHTS_HOLDS",
+      "gold": "HOLD",
+      "artifact_ids": [
+        16134445491
+      ],
+      "blockers": [
+        "2014_vintage",
+        "POT_INST_scale",
+        "field_semantics",
+        "reuse_rights",
+        "identity_crosswalk"
+      ]
+    },
+    {
+      "id": "minem_installed_capacity",
+      "acquisition": "ACQUIRED",
+      "bronze": "CHECKSUM_VERIFIED",
+      "silver": "BUILT_WITH_SEMANTIC_HOLDS",
+      "gold": "HOLD",
+      "artifact_ids": [
+        16134221622
+      ],
+      "blockers": [
+        "capacity_unit_unconfirmed",
+        "validity_period_missing"
+      ]
+    },
+    {
+      "id": "minem_company_directory",
+      "acquisition": "ACQUIRED",
+      "bronze": "CHECKSUM_VERIFIED",
+      "silver": "BUILT_CONTACT_FIELDS_REDACTED",
+      "gold": "HOLD",
+      "artifact_ids": [
+        16134350931
+      ],
+      "blockers": [
+        "not_generator_register",
+        "identifier_quality",
+        "malformed_csv",
+        "no_verified_plant_links"
+      ]
+    },
+    {
+      "id": "minem_generation_concessions",
+      "acquisition": "CATALOGUED_NOT_ACQUIRED",
+      "bronze": "NONE",
+      "silver": "HOLD",
+      "gold": "HOLD",
+      "artifact_ids": [],
+      "blockers": [
+        "not_acquired",
+        "concession_not_operating_status"
+      ]
+    },
+    {
+      "id": "pisco_precipitation_temperature_pet",
+      "acquisition": "CATALOGUED_NOT_ACQUIRED",
+      "bronze": "NONE",
+      "silver": "HOLD",
+      "gold": "HOLD",
+      "artifact_ids": [],
+      "blockers": [
+        "product_version",
+        "period",
+        "license",
+        "AOI_aggregation"
+      ]
+    },
+    {
+      "id": "piscot_v1_2",
+      "acquisition": "CATALOGUED_NOT_ACQUIRED",
+      "bronze": "NONE",
+      "silver": "HOLD",
+      "gold": "HOLD",
+      "artifact_ids": [],
+      "blockers": [
+        "repository_access",
+        "license",
+        "resolution_choice"
+      ]
+    },
+    {
+      "id": "pisco_arnovic_daily_streamflow_v1_1",
+      "acquisition": "CATALOGUED_NOT_ACQUIRED",
+      "bronze": "NONE",
+      "silver": "HOLD_MODELED_NOT_GAUGE_OBSERVATION",
+      "gold": "HOLD",
+      "artifact_ids": [],
+      "blockers": [
+        "not_acquired",
+        "release_license",
+        "modelled_vs_observed_separation"
+      ]
+    },
+    {
+      "id": "piscop_v3_daily",
+      "acquisition": "PUBLIC_FIGSHARE_RECORD_LICENSE_DECLARED_GPL_3_PLUS_ACQUISITION_PENDING",
+      "bronze": "NONE",
+      "silver": "HOLD",
+      "gold": "HOLD",
+      "artifact_ids": [
+        16134270935
+      ],
+      "blockers": [
+        "acquisition_not_run",
+        "verify_exact_version_file_license_metadata",
+        "1.5_GB_file_integrity_check",
+        "AOI_and_spatial_quality_audit",
+        "historical_available_at_not_verified"
+      ]
+    },
+    {
+      "id": "era5_land",
+      "acquisition": "BLOCKED_CDS_ACCESS_AND_AOI",
+      "bronze": "NONE",
+      "silver": "HOLD",
+      "gold": "HOLD",
+      "artifact_ids": [],
+      "blockers": [
+        "credentials",
+        "terms",
+        "approved_AOI",
+        "reanalysis_not_forecast"
+      ]
+    },
+    {
+      "id": "sm2rain_ascat",
+      "acquisition": "DEFERRED_NOT_DOWNLOADED",
+      "bronze": "NONE",
+      "silver": "HOLD",
+      "gold": "HOLD",
+      "artifact_ids": [],
+      "blockers": [
+        "incremental_value_not_established",
+        "release_license",
+        "AOI"
+      ]
+    },
+    {
+      "id": "gsmap",
+      "acquisition": "BLOCKED_REGISTRATION_AND_TERMS",
+      "bronze": "NONE",
+      "silver": "HOLD",
+      "gold": "HOLD",
+      "artifact_ids": [],
+      "blockers": [
+        "JAXA_registration",
+        "terms",
+        "attribution"
+      ]
+    },
+    {
+      "id": "imerg",
+      "acquisition": "BLOCKED_EARTHDATA_CREDENTIALS",
+      "bronze": "NONE",
+      "silver": "HOLD",
+      "gold": "HOLD",
+      "artifact_ids": [],
+      "blockers": [
+        "Earthdata_authorization",
+        "Early_Late_Final_vintage"
+      ]
+    },
+    {
+      "id": "seas5",
+      "acquisition": "PENDING_VINTAGE_AND_LEAD_REVIEW",
+      "bronze": "NONE",
+      "silver": "HOLD",
+      "gold": "HOLD",
+      "artifact_ids": [],
+      "blockers": [
+        "archived_vintage",
+        "forecast_issue_at",
+        "available_at",
+        "lead_time_relevance"
+      ]
+    }
+  ],
+  "crosswalk_audit": {
+    "artifact_id": 16133168407,
+    "exact_normalized_name_pairs": 0,
+    "verified_pairs": 0,
+    "status": "NO_VERIFIED_LINKS"
+  },
+  "artifacts_expire_between_utc": [
+    "2027-01-07T03:34:55Z",
+    "2027-01-07T04:12:27Z"
+  ],
+  "coes_wide_candidate_audit": {
+    "file_partitions": [
+      "data/raw/coes/energy_daily/2018-2019.csv",
+      "data/raw/coes/energy_daily/2020-2021.csv",
+      "data/raw/coes/energy_daily/2022-2023.csv",
+      "data/raw/coes/energy_daily/2024-2025.csv",
+      "data/raw/coes/energy_daily/2026.csv"
+    ],
+    "reported_period": [
+      "2018-01-01T00:15:00",
+      "2026-11-01T00:00:00"
+    ],
+    "expected_rows_if_contiguous": 309696,
+    "aggregate_audit_status": "PENDING_LOCAL_EXECUTION",
+    "only_individually_audited_partition": {
+      "file": "2018-2019.csv",
+      "bytes": 89918425,
+      "sha256": "f17b30bc90097cb685e292a7f55026a5a03e73a49761891701397917be06af11",
+      "rows": 70080,
+      "measurement_columns": 173
+    },
+    "conditional_energy_formula": "MWh/day = 0.25 * sum(96 interval-average active-power values in MW)",
+    "conditions": [
+      "verify active-power MW parameter for every partition",
+      "verify interval-average statistic",
+      "verify interval-end timestamp and timezone",
+      "verify point/unit/plant mapping and metering boundary",
+      "prevent parent/child and duplicate-point double counting"
+    ]
+  },
+  "piscop_workflow": {
+    "mode": "workflow_dispatch_only",
+    "reason": "large approximately 1.5 GB dataset; avoid accidental acquisition on code push",
+    "script_allowlist_updated": true,
+    "acquisition_executed": false
+  }
+}

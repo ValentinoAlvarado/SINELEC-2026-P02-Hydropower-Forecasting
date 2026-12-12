@@ -1,0 +1,78 @@
+schema_version: "1.0.0"
+purpose: explicit_series_to_coes_unit_static_candidate_bridge
+policy:
+  exact_rule_and_central_id_required: true
+  exact_configured_alias_required: true
+  fuzzy_matching: false
+  require_unit_ficha_id: 32
+  verify_parent_equipment_relation: true
+  verify_central_raw_source_hash: true
+  verify_unit_raw_hash_and_metadata: true
+  bess_gets_hydro_unit_static_attributes: false
+  physical_meter_identity_promotion: false
+  measurement_boundary_promotion: false
+  static_predictors_authorized: false
+  gold_authorized: false
+  training_authorized: false
+
+# Each source suffix is mapped to an exact alias observed in COES ListaEquipo.
+# The bridge then checks that the alias resolves to one unit under the expected
+# central, that Equicodi agrees, and that the unit ficha 32 RAW/metadata is valid.
+# These mappings are candidate series-to-unit associations, not meter identities.
+mappings:
+  - rule_id: MANTARO_MRO
+    candidate_group: "ELECTROPERU -MRO1..MRO7"
+    central_element_id: 277
+    expected_company_tokens: [ELECTROPERU]
+    series_to_unit_alias:
+      - {series_suffix: MRO1, unit_alias: MRO1}
+      - {series_suffix: MRO2, unit_alias: MRO2}
+      - {series_suffix: MRO3, unit_alias: MRO3}
+      - {series_suffix: MRO4, unit_alias: MRO4}
+      - {series_suffix: MRO5, unit_alias: MRO5}
+      - {series_suffix: MRO6, unit_alias: MRO6}
+      - {series_suffix: MRO7, unit_alias: MRO7}
+
+  - rule_id: MACHUPICCHU_MACHU
+    candidate_group: "EGEMSA -MACHU1..MACHU4"
+    central_element_id: 1203
+    expected_company_tokens: [EGEMSA]
+    series_to_unit_alias:
+      - {series_suffix: MACHU1, unit_alias: MACHUP_G1}
+      - {series_suffix: MACHU2, unit_alias: MACHUP_G2}
+      - {series_suffix: MACHU3, unit_alias: MACHUP_G3}
+      - {series_suffix: MACHU4, unit_alias: MACHUP_G4}
+
+  - rule_id: CHIMAY_UNITS
+    candidate_group: "CHINANGO -CHIMAYG1/G2"
+    central_element_id: 1191
+    expected_company_tokens: [CHINANGO]
+    series_to_unit_alias:
+      - {series_suffix: CHIMAY1, unit_alias: CHIMAY1}
+      - {series_suffix: CHIMAY2, unit_alias: CHIMAY2}
+
+  - rule_id: CHANCAY_UNITS
+    candidate_group: "SINERSA -CHANCAYG1/G2"
+    central_element_id: 16277
+    expected_company_tokens: [SINERSA]
+    series_to_unit_alias:
+      - {series_suffix: CHANCAYG1, unit_alias: "CHANCAY G1"}
+      - {series_suffix: CHANCAYG2, unit_alias: "CHANCAY G2"}
+
+  - rule_id: YARUCAYA_HYDRO
+    candidate_group: "HUAURA POWER GROUP -YARUCAYAG1/G2; -BESS-YARUCAYA"
+    central_element_id: 17551
+    expected_company_tokens: [HUAURA, POWER, GROUP]
+    series_to_unit_alias:
+      - {series_suffix: YARUCAYAG1, unit_alias: G1}
+      - {series_suffix: YARUCAYAG2, unit_alias: G2}
+
+  - rule_id: MALPASO_UNITS
+    candidate_group: "STATKRAFT -MALPASO1..MALPASO4"
+    central_element_id: 276
+    expected_company_tokens: [STATKRAFT]
+    series_to_unit_alias:
+      - {series_suffix: MALPASO1, unit_alias: MALP1}
+      - {series_suffix: MALPASO2, unit_alias: MALP2}
+      - {series_suffix: MALPASO3, unit_alias: MALP3}
+      - {series_suffix: MALPASO4, unit_alias: MALP4}

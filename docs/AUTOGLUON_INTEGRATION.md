@@ -1,4 +1,8 @@
-# Integración AutoGluon Tabular
+# Integración AutoGluon Tabular — ruta auxiliar
+
+## Alcance
+
+Este documento describe únicamente la ruta **AutoGluon Tabular** auxiliar. No es el modelo principal del paper P02 de generación hidroeléctrica diaria. El modelo diario principal utiliza AutoGluon TimeSeries (`TimeSeriesPredictor`) con los perfiles Chronos-2 y TemporalFusionTransformer descritos en [AUTOGLUON_TARGET_AND_COVARIATE_CONTRACT.md](AUTOGLUON_TARGET_AND_COVARIATE_CONTRACT.md) y [AUTOGLUON_DAILY_MODEL_MATRIX.md](AUTOGLUON_DAILY_MODEL_MATRIX.md). El flujo Tabular queda separado para proxies/experimentos que tengan un target tabular explícito; no sustituye el target diario MWh ni la integración hidrológica.
 
 ## Decisión de compatibilidad
 

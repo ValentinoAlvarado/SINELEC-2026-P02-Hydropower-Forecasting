@@ -1,0 +1,22 @@
+coes_sicoes_meter_list:
+  institution: COES
+  endpoint: "https://www.coes.org.pe/Portal/mediciones/medidoresgeneracion/lista"
+  method: POST
+  response_format: html
+  request_content_type: "application/x-www-form-urlencoded; charset=UTF-8"
+  generation_type: {id: "1", label: "HIDROELÉCTRICA"}
+  central: {id: "1", label: "COES"}
+  parameter: {id: "1", label: "Potencia Activa (MW)"}
+  pagination_field: nroPagina
+  timezone: America/Lima
+  raw_directory: data/raw/coes/sicoes_meter_list
+  status: HOLD
+  training_authorized: false
+  verification_gates:
+    pagination_contract: false
+    interval_statistic: false
+    interval_unit: false
+    interval_boundary: false
+    measurement_boundary: false
+    historical_available_at: false
+    reuse_license: false

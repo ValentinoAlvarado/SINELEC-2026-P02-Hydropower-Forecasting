@@ -52,4 +52,13 @@ Los cinco manifiestos individuales registran URL, fecha UTC, tamaño y SHA-256. 
 - El GIS OSINERGMIN tiene cosecha declarada 2014; los 112 registros clasificados como interconectados no se consideran un inventario operativo vigente.
 - La descarga exitosa no resuelve unidades, semántica temporal, licencia GIS ni crosswalk COES.
 - La auditoría estructural local está implementada en `scripts/audit_multisource_inventory.py`; su informe de contenido debe revisarse antes de promover cualquier registro.
-- SENAMHI y ANA continúan en HOLD hasta disponer de exportaciones oficiales por estación/variable con metadatos y condiciones de uso.
+- SENAMHI y ANA continúan en HOLD hasta disponer de exportaciones oficiales por estación/variable con metadatos y condiciones de uso. En Fase 2 se añadieron importadores locales para registrar esos originales cuando se obtengan; la interfaz no se contabiliza como adquisición ni valida la cobertura.
+
+
+## Actualización de implementación — Fase 2 (2026-12-07)
+
+- Se incorporaron interfaces de importación local para ANA/SNIRH y SENAMHI; no automatizan autenticación ni scraping.
+- Los importadores guardan una copia inmutable, SHA-256 y manifiesto por estación/variable, y dejan cobertura como DECLARED_NOT_YET_VERIFIED.
+- El normalizador CSV/TXT verifica el hash Bronze, exige observed_at y available_at explícitos, conserva la unidad declarada y no imputa ni convierte trazas a cero.
+- El validador de crosswalk exige evidencia hidrográfica/documental y no admite proximidad como criterio suficiente.
+- Gold mantiene HOLD: estos adaptadores no suplen los archivos reales, el crosswalk ni la aprobación del target COES.

@@ -1,73 +1,332 @@
-# Official source catalogue. Acquisition status is distinct from scientific validity.
+# P02 Phase 3. Acquisition status is distinct from normalization and scientific approval.
 sources:
-  osinergmin_hydro_plants:
-    institution: OSINERGMIN
-    kind: ArcGIS FeatureServer layer
-    url: https://gisem.osinergmin.gob.pe/serverch/rest/services/Electricidad/Electricidad/MapServer/3
-    query_url: https://gisem.osinergmin.gob.pe/serverch/rest/services/Electricidad/Electricidad/MapServer/3/query
-    source_vintage: "2014, as stated in layer description"
-    variables:
-      - plant_name
-      - company
-      - system_type
-      - installed_capacity_MW
-      - effective_capacity
-      - turbine_type
-      - head_m
-      - flow_M3_unspecified_time_basis
-      - latitude
-      - longitude
-    license: not_explicitly_specified
-    rights_status: HOLD_FOR_REUSE_REVIEW
-    role: historical inventory and corroboration only
+  coes_generation_target:
+    institution: COES
+    role: canonical_daily_target
+    portal: https://sicoes.coes.org.pe/Portal/mediciones/medidoresgeneracion
+    webapi_help: https://appserver.coes.org.pe/waMediciones/Help
+    documented_route: "GET /api/MedidoresGeneracion?fechaInicio={year}"
+    canonical_variable: generation_energy_mwh
+    canonical_unit: MWh/day
+    timezone: America/Lima
+    day_boundary: "[D 00:00, D+1 00:00)"
+    acquisition_status: PARTIAL_IMPLEMENTATION
+    current_raw_assets: false
+    scientific_status: HOLD
+    blockers: [meter_to_unit_plant_identity, verified_quantity_unit_boundary, daily_official_energy_coverage]
     training_authorized: false
+
+  coes_portal_wide_15min_candidate:
+    institution: COES
+    role: candidate_15min_active_power_input_not_canonical_daily_target
+    portal: https://sicoes.coes.org.pe/Portal/mediciones/medidoresgeneracion
+    repository_exporter: scripts/download_coes_hydro_portal.py
+    exporter_generation_type_code: "1"
+    exporter_parameter_code: "1"
+    exporter_parameter_label: Potencia Activa (MW)
+    sample_file_audited_individually: 2018-2019.csv
+    sample_period_audited_individually: "2018-01-01T00:15/2020-01-01T00:00"
+    sample_rows_audited_individually: 70080
+    sample_measurement_columns: 173
+    sample_sha256: f17b30bc90097cb685e292a7f55026a5a03e73a49761891701397917be06af11
+    dataset_partitions:
+      - data/raw/coes/energy_daily/2018-2019.csv
+      - data/raw/coes/energy_daily/2020-2021.csv
+      - data/raw/coes/energy_daily/2022-2023.csv
+      - data/raw/coes/energy_daily/2024-2025.csv
+      - data/raw/coes/energy_daily/2026.csv
+    reported_full_period: "2018-01-01T00:15/2026-11-01T00:00"
+    expected_rows_if_no_gaps_or_overlaps: 309696
+    full_period_audit_status: PENDING_LOCAL_FIVE_PARTITION_AUDIT
+    acquisition_status: USER_LOCAL_PARTITIONS_PRESENT
+    unit_status: VERIFY_FILE_PROVENANCE
+    interval_statistic_status: UNVERIFIED
+    timezone: America/Lima_candidate
+    interval_convention: interval_end_candidate
+    daily_energy_formula_if_interval_mean_mw: "MWh/day = 0.25 * sum(96 quarter-hour MW values)"
+    identity_status: UNVERIFIED_SOURCE_COLUMN_LABELS
+    parent_child_aggregation_status: HOLD_NO_DOUBLE_COUNT_AUDIT_REQUIRED
+    gold_authorized: false
+    training_authorized: false
+
+  ana_snirh:
+    institution: ANA
+    portal: https://snirh.ana.gob.pe/observatoriosnirh/Index.aspx
+    information_page: https://www.gob.pe/86460-acceder-al-sistema-nacional-de-informacion-de-recursos-hidricos
+    acquisition_method: authorized_manual_export
+    adapter: src/hydropower_forecasting/sources/ana.py
+    variables_to_discover: [river_level, streamflow, reservoir_level, basin_metadata, station_metadata]
+    unit_and_frequency: source_declared_only
+    spatial_resolution: station_point_or_hydrographic_layer
+    access_requirements: public_observatory; verify export conditions per layer
+    license_status: review_per_resource
+    acquisition_status: AUTOMATED_TIMEOUT_MANUAL_VIEWER_AND_ANDREA_FALLBACK
+    current_raw_assets: false
+    candidate_station_layer: Mantaro_37_hydrometric_stations
+    contact: snirh@ana.gob.pe
+    scientific_status: HOLD
+    training_authorized: false
+
+  senamhi_station_observations:
+    institution: SENAMHI
+    catalog: https://www.datosabiertos.gob.pe/dataset/datos-hidrometeorol%C3%B3gicos-de-libre-acceso
+    download_service: https://www.senamhi.gob.pe/?p=descarga-datos-hidrometeorologicos
+    access_requirements: registration_and_authorized_account_for_historical_daily_downloads
+    acquisition_method: authorized_manual_export
+    adapter: src/hydropower_forecasting/sources/senamhi.py
+    variables: [precipitation, temperature_max, temperature_min]
+    units_and_frequency: source_declared_only
+    spatial_resolution: station_point
+    license_status: not_explicitly_found_review_required
+    acquisition_status: USER_REGISTRATION_AND_STATION_DOWNLOAD_REQUIRED
+    current_raw_assets: false
+    registration_url: https://www.senamhi.gob.pe/?p=registro
+    scientific_status: HOLD
+    training_authorized: false
+
+  osinergmin_hydro_plants_2014:
+    institution: OSINERGMIN
+    query_url: https://gisem.osinergmin.gob.pe/serverch/rest/services/Electricidad/Electricidad/MapServer/3/query
+    source_vintage: "2014 (layer description)"
+    historic_retrieval:
+      retrieved_at_utc: "2026-12-06T18:20:56.363399+00:00"
+      feature_count: 125
+      sein_system_feature_count: 112
+      sha256: 259c7ee0855bbcd0a024a4ce88c9751e8e3d16f93b6d47c664d551bd17cbba05
+    fields:
+      POT_INST: installed_capacity_MW_as_layer_alias_scale_anomalies_present
+      POT_EFEC: effective_capacity_unit_unconfirmed
+      CAUDAL_M3: flow_volume_m3_time_basis_unconfirmed
+      SALTO: head_m_string_field
+      PUEST_OPER: esriFieldTypeDate_epoch_milliseconds
+      ESTADO: coded_value_ES_means_EN_SERVICIO_current_validity_unconfirmed
+      LATITUD: latitude
+      LONGITUD: longitude
+    field_metadata_url: https://gisem.osinergmin.gob.pe/serverch/rest/services/Electricidad/Electricidad/MapServer/3?f=pjson
+    field_metadata_observed_on: "2026-12-08"
+    metadata_conflicts:
+      - declared_layer_vintage_2014_vs_PUEST_OPER_values_decoding_through_2025
+      - POT_INST_alias_MW_vs_values_up_to_98316
+    spatial_reference: EPSG:4326
+    access: public_arcgis_rest_query
+    license_status: no_explicit_license_found_review_required
+    acquisition_status: ACQUIRED
+    raw_asset_location: github_actions_artifact_not_committed_to_git
+    artifact_name: p02-official-multisource-data
+    artifact_id: 16128402558
+    artifact_run_id: 47971561569
+    artifact_sha256: 60fb7d89531d05c9446e9ec99cfa49afbb2574d6abf8837d4f2c550ad6b82165
+    artifact_expires_at_utc: "2027-01-07T02:32:23Z"
+    latest_retrieved_at_utc: "2026-12-08T02:32:06.446271+00:00"
+    scientific_status: HOLD
+    role: historical_inventory_only
+    rights_status: HOLD_FOR_REUSE_REVIEW
+    training_authorized: false
+
   minem_installed_capacity:
     institution: MINEM
-    dataset_id: minem-capacidad-instalada-de-generaci%C3%B3n-el%C3%A9ctrica
-    metadata_url: https://www.datosabiertos.gob.pe/dataset/minem-capacidad-instalada-de-generaci%C3%B3n-el%C3%A9ctrica
+    dataset_url: https://www.datosabiertos.gob.pe/dataset/minem-capacidad-instalada-de-generaci%C3%B3n-el%C3%A9ctrica
     license: Open Data Commons Attribution License
-    role: plant and capacity metadata
+    historic_retrieval:
+      retrieved_at_utc: "2026-12-06T18:21:00Z"
+      formats: [CSV, XLSX]
+      sha256_csv: 769b44e96f99bfd0abaa13d7aa666420dd78e2a5addb4e46fadb08719dcb01ff
+      sha256_xlsx: 312133070be63e535cc6c84f4c29aff79ec9f3a835e6b1f5ed0b89fba9573e17
+    variables: [plant_name, company, market_type, generation_origin, system_type, installed_capacity]
+    unit: dictionary_confirmation_required
+    frequency: inventory_snapshot_not_time_series
+    acquisition_status: ACQUIRED
+    raw_asset_location: github_actions_artifact_not_committed_to_git
+    artifact_name: p02-official-multisource-data
+    artifact_id: 16128402558
+    artifact_run_id: 47971561569
+    artifact_sha256: 60fb7d89531d05c9446e9ec99cfa49afbb2574d6abf8837d4f2c550ad6b82165
+    artifact_expires_at_utc: "2027-01-07T02:32:23Z"
+    latest_retrieved_at_utc: "2026-12-08T02:32:14.080763+00:00"
+    audit:
+      rows: 482
+      hydraulic_rows: 198
+      hydraulic_interconnected: 146
+      hydraulic_isolated: 52
+      capacity_unit_confirmed: false
+      validity_period_present: false
+    scientific_status: HOLD
     training_authorized: false
+
   minem_company_directory:
     institution: MINEM
-    dataset_id: minem-directorio-de-empresas-del-sector-en-energ%C3%ADas-y-minas
-    metadata_url: https://www.datosabiertos.gob.pe/dataset/minem-directorio-de-empresas-del-sector-en-energ%C3%ADas-y-minas
+    dataset_url: https://www.datosabiertos.gob.pe/dataset/minem-directorio-de-empresas-del-sector-en-energ%C3%ADas-y-minas
     license: Open Data Commons Attribution License
-    role: company-name normalization and corroboration
+    historic_retrieval:
+      retrieved_at_utc: "2026-12-06T18:21:04Z"
+      formats: [CSV, XLSX]
+      sha256_csv: 7312f06cb138a5bbb712c37d130f9a1939a6222fda7e6b7d4a02715bd69ab9ca
+      sha256_xlsx: d026730d3a22327fd47d79d7db9a97d941fcabd80ed5ec84e2b4238d84e9fa97
+    variables: [company_document_number, company_name, contact_metadata]
+    frequency: directory_snapshot_not_time_series
+    acquisition_status: ACQUIRED
+    raw_asset_location: github_actions_artifact_not_committed_to_git
+    artifact_name: p02-official-multisource-data
+    artifact_id: 16128402558
+    artifact_run_id: 47971561569
+    artifact_sha256: 60fb7d89531d05c9446e9ec99cfa49afbb2574d6abf8837d4f2c550ad6b82165
+    artifact_expires_at_utc: "2027-01-07T02:32:23Z"
+    latest_retrieved_at_utc: "2026-12-08T02:32:23.469518+00:00"
+    audit:
+      xlsx_rows: 8840
+      unique_company_names: 8750
+      missing_document_number_rows: 197
+      duplicate_nonempty_document_ids: 4
+      csv_malformed_records: 4
+      primary_source_categories: [MINERAS, HIDROCARBUROS]
+    scientific_status: HOLD
     training_authorized: false
+
   minem_generation_concessions:
     institution: MINEM
     dataset_url: https://www.datosabiertos.gob.pe/dataset/concesiones-de-generaci%C3%B3n-el%C3%A9ctrica
     resource_page: https://www.datosabiertos.gob.pe/dataset/concesiones-de-generaci%C3%B3n-el%C3%A9ctrica/resource/5756a822-a809-4113-9127-3c295c8e0e11
-    format: geojson REST service
-    updated: 2025-11-25
-    frequency: monthly
+    published_frequency: monthly
     license: Open Data Commons Attribution License
-    role: geospatial concession evidence; not proof of commissioning or operating status
+    role: regulatory_geospatial_evidence_not_operational_status
+    acquisition_status: CATALOGUED_NOT_ACQUIRED
+    scientific_status: HOLD
     training_authorized: false
-  minem_annual_electricity_2024:
-    institution: MINEM
-    publication_url: https://www.gob.pe/institucion/minem/informes-publicaciones/7324144-anuario-estadistico-de-electricidad-2024
-    resources:
-      - chapter_3_generation_2024_xlsx
-      - annex_6_generation_units_2024_xlsx
-      - annex_7_monthly_energy_production_2024_xlsx
-    role: annual/monthly cross-check; inspect workbook sheet semantics before use
-    acquisition_status: catalogued_download_links_to_resolve
-    training_authorized: false
-  senamhi_hydrometeorology:
+
+  pisco_precipitation_temperature_pet:
     institution: SENAMHI
-    catalog_url: https://www.datosabiertos.gob.pe/dataset/datos-hidrometeorol%C3%B3gicos-de-libre-acceso
-    download_service: https://www.senamhi.gob.pe/?p=descarga-datos-hidrometeorologicos
-    access_constraint: registration_required_for_historical_daily_meteorological_download
-    variables: [precipitation, temperature_max, temperature_min, station_metadata]
-    license: not_specified_in_catalog
-    acquisition_status: manual_authenticated_export_required
+    product: PISCO
+    variables: [precipitation, air_temperature, potential_evapotranspiration]
+    frequency: daily
+    spatial_resolution: 0.1_degree
+    stable_legacy_period: "1981-2016 for documented stable subproducts"
+    coverage: Peru_and_transboundary_basins
+    access: select_exact_product_version_and_repository
+    license_status: review_per_product_release
+    acquisition_status: CATALOGUED_NOT_ACQUIRED
+    scientific_status: HOLD
     training_authorized: false
-  ana_snirh:
-    institution: ANA
-    portal_url: https://snirh.ana.gob.pe/observatoriosnirh/Index.aspx
-    variables_to_discover: [river_level, streamflow, basin_metadata, station_metadata]
-    acquisition_status: portal_export_and_station_variable_audit_required
-    license: verify_per_resource
+
+  piscot_v1_2:
+    institution: SENAMHI_and_research_authors
+    product: PISCOt_v1.2
+    variables: [temperature_max, temperature_min]
+    frequency: daily
+    spatial_resolution: 0.01_degree_with_0.05_and_0.10_degree_alternatives
+    period: "1981-2020"
+    format: NetCDF
+    access: research_repositories
+    license_status: review_repository_terms
+    acquisition_status: CATALOGUED_NOT_ACQUIRED
+    scientific_status: HOLD
     training_authorized: false
+
+  pisco_arnovic_daily_streamflow_v1_1:
+    institution: PISCO_research_product
+    product: PISCO-ARNOVIC_v1.1
+    variable: simulated_mean_daily_streamflow
+    unit: m3/s
+    frequency: daily
+    spatial_resolution: 11913_river_reaches; PISCO_forcing_grid_0.1_degree
+    calibration_validation_reference_period: "1981-2020"
+    crs: EPSG:4326
+    format: NetCDF_and_GeoPackage
+    method: PISCO_forcing_plus_ARNO_VIC_and_RAPID_routing
+    access: public_HydroShare_resource
+    license_status: verify_resource_metadata
+    acquisition_status: CATALOGUED_NOT_ACQUIRED
+    scientific_status: HOLD_MODELED_NOT_GAUGE_OBSERVATION
+    training_authorized: false
+
+  era5_land:
+    institution: Copernicus_C3S_ECMWF
+    product: ERA5-Land
+    variables_to_select: [temperature_2m, total_precipitation, evaporation, runoff, wind_components]
+    frequency: hourly
+    spatial_resolution: 0.1_degree_approximately_9km
+    coverage: "1950-present; verify each retrieval cutoff"
+    access: Climate_Data_Store_account_and_API_request
+    license: Creative_Commons_Attribution_4_0
+    product_type: reanalysis_not_forecast
+    acquisition_status: CATALOGUED_NOT_ACQUIRED
+    scientific_status: HOLD
+    training_authorized: false
+
+  sm2rain_ascat:
+    institution: research_and_EUMETSAT_HSAF_product_family
+    variable: satellite_derived_precipitation
+    product_versions:
+      - version: SM2RAIN-ASCAT_research_release
+        period: "2007-2018"
+        frequency: daily
+        spatial_resolution: 12.5_km
+      - version: SM2RAIN-ASCAT_Metop_variant
+        period: "2007-2022; verify selected files"
+        frequency: daily
+        spatial_resolution: 0.1_degree
+    access: Zenodo_or_HSAF_release_specific
+    license_status: verify_release
+    acquisition_status: CATALOGUED_NOT_ACQUIRED
+    scientific_status: HOLD
+    training_authorized: false
+
+  gsmap:
+    institution: JAXA
+    product: GSMaP_v8
+    variable: precipitation_rate
+    frequency: hourly
+    spatial_resolution: 0.1_degree
+    coverage: "1998-present; verify collection cutoff"
+    access: JAXA_or_Earth_Engine
+    attribution: JAXA_acknowledgement_required
+    license_status: review_product_terms
+    acquisition_status: CATALOGUED_NOT_ACQUIRED
+    scientific_status: HOLD
+    training_authorized: false
+
+  imerg:
+    institution: NASA_GPM
+    product: IMERG_V07
+    variables: [precipitation_rate, precipitationCal]
+    frequency: 30_minutes
+    spatial_resolution: 0.1_degree_approximately_10km
+    coverage: "1998-present"
+    final_latency: approximately_3_5_months
+    early_late_latency: product_specific_near_real_time
+    access: GES_DISC_or_GPM_data_directory
+    license_status: verify_product_terms_and_attribution
+    acquisition_status: CATALOGUED_NOT_ACQUIRED
+    scientific_status: HOLD
+    training_authorized: false
+
+  seas5:
+    institution: ECMWF_C3S
+    product: SEAS5
+    variables_to_select: [total_precipitation, 2m_temperature, runoff_if_available]
+    frequency: monthly_products_and_product_specific_daily_fields
+    spatial_resolution: approximately_36km_model_grid; selected_CDS_products_may_be_1_degree
+    initialization: monthly_first_day_00UTC
+    horizon: up_to_7_months
+    ensemble_members: 51
+    access: ECMWF_archive_or_CDS
+    license_status: review_archive_or_CDS_terms
+    product_type: seasonal_forecast
+    vintage_required: true
+    acquisition_status: CATALOGUED_NOT_ACQUIRED
+    scientific_status: HOLD
+    training_authorized: false
+
+policy:
+  canonical_target: COES_official_daily_generation_energy
+  target_column: generation_energy_mwh
+  target_unit: MWh/day
+  timezone: America/Lima
+  daily_interval: "[D 00:00, D+1 00:00)"
+  accepted_horizons_days: [1, 3, 7]
+  observation_timestamps: [observed_at, available_at, forecast_origin, target_date]
+  forecast_timestamps: [forecast_issue_at, available_at, valid_time, forecast_origin, target_date]
+  station_links_require_hydrographic_or_documentary_evidence: true
+  nearest_distance_only_is_not_valid: true
+  no_unit_inference_or_automatic_conversion: true
+  partial_days_remain_missing: true
+  training_authorized: false

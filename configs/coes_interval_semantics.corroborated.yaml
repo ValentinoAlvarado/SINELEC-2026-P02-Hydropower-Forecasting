@@ -1,0 +1,66 @@
+# P02 — COES five-partition interval-power candidate contract.
+# This contract authorizes a DERIVED CANDIDATE MWh/day column only.
+# It does NOT authorize Gold, training, point identity, or a physical boundary.
+review_status: CORROBORATED_CANDIDATE
+reviewer: "P02 engineering audit"
+reviewed_at: "2026-12-09T16:00:00-05:00"
+
+parameter_id: "1"
+parameter_label: "Potencia Activa (MW)"
+information_type: "Activa"
+parameter_class: AVERAGE_ACTIVE_POWER_CANDIDATE
+quantity_unit: MW
+
+interval_minutes: 15
+intervals_per_day: 96
+timestamp_timezone: "America/Lima"
+timestamp_timezone_status: CANDIDATE_NOT_VERIFIED
+timestamp_semantics: END_OF_INTERVAL
+timestamp_semantics_status: CANDIDATE_NOT_VERIFIED
+operating_day_rule: "interval_end_minus_15min_calendar_date"
+operating_day_rule_status: CANDIDATE_NOT_VERIFIED
+
+# Source-selection evidence:
+# - the project acquisition path explicitly sets parameter_id=1 and generation_type=1;
+# - source-native CSVs were already stored locally and passed through Notebook 01;
+# - original per-file filter screenshots/export manifests were not preserved alongside
+#   the five partition CSVs, so the selection is corroborated by the project acquisition
+#   contract, not independently re-proven from each raw file's metadata.
+source_selection_status: "CODE_PATH_CONFIRMED_EXPORT_FILTER_MANIFEST_NOT_PRESERVED"
+source_selection_provenance_ref: "scripts/download_coes_hydro_portal.py (ACTIVE_POWER_PARAMETER=1; GENERATION_TYPE_HYDRO=1); configs/coes_sicoes_meter_list.yaml; notebooks/01_raw_bronze_silver.ipynb"
+parameter_evidence_ref: "COES Medidores de Generación portal reconnaissance 2026-12-07: parameter selector Potencia Activa (MW); project download adapter defines parameter_id=1"
+unit_evidence_ref: "Portal selector label Potencia Activa (MW), corroborated by exact source-selection adapter/config; five-partition export metadata does not preserve unit independently"
+interval_statistic_evidence_ref: "docs/evidence/COES_DAILY_ENERGY_PORTAL_RECONNAISSANCE_2026-12-07.md: 118 hydro rows, 96 numeric quarter-hour slots each; 0.25 h × sum(slots) reproduces displayed Total Energía Activa (MWh) within rounding"
+daily_energy_reconciliation_evidence_ref: "docs/evidence/COES_DAILY_ENERGY_PORTAL_RECONNAISSANCE_2026-12-07.md: 118 rows checked; median absolute difference 0.00025 MWh; maximum 0.0035 MWh; 3 rows above 0.002 MWh"
+timestamp_evidence_ref: "COES GET MedidoresGeneracion H1=00:15 through H96=00:00 is a separate API slot contract; the five wide partitions are currently parsed into candidate interval-end timestamps and candidate operating_date_candidate=timestamp-15min; source timezone field itself is not retained"
+regulatory_metering_evidence_ref: "Osinergmin Resolución 173-2024-OS/CD, PR-20 Annex 1 section 6.10.1: active energy delivered/received and 15-minute integration; generator terminals, auxiliary services and SEIN connection point are distinct metering locations"
+empirical_reconciliation:
+  rows_examined: 118
+  rows_with_96_numeric_slots: 118
+  median_abs_difference_mwh: 0.00025
+  max_abs_difference_mwh: 0.0035
+  rows_abs_difference_over_0_002_mwh: 3
+  zero_total_energy_rows: 20
+  zero_interpretation: "RETAINED_NOT_INTERPRETED_AS_OUTAGE_OR_MISSING"
+
+# Boundary and point identity are intentionally unresolved. PR-20 lists multiple
+# valid metering boundaries; these five CSVs do not retain Ptomedicodi per column.
+measurement_boundary: "UNRESOLVED_PER_SERIES: generator terminals vs auxiliary services vs SEIN connection point"
+measurement_boundary_status: UNRESOLVED
+measurement_boundary_evidence_ref: "PR-20 defines the allowed metering locations, but no Ptomedicodi-to-physical-boundary map is present for the five wide CSV partitions"
+temporal_availability_status: NOT_ESTABLISHED
+available_at_policy: "retrieved_at_or_notebook_execution_time_must_not_be_used_as_historical_available_at"
+
+# Output policy
+calculation: "generation_energy_mwh_candidate = 0.25 * sum(96 interval-average MW values)"
+candidate_eligibility: "96 unique regular finite values; retain zero values; negative values remain HOLD; no partial days, filling, interpolation, or prorating"
+entity_identity_status: "HEADER_CANDIDATE_UNTIL_EXACT_FICHA_UNIT_BRIDGE"
+gold_authorized: false
+training_authorized: false
+limitations:
+  - "The portal reconciliation is a 118-row UI reconnaissance on 2026-11-01; it is not a retained original official CSV export with checksum."
+  - "The five wide RAW partitions have local SHA-256 manifests, but their original per-partition portal filter evidence was not retained."
+  - "The 96-slot average-power interpretation is empirically corroborated, not an endpoint-specific metrological certificate for every point."
+  - "America/Lima, end-of-interval labeling, and timestamp-minus-15-minute operating-date assignment remain candidate conventions for the five wide partitions, not verified source metadata."
+  - "Ptomedicodi is not carried by the wide CSV columns; physical point, company, unit, and boundary identity remain unresolved except for separately documented unit-ficha candidate bridges."
+  - "No historical target available_at or revision-vintage policy has been established."

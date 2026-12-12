@@ -1,0 +1,21 @@
+source_id: coes_portal_wide_timestamp_exports
+source_contract: COES_WIDE_TIMESTAMPED_CSV
+inputs:
+  - data/raw/coes/energy_daily/2018-2019.csv
+timestamp_column: fechahora
+expected_interval_minutes: 15
+expected_intervals_per_day: 96
+decimal_separator: "."
+output_dir: data/interim/coes_wide/bronze_2018_2019
+# Export selection used by the repository downloader: hydroelectric + active power.
+# These settings are evidence about the downloader, not embedded metadata in every CSV.
+candidate_generation_type: HIDROELÉCTRICA
+candidate_parameter: Potencia Activa (MW)
+candidate_parameter_code: "1"
+physical_unit: UNVERIFIED_UNTIL_FILE_PROVENANCE_CONFIRMED
+interval_statistic: UNVERIFIED
+timezone: America/Lima_CANDIDATE
+measurement_boundary: UNVERIFIED
+identity_policy: distinct_source_series_per_file_and_column_position
+gold_authorized: false
+training_authorized: false

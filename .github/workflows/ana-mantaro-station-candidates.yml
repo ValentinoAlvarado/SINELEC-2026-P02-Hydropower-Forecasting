@@ -1,0 +1,41 @@
+name: p02-ana-mantaro-station-candidates
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/coes-meter-export-ingestion-gate]
+    paths:
+      - scripts/acquire_ana_mantaro_station_catalog.py
+      - .github/workflows/ana-mantaro-station-candidates.yml
+permissions:
+  contents: read
+jobs:
+  acquire-ana-station-catalogue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install HTTP client
+        run: python -m pip install "requests>=2.32"
+      - name: Acquire public SNIRH Mantaro station catalogue
+        id: acquisition
+        continue-on-error: true
+        run: python scripts/acquire_ana_mantaro_station_catalog.py
+      - name: Upload ANA station catalogue and provenance
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p02-ana-mantaro-station-candidates-${{ github.run_id }}
+          path: |
+            data/raw/ana/**
+            data/manifests/ana/**
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 30
+      - name: Require a verified feature response
+        if: steps.acquisition.outcome != 'success'
+        run: |
+          echo "::error::SNIRH station catalogue acquisition did not validate; inspect the status manifest."
+          exit 1

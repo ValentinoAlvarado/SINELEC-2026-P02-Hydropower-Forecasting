@@ -1,0 +1,18 @@
+.git
+.venv
+venv
+__pycache__
+.pytest_cache
+.ruff_cache
+.ipynb_checkpoints
+.env
+data/raw
+data/interim
+data/processed
+outputs
+*.pyc
+
+# Local COES session credentials; never include them in the image.
+cookie.txt
+cookies.txt
+*.cookie

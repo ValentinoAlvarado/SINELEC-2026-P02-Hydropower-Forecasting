@@ -1,0 +1,20 @@
+{
+  "station_id": "REPLACE_WITH_EXACT_GARUA_STATION_CODE",
+  "station_name": "REPLACE_WITH_OFFICIAL_STATION_NAME",
+  "basin_id": "UNRESOLVED",
+  "variable": "precipitation",
+  "declared_unit": "mm",
+  "declared_frequency": "daily",
+  "source_timezone": "America/Lima",
+  "requested_start": "1981-01-01",
+  "requested_end": "2025-12-31",
+  "date_column": "REPLACE_WITH_EXACT_DATE_COLUMN_FROM_GARUA_CSV",
+  "source_url": "https://observatorio.senamhi.gob.pe/investigadores/",
+  "license_status": "SENAMHI_SOURCE_TERMS_NOT_YET_VERIFIED",
+  "license_name": null,
+  "license_url": null,
+  "terms_reference": "https://observatorio.senamhi.gob.pe/investigadores/interoperabilidad/guia/",
+  "publication_policy_evidence": null,
+  "available_at_field": null,
+  "period_evidence": "Garua CSV event-time field; inspect actual received coverage after download"
+}

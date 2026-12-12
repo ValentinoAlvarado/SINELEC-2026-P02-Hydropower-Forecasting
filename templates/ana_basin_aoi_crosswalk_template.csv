@@ -1,0 +1,2 @@
+source_dataset_id,source_hydrographic_unit_code,source_hydrographic_unit_name,source_object_id,aoi_id,canonical_basin_id,relationship,method,evidence_reference,hydrographic_evidence_reference,crosswalk_id,crosswalk_version,valid_from,valid_to,reviewer,reviewed_at,status,notes
+ana_pfafstetter_hydrographic_units_2008,,,,,,,,,,,,,,,,HOLD,"Map a COES hydrological basin/plant to an ANA Pfafstetter unit only with basin membership, upstream catchment or engineering evidence; never use name/distance alone."

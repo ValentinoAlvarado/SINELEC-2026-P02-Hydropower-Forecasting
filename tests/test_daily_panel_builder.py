@@ -220,6 +220,9 @@ def test_daily_panel_preserves_target_and_covariate_gaps():
     assert report["rows_dropped"] == 0
     assert report["target_imputation_applied"] is False
     assert report["covariate_imputation_applied"] is False
+    assert panel["calendar__day_of_week_sin"].notna().all()
+    assert panel["calendar__day_of_year_cos"].notna().all()
+    assert panel["calendar__is_weekend"].tolist() == [1, 1]
 
 
 def test_unverified_station_crosswalk_is_blocked():

@@ -85,8 +85,17 @@ def main() -> int:
         rows = parse_records(payload)
         raw_name = f"coes_dispatch_lect{LECTCODI}_{cursor}_{chunk_end}.json"
         raw_path = OUTPUT_DIR / raw_name
-        raw_path.write_bytes(payload)
         digest = hashlib.sha256(payload).hexdigest().upper()
+        if raw_path.exists():
+            existing_digest = hashlib.sha256(raw_path.read_bytes()).hexdigest().upper()
+            if existing_digest != digest:
+                raise FileExistsError(
+                    f"Refusing to overwrite different raw dispatch chunk: {raw_path}; "
+                    f"existing_sha256={existing_digest}; incoming_sha256={digest}"
+                )
+        else:
+            with raw_path.open("xb") as stream:
+                stream.write(payload)
         raw_bytes_total += len(payload)
         records_total += len(rows)
 

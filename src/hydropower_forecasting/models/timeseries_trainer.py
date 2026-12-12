@@ -1,9 +1,12 @@
 """Leakage-aware Chronos-2 forecasting for one explicit target profile per run."""
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import json
 import math
+import os
+import sys
 import time
 import uuid
 from datetime import UTC, datetime
@@ -31,6 +34,92 @@ class TimeSeriesExperimentError(ValueError):
     """Scientific or data contract violation."""
 
 
+def _require_cuda(torch_module: Any, model_name: str) -> None:
+    """Fail closed with a model-specific diagnostic when CUDA cannot be queried."""
+    try:
+        cuda = getattr(torch_module, "cuda", None)
+        available = bool(cuda is not None and cuda.is_available())
+        device_count = int(cuda.device_count()) if cuda is not None else 0
+    except (AttributeError, OSError, RuntimeError, TypeError, ValueError) as exc:
+        raise TimeSeriesExperimentError(
+            f"CUDA-only AutoGluon TimeSeries experiment ({model_name}) "
+            f"blocked: CUDA device query failed ({type(exc).__name__}: {exc})."
+        ) from exc
+    if not available or device_count < 1:
+        raise TimeSeriesExperimentError(
+            f"CUDA-only AutoGluon TimeSeries experiment ({model_name}) "
+            "blocked: no CUDA GPU is visible."
+        )
+
+
+def _available_physical_ram_bytes() -> int | None:
+    """Return currently available physical RAM without requiring psutil."""
+    if os.name == "nt":
+        class MEMORYSTATUSEX(ctypes.Structure):
+            _fields_ = [
+                ("dwLength", ctypes.c_ulong),
+                ("dwMemoryLoad", ctypes.c_ulong),
+                ("ullTotalPhys", ctypes.c_ulonglong),
+                ("ullAvailPhys", ctypes.c_ulonglong),
+                ("ullTotalPageFile", ctypes.c_ulonglong),
+                ("ullAvailPageFile", ctypes.c_ulonglong),
+                ("ullTotalVirtual", ctypes.c_ulonglong),
+                ("ullAvailVirtual", ctypes.c_ulonglong),
+                ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+            ]
+
+        status = MEMORYSTATUSEX()
+        status.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            return int(status.ullAvailPhys)
+    try:
+        available_pages = os.sysconf("SC_AVPHYS_PAGES")
+        page_size = os.sysconf("SC_PAGE_SIZE")
+        return int(available_pages * page_size)
+    except (AttributeError, OSError, ValueError):
+        return None
+
+
+def sha256_file(path: str | Path) -> str:
+    """Compute a SHA-256 digest with bounded memory use."""
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _persist_run_failure(
+    output_dir: Path,
+    context: dict[str, Any],
+    phase: str,
+    error: BaseException,
+) -> Path:
+    """Persist a run failure manifest for an attempted AutoGluon stage."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    manifest = {
+        **context,
+        "status": "FAILED",
+        "failure_phase": phase,
+        "error_type": type(error).__name__,
+        "error_message": str(error)[:4000],
+        "failed_at_utc": datetime.now(UTC).isoformat(),
+        "metrics": None,
+        "artifacts": [
+            name for name in ("predictor/", "holdout_forecasts.csv", "autogluon_leaderboard.csv")
+            if (output_dir / name.rstrip("/")).exists()
+        ],
+    }
+    manifest_path = output_dir / "run_manifest.json"
+    temporary_path = output_dir / "run_manifest.json.tmp"
+    temporary_path.write_text(
+        json.dumps(manifest, indent=2, ensure_ascii=False, default=str) + "\n",
+        encoding="utf-8",
+    )
+    temporary_path.replace(manifest_path)
+    return manifest_path
+
+
 def load_config(path: str | Path) -> dict[str, Any]:
     """Load an experiment YAML mapping."""
     config_path = Path(path)
@@ -54,6 +143,213 @@ def _frequency_delta(frequency: str) -> pd.Timedelta:
     if nanos <= 0:
         raise TimeSeriesExperimentError("Target frequency must be positive.")
     return pd.Timedelta(nanos, unit="ns")
+
+
+def _resolve_model_hyperparameters(
+    model_config: dict[str, Any],
+    model_name: str,
+) -> dict[str, list[dict[str, Any]]]:
+    """Validate explicit AutoGluon candidate variants for one model family.
+
+    AutoGluon accepts either one hyperparameter mapping or a list of mappings
+    per model family. Candidate variants are intentionally explicit and named;
+    uncontrolled search spaces are not enabled in this CUDA-only experiment.
+    """
+    raw = model_config.get("hyperparameters", {})
+    if not isinstance(raw, dict):
+        raise TimeSeriesExperimentError("model.hyperparameters must be a mapping.")
+    if raw and set(raw) != {model_name}:
+        raise TimeSeriesExperimentError(
+            "Each P02 profile must configure exactly the model named in model.model."
+        )
+
+    candidate_spec = raw.get(model_name, {})
+    if isinstance(candidate_spec, dict):
+        candidates = [dict(candidate_spec)]
+    elif (
+        isinstance(candidate_spec, list)
+        and candidate_spec
+        and all(isinstance(item, dict) for item in candidate_spec)
+    ):
+        candidates = [dict(item) for item in candidate_spec]
+    else:
+        raise TimeSeriesExperimentError(
+            f"Hyperparameters for {model_name} must be a mapping or a non-empty list "
+            "of mappings."
+        )
+
+    suffixes: list[str] = []
+    for index, candidate in enumerate(candidates, start=1):
+        ag_args = candidate.get("ag_args", {})
+        if not isinstance(ag_args, dict):
+            raise TimeSeriesExperimentError(
+                f"{model_name} candidate {index} ag_args must be a mapping."
+            )
+        suffix = str(ag_args.get("name_suffix", "")).strip()
+        if len(candidates) > 1 and not suffix:
+            raise TimeSeriesExperimentError(
+                f"{model_name} candidate {index} requires a unique ag_args.name_suffix."
+            )
+        if suffix:
+            suffixes.append(suffix.casefold())
+
+        if model_name == "Chronos2":
+            if candidate.get("device") != "cuda":
+                raise TimeSeriesExperimentError(
+                    f"Chronos2 candidate {index} must explicitly use device=cuda."
+                )
+            if candidate.get("fine_tune", False):
+                mode = str(candidate.get("fine_tune_mode", "lora")).casefold()
+                if mode not in {"lora", "full"}:
+                    raise TimeSeriesExperimentError(
+                        f"Chronos2 candidate {index} has unsupported fine_tune_mode={mode!r}."
+                    )
+                for parameter in ("fine_tune_steps", "fine_tune_batch_size"):
+                    value = candidate.get(parameter, 1000 if parameter.endswith("steps") else 32)
+                    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+                        raise TimeSeriesExperimentError(
+                            f"Chronos2 candidate {index} {parameter} must be a positive integer."
+                        )
+        elif model_name == "TemporalFusionTransformer":
+            trainer_kwargs = candidate.get("trainer_kwargs")
+            if not isinstance(trainer_kwargs, dict):
+                raise TimeSeriesExperimentError(
+                    f"TemporalFusionTransformer candidate {index} must configure "
+                    "trainer_kwargs for CUDA."
+                )
+            if (
+                trainer_kwargs.get("accelerator") != "gpu"
+                or int(trainer_kwargs.get("devices", 0)) != 1
+            ):
+                raise TimeSeriesExperimentError(
+                    f"TemporalFusionTransformer candidate {index} must use exactly one CUDA GPU."
+                )
+            for parameter in ("max_epochs", "batch_size", "num_heads", "hidden_dim"):
+                if parameter in candidate:
+                    value = candidate[parameter]
+                    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+                        raise TimeSeriesExperimentError(
+                            f"TemporalFusionTransformer candidate {index} "
+                            f"{parameter} must be a positive integer."
+                        )
+
+    if len(suffixes) != len(set(suffixes)):
+        raise TimeSeriesExperimentError(
+            f"{model_name} candidate ag_args.name_suffix values must be unique."
+        )
+    return {model_name: candidates}
+
+
+def _apply_chronos_finetuning_eligibility(
+    model_name: str,
+    hyperparameters: dict[str, list[dict[str, Any]]],
+    training_frame: pd.DataFrame,
+    prediction_length: int,
+    policy: dict[str, Any],
+    *,
+    entity_column: str = ID_COLUMN,
+) -> tuple[dict[str, list[dict[str, Any]]], dict[str, Any]]:
+    """Skip Chronos-2 fine-tuning when the panel is too small for stable adaptation.
+
+    AutoGluon recommends fine-tuning Chronos-2 only when there are more than
+    100 series and the median history is longer than 3 * prediction_length.
+    The zero-shot candidate remains active when either condition is unmet.
+    """
+    candidates = list(hyperparameters.get(model_name, []))
+    fine_tuned = [
+        candidate for candidate in candidates if bool(candidate.get("fine_tune", False))
+    ]
+    if model_name != "Chronos2" or not fine_tuned:
+        return hyperparameters, {
+            "status": "NOT_APPLICABLE",
+            "configured_candidate_count": len(candidates),
+            "active_candidate_count": len(candidates),
+            "skipped_candidates": [],
+        }
+    if not isinstance(policy, dict):
+        raise TimeSeriesExperimentError("model.fine_tuning_eligibility must be a mapping.")
+    if not policy.get("enabled", True):
+        return hyperparameters, {
+            "status": "DISABLED_BY_CONFIGURATION",
+            "configured_candidate_count": len(candidates),
+            "active_candidate_count": len(candidates),
+            "skipped_candidates": [],
+        }
+    if entity_column not in training_frame:
+        raise TimeSeriesExperimentError(
+            f"Fine-tuning eligibility requires the {entity_column!r} column."
+        )
+
+    minimum_items = policy.get("minimum_item_count_exclusive", 100)
+    history_multiple = policy.get("minimum_median_history_multiple", 3)
+    if (
+        not isinstance(minimum_items, int)
+        or isinstance(minimum_items, bool)
+        or minimum_items < 1
+    ):
+        raise TimeSeriesExperimentError(
+            "fine_tuning_eligibility.minimum_item_count_exclusive must be a positive integer."
+        )
+    try:
+        history_multiple = float(history_multiple)
+    except (TypeError, ValueError) as exc:
+        raise TimeSeriesExperimentError(
+            "fine_tuning_eligibility.minimum_median_history_multiple must be positive."
+        ) from exc
+    if not math.isfinite(history_multiple) or history_multiple <= 0:
+        raise TimeSeriesExperimentError(
+            "fine_tuning_eligibility.minimum_median_history_multiple must be positive."
+        )
+
+    counts = training_frame.groupby(entity_column, sort=False).size()
+    series_count = int(counts.size)
+    median_history = float(counts.median()) if not counts.empty else 0.0
+    minimum_history_steps = history_multiple * prediction_length
+    enough_series = series_count > minimum_items
+    enough_history = median_history > minimum_history_steps
+    reasons = []
+    if not enough_series:
+        reasons.append(f"series_count_not_above_{minimum_items}")
+    if not enough_history:
+        reasons.append(f"median_history_not_above_{minimum_history_steps:g}_steps")
+
+    if enough_series and enough_history:
+        return hyperparameters, {
+            "status": "ELIGIBLE",
+            "series_count": series_count,
+            "median_history_steps": median_history,
+            "minimum_item_count_exclusive": minimum_items,
+            "minimum_median_history_steps_exclusive": minimum_history_steps,
+            "configured_candidate_count": len(candidates),
+            "active_candidate_count": len(candidates),
+            "skipped_candidates": [],
+        }
+
+    skipped = []
+    active = []
+    for index, candidate in enumerate(candidates, start=1):
+        if candidate.get("fine_tune", False):
+            suffix = candidate.get("ag_args", {}).get("name_suffix")
+            skipped.append({
+                "candidate": str(suffix or f"{model_name}_{index}"),
+                "reason": reasons,
+            })
+        else:
+            active.append(candidate)
+    if not active:
+        raise TimeSeriesExperimentError(
+            "Chronos-2 fine-tuning is ineligible and no zero-shot candidate remains."
+        )
+    return {**hyperparameters, model_name: active}, {
+        "status": "FINE_TUNING_SKIPPED_INSUFFICIENT_DATA",
+        "series_count": series_count,
+        "median_history_steps": median_history,
+        "minimum_item_count_exclusive": minimum_items,
+        "minimum_median_history_steps_exclusive": minimum_history_steps,
+        "configured_candidate_count": len(candidates),
+        "active_candidate_count": len(active),
+        "skipped_candidates": skipped,
+    }
 
 
 def _require_aware_timestamps(frame: pd.DataFrame, columns: list[str]) -> None:
@@ -119,6 +415,32 @@ def _static_known_source_columns(static_spec: dict[str, Any]) -> list[str]:
     return list(dict.fromkeys(columns))
 
 
+def _past_covariate_provenance_columns(
+    frame: pd.DataFrame,
+    feature: str,
+) -> tuple[str | None, str | None]:
+    """Resolve provenance columns from either the legacy source or long-panel schema.
+
+    daily_external_panel emits one observed_at/available_at pair per feature.
+    Older panels carry one event_time/available_at pair per source prefix.
+    """
+    source_id = feature.split("__", 1)[0]
+    event_candidates = (
+        f"{feature}__observed_at",
+        f"{feature}__event_time",
+        f"{source_id}__event_time",
+    )
+    available_candidates = (
+        f"{feature}__available_at",
+        f"{source_id}__available_at",
+    )
+    event_column = next((name for name in event_candidates if name in frame.columns), None)
+    available_column = next(
+        (name for name in available_candidates if name in frame.columns), None
+    )
+    return event_column, available_column
+
+
 def _static_known_feature_names(static_spec: dict[str, Any]) -> list[str]:
     if not static_spec:
         return []
@@ -136,6 +458,8 @@ def _expand_static_known_features(
     entity_column: str = ID_COLUMN,
     timestamp_column: str = "interval_start",
     timezone: str = "America/Lima",
+    *,
+    emit_features: bool = True,
 ) -> tuple[pd.DataFrame, list[str]]:
     """Time-expand verified, vintage-valid plant metadata into known numeric covariates.
 
@@ -248,6 +572,9 @@ def _expand_static_known_features(
             "Plant metadata validity does not cover every historical/future timestamp."
         )
 
+    if not emit_features:
+        return result, []
+
     for level in levels:
         result[f"plant_regulation_regime__{level}"] = regime.eq(level).astype(float)
     for column in static_spec.get("numeric_columns", []):
@@ -262,6 +589,106 @@ def _expand_static_known_features(
             )
         result[f"plant_static__{column}"] = numeric.astype(float)
     return result, _static_known_feature_names(static_spec)
+
+
+def _build_native_static_feature_table(
+    frame: pd.DataFrame,
+    static_spec: dict[str, Any],
+    *,
+    entity_column: str = ID_COLUMN,
+) -> pd.DataFrame:
+    """Build AutoGluon native static_features, one verified row per item_id.
+
+    Required technical attributes are never imputed. Optional attributes are
+    included only when complete and constant within every entity.
+    """
+    regime_column = str(static_spec.get("regulation_regime_column", "regulation_regime"))
+    required_numeric = [str(value) for value in static_spec.get("numeric_columns", [])]
+    required_categories = [regime_column]
+    declared_optional_numeric = [
+        str(value) for value in static_spec.get("optional_numeric_columns", [])
+    ]
+    declared_optional_categories = [
+        str(value) for value in static_spec.get("optional_categorical_columns", [])
+    ]
+    optional_numeric = [
+        column for column in declared_optional_numeric if column in frame.columns
+    ]
+    optional_categories = [
+        column for column in declared_optional_categories if column in frame.columns
+    ]
+
+    for column in [*required_categories, *required_numeric]:
+        if column not in frame:
+            raise TimeSeriesExperimentError(
+                f"Native static feature source column is missing: {column!r}."
+            )
+        if frame[column].isna().any():
+            raise TimeSeriesExperimentError(
+                f"Required native static feature {column!r} contains missing values."
+            )
+
+    selected_categories = list(required_categories)
+    selected_numeric = list(required_numeric)
+    skipped_optional: dict[str, str] = {
+        column: "NOT_PRESENT_IN_TRAINING_PANEL"
+        for column in declared_optional_categories + declared_optional_numeric
+        if column not in frame.columns
+    }
+    for column in optional_categories + optional_numeric:
+        values = frame[column]
+        if values.isna().any():
+            skipped_optional[column] = "INCOMPLETE_OPTIONAL_STATIC_NOT_IMPUTED"
+            continue
+        if frame.groupby(entity_column, sort=False)[column].nunique(dropna=False).gt(1).any():
+            skipped_optional[column] = "CHANGES_WITHIN_ENTITY_REQUIRES_VALIDITY_EPOCH"
+            continue
+        if column in optional_categories:
+            selected_categories.append(column)
+        else:
+            selected_numeric.append(column)
+
+    selected = list(dict.fromkeys([*selected_categories, *selected_numeric]))
+    missing = set([entity_column, *selected]) - set(frame.columns)
+    if missing:
+        raise TimeSeriesExperimentError(
+            f"Native static feature table is missing columns: {sorted(missing)}."
+        )
+    changing = [
+        column for column in selected
+        if frame.groupby(entity_column, sort=False)[column].nunique(dropna=False).gt(1).any()
+    ]
+    if changing:
+        raise TimeSeriesExperimentError(
+            "Native static features must be constant within each item_id; "
+            f"split entities into validity epochs: {changing}."
+        )
+
+    static = (
+        frame[[entity_column, *selected]]
+        .drop_duplicates(subset=[entity_column])
+        .rename(columns={entity_column: "item_id"})
+        .sort_values("item_id")
+        .reset_index(drop=True)
+    )
+    for column in selected_categories:
+        static[f"static__{column}"] = (
+            static.pop(column).astype("string").str.strip().astype("category")
+        )
+    for column in selected_numeric:
+        numeric = pd.to_numeric(static.pop(column), errors="coerce")
+        values = numeric.to_numpy(dtype=float)
+        if numeric.isna().any() or not np.isfinite(values).all() or (values <= 0).any():
+            raise TimeSeriesExperimentError(
+                f"Native static numeric feature {column!r} must be finite and positive."
+            )
+        static[f"static__{column}"] = numeric.astype(float)
+
+    static.attrs["skipped_optional_features"] = skipped_optional
+    static.attrs["static_feature_columns"] = [
+        column for column in static.columns if column != "item_id"
+    ]
+    return static
 
 
 def quality_control_panel(
@@ -411,13 +838,23 @@ def quality_control_panel(
 
     if static_spec:
         try:
+            delivery_mode = str(
+                static_spec.get("delivery_mode", "time_expanded_known")
+            )
+            if delivery_mode not in {"time_expanded_known", "native_static"}:
+                raise TimeSeriesExperimentError(
+                    "static_metadata.delivery_mode must be time_expanded_known or native_static."
+                )
             _, static_feature_names = _expand_static_known_features(
                 data,
                 static_spec,
                 entity_column=ID_COLUMN,
                 timestamp_column=timestamp,
                 timezone=timezone,
+                emit_features=delivery_mode == "time_expanded_known",
             )
+            if delivery_mode == "native_static":
+                _build_native_static_feature_table(data, static_spec, entity_column=ID_COLUMN)
             report["checks"]["static_regulation_metadata"] = {
                 "status": "PASS",
                 "regulation_regime_levels": static_spec.get("regulation_regime_levels", []),
@@ -637,40 +1074,52 @@ def quality_control_panel(
     if selected_missing.any():
         report["blocking_issues"].append("selected_past_covariate_missingness_blocks_training")
 
-    source_prefixes = sorted({feature.split("__", 1)[0] for feature in past_features})
     source_quality: dict[str, Any] = {}
-    for source_id in source_prefixes:
-        event_column = f"{source_id}__event_time"
-        available_column = f"{source_id}__available_at"
-        if event_column not in data or available_column not in data:
-            report["blocking_issues"].append(f"missing_source_provenance_columns:{source_id}")
+    for feature in past_features:
+        event_column, available_column = _past_covariate_provenance_columns(data, feature)
+        if event_column is None or available_column is None:
+            report["blocking_issues"].append(
+                f"missing_source_provenance_columns:{feature}"
+            )
             continue
-        source_features = [c for c in past_features if c.startswith(source_id + "__")]
-        has_value = data[source_features].notna().any(axis=1)
+        has_value = data[feature].notna()
+        if not has_value.any():
+            source_quality[feature] = {
+                "rows_with_values": 0,
+                "missing_provenance_rows": 0,
+                "future_event_time_rows": 0,
+                "late_publication_rows": 0,
+                "event_time_column": event_column,
+                "available_at_column": available_column,
+            }
+            continue
         try:
-            for column in (event_column, available_column):
-                values = data.loc[has_value, column].dropna()
-                if not all(pd.Timestamp(value).tzinfo is not None for value in values):
-                    raise ValueError(f"{column} contains timezone-naive values")
+            _require_aware_timestamps(
+                data.loc[has_value], [event_column, available_column]
+            )
             event_time = pd.to_datetime(data[event_column], utc=True, errors="coerce")
             available_at = pd.to_datetime(data[available_column], utc=True, errors="coerce")
-        except (TypeError, ValueError) as exc:
-            report["blocking_issues"].append(f"invalid_source_provenance:{source_id}:{exc}")
+        except (TypeError, ValueError, TimeSeriesExperimentError) as exc:
+            report["blocking_issues"].append(
+                f"invalid_source_provenance:{feature}:{exc}"
+            )
             continue
         missing_provenance = has_value & (event_time.isna() | available_at.isna())
         future_event = has_value & event_time.notna() & event_time.gt(data[origin_col])
         late_publication = has_value & available_at.notna() & available_at.gt(data[origin_col])
         if missing_provenance.any():
-            report["blocking_issues"].append(f"missing_source_provenance:{source_id}")
+            report["blocking_issues"].append(f"missing_source_provenance:{feature}")
         if future_event.any():
-            report["blocking_issues"].append(f"future_event_time:{source_id}")
+            report["blocking_issues"].append(f"future_event_time:{feature}")
         if late_publication.any():
-            report["blocking_issues"].append(f"late_available_at:{source_id}")
-        source_quality[source_id] = {
+            report["blocking_issues"].append(f"late_available_at:{feature}")
+        source_quality[feature] = {
             "rows_with_values": int(has_value.sum()),
             "missing_provenance_rows": int(missing_provenance.sum()),
             "future_event_time_rows": int(future_event.sum()),
             "late_publication_rows": int(late_publication.sum()),
+            "event_time_column": event_column,
+            "available_at_column": available_column,
         }
 
     report["source_provenance_quality"] = source_quality
@@ -804,6 +1253,22 @@ OPTIONAL_HORIZON_SUPPORT_ERROR_TOKENS = (
 )
 
 
+def aggregate_required_horizon_statuses(results: list[dict[str, Any]]) -> str:
+    """Aggregate required-horizon outcomes without hiding scientific or runtime blockers."""
+    if not results:
+        raise TimeSeriesExperimentError("At least one required horizon result is required.")
+    statuses = [str(item.get("status", "BLOCKED")).upper() for item in results]
+    if all(status == "COMPLETED" for status in statuses):
+        return "COMPLETED"
+    if any(status == "FAIL" for status in statuses):
+        return "FAIL"
+    if any(status == "BLOCKED" for status in statuses):
+        return "BLOCKED"
+    if any(status == "HOLD" for status in statuses):
+        return "HOLD"
+    return "BLOCKED"
+
+
 def is_common_horizon_support_error(error: BaseException) -> bool:
     """Return whether a longer common evaluation window is unsupported by the panel."""
     message = str(error)
@@ -894,9 +1359,12 @@ def validate_experiment_frame(
     model_config = config.get("model", {})
     if model_config.get("engine") != "AutoGluon-TimeSeries":
         raise TimeSeriesExperimentError("This runner supports AutoGluon-TimeSeries only.")
-    if model_config.get("model") != "Chronos2":
+    model_name = str(model_config.get("model", "Chronos2"))
+    supported_models = {"Chronos2", "TemporalFusionTransformer"}
+    if model_name not in supported_models:
         raise TimeSeriesExperimentError(
-            "Chronos2 is required because this experiment uses past-only and known-future covariates."
+            f"Unsupported model {model_name!r}; supported P02 model profiles are "
+            f"{sorted(supported_models)}."
         )
     if str(model_config.get("frequency", "")) != frequency:
         raise TimeSeriesExperimentError("model.frequency must equal project.target_frequency.")
@@ -909,10 +1377,24 @@ def validate_experiment_frame(
     known_config = covariates.get("known", {})
     known_features = list(known_config.get("deterministic", []))
     static_spec = known_config.get("static_metadata", {})
+    static_delivery_mode = str(
+        static_spec.get("delivery_mode", "time_expanded_known")
+    ) if static_spec else "none"
+    if model_name == "Chronos2" and static_delivery_mode not in {"none", "time_expanded_known"}:
+        raise TimeSeriesExperimentError(
+            "Chronos2 P02 profile requires time_expanded_known static delivery; "
+            "Chronos2 does not consume AutoGluon native static_features."
+        )
+    if model_name == "TemporalFusionTransformer" and static_delivery_mode not in {"none", "native_static"}:
+        raise TimeSeriesExperimentError(
+            "TemporalFusionTransformer P02 profile requires native_static delivery when "
+            "technical-sheet static metadata is configured."
+        )
     static_source_columns = _static_known_source_columns(static_spec)
     external_known = list(known_config.get("external_selected", []))
-    if not past_features:
-        raise TimeSeriesExperimentError("At least one selected past covariate is required.")
+    # Target history is already part of the AutoGluon TimeSeries item series.
+    # External past covariates are optional and are enabled only after their
+    # source identity, unit, crosswalk and as-of availability have been approved.
     if not known_features:
         raise TimeSeriesExperimentError("At least one deterministic known covariate is required.")
     if external_known:
@@ -995,34 +1477,39 @@ def validate_experiment_frame(
                 f"Entity {entity!r} has {len(group)} rows; at least {3*horizon} are required."
             )
 
-    source_prefixes = sorted({feature.split("__", 1)[0] for feature in past_features})
-    for source_id in source_prefixes:
-        event_column = f"{source_id}__event_time"
-        available_column = f"{source_id}__available_at"
-        _require_aware_timestamps(data, [event_column, available_column])
+    for feature in past_features:
+        event_column, available_column = _past_covariate_provenance_columns(data, feature)
+        if event_column is None or available_column is None:
+            raise TimeSeriesExperimentError(
+                f"{feature}: selected past covariate requires per-feature observed_at/"
+                "available_at or legacy source event_time/available_at provenance."
+            )
+        source_values_present = data[feature].notna()
+        if not source_values_present.any():
+            continue
+        subset = data.loc[source_values_present]
+        _require_aware_timestamps(subset, [event_column, available_column])
         event_time = pd.to_datetime(data[event_column], utc=True, errors="coerce")
         available_at = pd.to_datetime(data[available_column], utc=True, errors="coerce")
-        source_features = [c for c in past_features if c.startswith(source_id + "__")]
-        source_values_present = data[source_features].notna().any(axis=1)
         if event_time.loc[source_values_present].isna().any() or available_at.loc[
             source_values_present
         ].isna().any():
             raise TimeSeriesExperimentError(
-                f"{source_id}: a selected past value has no event_time/available_at provenance."
+                f"{feature}: a selected past value has no observed_at/available_at provenance."
             )
         if (
             available_at.loc[source_values_present]
             > data.loc[source_values_present, forecast_origin_column]
         ).any():
             raise TimeSeriesExperimentError(
-                f"{source_id}: a selected past covariate was published after its forecast_origin."
+                f"{feature}: a selected past covariate was published after its forecast_origin."
             )
         if (
             event_time.loc[source_values_present]
             > data.loc[source_values_present, forecast_origin_column]
         ).any():
             raise TimeSeriesExperimentError(
-                f"{source_id}: a selected past covariate has event_time after forecast_origin."
+                f"{feature}: a selected past covariate has event_time after forecast_origin."
             )
 
     for column in past_features:
@@ -1045,7 +1532,10 @@ def validate_experiment_frame(
         entity_column=ID_COLUMN,
         timestamp_column=timestamp_column,
         timezone=str(config.get("project", {}).get("timezone", "America/Lima")),
+        emit_features=static_delivery_mode == "time_expanded_known",
     )
+    if static_delivery_mode == "native_static":
+        _build_native_static_feature_table(data, static_spec, entity_column=ID_COLUMN)
     known_features.extend(static_feature_names)
     missing_known = set(known_features) - set(data.columns)
     if missing_known:
@@ -1166,8 +1656,10 @@ def run_experiment(
     config_path: str | Path,
     prediction_length_steps: int | None = None,
     anchor_horizon_steps: int | None = None,
+    *,
+    force: bool = False,
 ) -> dict[str, Any]:
-    """Fit one Chronos-2 target profile with a common-origin chronological holdout."""
+    """Fit one AutoGluon-TimeSeries profile with a common-origin chronological holdout."""
     started = time.monotonic()
     config_path = Path(config_path).resolve()
     config = load_config(config_path)
@@ -1336,6 +1828,43 @@ def run_experiment(
                 f"minimum_training_steps={minimum_history}."
             )
 
+    output_root = (
+        project_root / config.get("output_dir", f"outputs/autogluon_{target}")
+    ).resolve()
+    config_sha256 = sha256_file(config_path)
+    data_sha256 = sha256_file(dataset_path)
+    model_name = str(config["model"].get("model", "Chronos2"))
+
+    if not force and output_root.is_dir():
+        reusable_manifests = sorted(
+            output_root.glob("*/run_manifest.json"),
+            key=lambda item: item.stat().st_mtime,
+            reverse=True,
+        )
+        for reusable_path in reusable_manifests:
+            try:
+                previous = json.loads(reusable_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            predictor_dir = reusable_path.parent / "predictor"
+            if (
+                previous.get("status") == "COMPLETED"
+                and previous.get("model") == model_name
+                and previous.get("prediction_length_steps") == horizon
+                and previous.get("config_sha256") == config_sha256
+                and previous.get("data_sha256") == data_sha256
+                and predictor_dir.is_dir()
+                and any(predictor_dir.iterdir())
+                and (reusable_path.parent / "holdout_forecasts.csv").is_file()
+            ):
+                return {
+                    **previous,
+                    "status": "COMPLETED",
+                    "reused_completed_run": True,
+                    "training_performed": False,
+                    "reused_manifest": str(reusable_path),
+                }
+
     try:
         import torch
         from autogluon.timeseries import TimeSeriesDataFrame, TimeSeriesPredictor
@@ -1343,9 +1872,35 @@ def run_experiment(
         raise TimeSeriesExperimentError(
             "AutoGluon-TimeSeries is missing. Install the autogluon-timeseries extra."
         ) from exc
-    if not torch.cuda.is_available() or torch.cuda.device_count() < 1:
+    _require_cuda(torch, model_name)
+
+    runtime_config = config.get("runtime", {})
+    minimum_free_ram = float(runtime_config.get("minimum_free_ram_gib", 2.5))
+    available_ram = _available_physical_ram_bytes()
+    if available_ram is None:
         raise TimeSeriesExperimentError(
-            "CUDA-only Chronos2 experiment blocked: no CUDA GPU is visible."
+            "AutoGluon training blocked before fit: available system RAM could not be measured."
+        )
+    if available_ram < minimum_free_ram * 1024**3:
+        raise TimeSeriesExperimentError(
+            "AutoGluon training blocked before fit: only "
+            f"{available_ram / 1024**3:.2f} GiB RAM is free; "
+            f"minimum configured is {minimum_free_ram:.2f} GiB."
+        )
+    minimum_free_vram = float(runtime_config.get("minimum_free_vram_gib", 1.5))
+    try:
+        free_vram_bytes, total_vram_bytes = torch.cuda.mem_get_info(0)
+    except (OSError, RuntimeError) as exc:
+        raise TimeSeriesExperimentError(
+            "AutoGluon training blocked before fit: CUDA VRAM availability query failed "
+            f"({type(exc).__name__}: {exc})."
+        ) from exc
+    if free_vram_bytes < minimum_free_vram * 1024**3:
+        raise TimeSeriesExperimentError(
+            "AutoGluon training blocked before fit: only "
+            f"{free_vram_bytes / 1024**3:.2f} GiB VRAM is free out of "
+            f"{total_vram_bytes / 1024**3:.2f} GiB; minimum configured is "
+            f"{minimum_free_vram:.2f} GiB."
         )
 
     train_model = train[
@@ -1353,178 +1908,291 @@ def run_experiment(
     ].copy()
     train_model = train_model.rename(columns={timestamp_column: AG_TIME_COLUMN})
     train_model[AG_TIME_COLUMN] = _to_ag_timestamp(train_model[AG_TIME_COLUMN])
+    native_static_features = None
+    static_delivery_mode = str(static_spec.get("delivery_mode", "time_expanded_known")) if static_spec else "none"
+    if static_spec and static_delivery_mode == "native_static":
+        native_static_features = _build_native_static_feature_table(
+            data, static_spec, entity_column=ID_COLUMN
+        )
     train_ts = TimeSeriesDataFrame.from_data_frame(
         train_model,
         id_column=ID_COLUMN,
         timestamp_column=AG_TIME_COLUMN,
+        static_features_df=native_static_features,
     )
 
-    output_root = (
-        project_root / config.get("output_dir", f"outputs/autogluon_{target}")
-    ).resolve()
     run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ") + "_" + uuid.uuid4().hex[:8]
     output = output_root / run_id
     model_path = output / "predictor"
     output.mkdir(parents=True, exist_ok=False)
 
-    hyperparameters = config["model"].get("hyperparameters", {})
-    if set(hyperparameters) != {"Chronos2"}:
-        raise TimeSeriesExperimentError("Exactly one Chronos2 model must be selected.")
-    if hyperparameters["Chronos2"].get("device") != "cuda":
-        raise TimeSeriesExperimentError("Chronos2 must be explicitly configured with device=cuda.")
-
-    predictor = TimeSeriesPredictor(
-        target=target,
-        prediction_length=horizon,
-        freq=frequency,
-        path=str(model_path),
-        eval_metric="WQL",
-        quantile_levels=quantiles,
-        known_covariates_names=known_features,
-        verbosity=2,
-    )
-
-    torch.cuda.synchronize()
-    allocated_before = int(torch.cuda.memory_allocated())
-    torch.cuda.reset_peak_memory_stats()
-    predictor.fit(
-        train_data=train_ts,
-        presets=config["model"].get("presets", "medium_quality"),
-        time_limit=int(config["model"].get("time_limit_seconds", 1800)),
-        hyperparameters=hyperparameters,
-        enable_ensemble=False,
-        random_seed=int(config.get("seed", 20261205)),
-    )
-    fitted_models = list(predictor.model_names())
-    if not predictor.is_fit or not any("Chronos2" in name for name in fitted_models):
-        raise TimeSeriesExperimentError(
-            f"AutoGluon did not fit Chronos2; fitted_models={fitted_models!r}."
-        )
-
-    future_template = predictor.make_future_data_frame(train_ts)
-    future_frame = (
-        future_template.reset_index()
-        if isinstance(future_template.index, pd.MultiIndex)
-        else future_template.copy()
-    )
-    if not {AG_ID_COLUMN, AG_TIME_COLUMN}.issubset(future_frame.columns):
-        raise TimeSeriesExperimentError(
-            "AutoGluon future template lacks item_id/timestamp columns."
-        )
-    future_frame = _calendar_features(
-        future_frame,
-        AG_TIME_COLUMN,
-        str(config.get("project", {}).get("timezone", "America/Lima")),
-    )
-    if static_spec:
-        static_lookup = (
-            data[[ID_COLUMN, *static_source_columns]]
-            .drop_duplicates(subset=[ID_COLUMN])
-            .rename(columns={ID_COLUMN: AG_ID_COLUMN})
-        )
-        static_lookup[AG_ID_COLUMN] = static_lookup[AG_ID_COLUMN].astype("string")
-        future_frame[AG_ID_COLUMN] = future_frame[AG_ID_COLUMN].astype("string")
-        future_frame = future_frame.merge(
-            static_lookup,
-            on=AG_ID_COLUMN,
-            how="left",
-            validate="many_to_one",
-        )
-        if future_frame[static_source_columns].isna().any().any():
-            raise TimeSeriesExperimentError(
-                "Static regulation metadata is missing for at least one future entity."
-            )
-        future_frame, future_static_names = _expand_static_known_features(
-            future_frame,
-            static_spec,
-            entity_column=AG_ID_COLUMN,
-            timestamp_column=AG_TIME_COLUMN,
-            timezone=str(config.get("project", {}).get("timezone", "America/Lima")),
-        )
-        expected_static_names = _static_known_feature_names(static_spec)
-        if future_static_names != expected_static_names or not set(
-            future_static_names
-        ).issubset(known_features):
-            raise TimeSeriesExperimentError(
-                "Future regulation known-covariate schema does not match training."
-            )
-    missing_future = set(known_features) - set(future_frame.columns)
-    if missing_future:
-        raise TimeSeriesExperimentError(
-            f"Future known-covariate frame is incomplete: {sorted(missing_future)}"
-        )
-
-    expected_test = test[[ID_COLUMN, timestamp_column]].rename(
-        columns={ID_COLUMN: AG_ID_COLUMN, timestamp_column: AG_TIME_COLUMN}
-    ).copy()
-    expected_test[AG_TIME_COLUMN] = _to_ag_timestamp(expected_test[AG_TIME_COLUMN])
-    expected_keys = {
-        (str(item_id), pd.Timestamp(timestamp))
-        for item_id, timestamp in expected_test[
-            [AG_ID_COLUMN, AG_TIME_COLUMN]
-        ].itertuples(index=False, name=None)
-    }
-    actual_keys = {
-        (str(item_id), pd.Timestamp(timestamp))
-        for item_id, timestamp in future_frame[
-            [AG_ID_COLUMN, AG_TIME_COLUMN]
-        ].itertuples(index=False, name=None)
-    }
-    if expected_keys != actual_keys:
-        raise TimeSeriesExperimentError(
-            "AutoGluon future timestamps do not exactly match the reserved test horizon."
-        )
-
-    known_ts = TimeSeriesDataFrame.from_data_frame(
-        future_frame[[AG_ID_COLUMN, AG_TIME_COLUMN, *known_features]],
-        id_column=AG_ID_COLUMN,
-        timestamp_column=AG_TIME_COLUMN,
-    )
-    forecasts = predictor.predict(
-        train_ts,
-        known_covariates=known_ts,
-        model="Chronos2",
-    ).reset_index()
-    forecasts = forecasts.rename(columns={
-        AG_ID_COLUMN: ID_COLUMN,
-        AG_TIME_COLUMN: timestamp_column,
-    })
-
-    actual = test[[ID_COLUMN, timestamp_column, target]].copy()
-    actual[timestamp_column] = _to_ag_timestamp(actual[timestamp_column])
-    predictions = actual.merge(
-        forecasts,
-        on=[ID_COLUMN, timestamp_column],
-        how="inner",
-        validate="one_to_one",
-    )
-    if len(predictions) != len(actual):
-        raise TimeSeriesExperimentError(
-            "Chronos2 forecast rows do not align one-to-one with holdout targets."
-        )
-    predictions, evaluated_predictions = _annotate_and_select_horizon_lead(
-        predictions,
+    model_config = config["model"]
+    hyperparameters = _resolve_model_hyperparameters(model_config, model_name)
+    configured_variant_count = len(hyperparameters[model_name])
+    hyperparameters, candidate_filter_report = _apply_chronos_finetuning_eligibility(
+        model_name,
+        hyperparameters,
+        train,
         horizon,
-        entity_column=ID_COLUMN,
-        timestamp_column=timestamp_column,
+        model_config.get("fine_tuning_eligibility", {}),
     )
-
-    actual_values = evaluated_predictions[target].to_numpy(dtype=float)
-    quantile_frame = evaluated_predictions[[f"{q:g}" for q in quantiles]].copy()
-    if not np.isfinite(quantile_frame.to_numpy(dtype=float)).all():
-        raise TimeSeriesExperimentError("Chronos2 returned non-finite quantile predictions.")
-    metrics = _interval_metrics(actual_values, quantile_frame, quantiles, unit)
-
-    torch.cuda.synchronize()
-    allocated_after = int(torch.cuda.memory_allocated())
-    peak_allocated = int(torch.cuda.max_memory_allocated())
-    if max(allocated_after, peak_allocated) <= allocated_before:
+    enable_ensemble = model_config.get("enable_ensemble", True)
+    if not isinstance(enable_ensemble, bool):
+        raise TimeSeriesExperimentError("model.enable_ensemble must be boolean.")
+    num_val_windows = model_config.get("num_val_windows", 1)
+    if (
+        not isinstance(num_val_windows, int)
+        or isinstance(num_val_windows, bool)
+        or num_val_windows < 1
+    ):
+        raise TimeSeriesExperimentError("model.num_val_windows must be a positive integer.")
+    prediction_model = str(model_config.get("prediction_model", "best")).casefold()
+    if prediction_model != "best":
         raise TimeSeriesExperimentError(
-            "Chronos2 CUDA execution was not evidenced by an increase in allocated GPU memory."
+            "P02 profiles must use prediction_model=best so AutoGluon can select "
+            "the best candidate or WeightedEnsemble."
         )
+
+    failure_context = {
+        "run_id": run_id,
+        "experiment_id": config["project"].get("experiment_id"),
+        "target_profile": config["project"].get("target_profile"),
+        "target": target,
+        "target_unit": unit,
+        "frequency": frequency,
+        "prediction_length_steps": horizon,
+        "evaluation_anchor_horizon_steps": anchor_horizon,
+        "forecast_origin": common_origin.isoformat(),
+        "holdout_start": str(test[timestamp_column].min()),
+        "holdout_end": str(test[timestamp_column].max()),
+        "entities": sorted(data[ID_COLUMN].astype(str).unique().tolist()),
+        "training_rows": int(len(train)),
+        "holdout_rows": int(len(test)),
+        "model": model_name,
+        "model_variants": [
+            str(item.get("ag_args", {}).get("name_suffix", f"{model_name}_{index}"))
+            for index, item in enumerate(hyperparameters[model_name], start=1)
+        ],
+        "model_hyperparameter_variant_count": configured_variant_count,
+        "model_hyperparameter_active_variant_count": len(hyperparameters[model_name]),
+        "model_candidate_filter": candidate_filter_report,
+        "enable_ensemble": enable_ensemble,
+        "num_val_windows": num_val_windows,
+        "past_covariates": past_features,
+        "known_covariates": known_features,
+        "quantiles": quantiles,
+        "config_sha256": config_sha256,
+        "data_sha256": data_sha256,
+        "scientific_gates": gates,
+        "started_at_utc": datetime.now(UTC).isoformat(),
+        "training_started": False,
+        "training_completed": False,
+        "metrics": None,
+        "output_directory": str(output.relative_to(project_root)),
+    }
+
+    try:
+        predictor = TimeSeriesPredictor(
+            target=target,
+            prediction_length=horizon,
+            freq=frequency,
+            path=str(model_path),
+            eval_metric="WQL",
+            quantile_levels=quantiles,
+            known_covariates_names=known_features,
+            verbosity=2,
+        )
+        torch.cuda.synchronize()
+        allocated_before = int(torch.cuda.memory_allocated())
+        torch.cuda.reset_peak_memory_stats()
+        failure_context["training_started"] = True
+        predictor.fit(
+            train_data=train_ts,
+            presets=config["model"].get("presets", "medium_quality"),
+            time_limit=int(config["model"].get("time_limit_seconds", 1800)),
+            hyperparameters=hyperparameters,
+            enable_ensemble=enable_ensemble,
+            num_val_windows=num_val_windows,
+            random_seed=int(config.get("seed", 20261205)),
+        )
+        fitted_models = list(predictor.model_names())
+        if not predictor.is_fit or not any(
+            model_name.casefold() in name.casefold() for name in fitted_models
+        ):
+            raise TimeSeriesExperimentError(
+                f"AutoGluon did not fit {model_name}; fitted_models={fitted_models!r}."
+            )
+    except Exception as exc:
+        failure_path = _persist_run_failure(output, failure_context, "model_fit", exc)
+        raise TimeSeriesExperimentError(
+            f"AutoGluon {model_name} fit failed. Failure manifest: "
+            f"{failure_path}. Cause: {type(exc).__name__}: {exc}"
+        ) from exc
+
+    failure_context["training_completed"] = True
+    failure_context["fitted_models"] = fitted_models
+
+    try:
+        future_template = predictor.make_future_data_frame(train_ts)
+        future_frame = (
+            future_template.reset_index()
+            if isinstance(future_template.index, pd.MultiIndex)
+            else future_template.copy()
+        )
+        if not {AG_ID_COLUMN, AG_TIME_COLUMN}.issubset(future_frame.columns):
+            raise TimeSeriesExperimentError(
+                "AutoGluon future template lacks item_id/timestamp columns."
+            )
+        future_frame = _calendar_features(
+            future_frame,
+            AG_TIME_COLUMN,
+            str(config.get("project", {}).get("timezone", "America/Lima")),
+        )
+        if static_spec and static_delivery_mode == "time_expanded_known":
+            static_lookup = (
+                data[[ID_COLUMN, *static_source_columns]]
+                .drop_duplicates(subset=[ID_COLUMN])
+                .rename(columns={ID_COLUMN: AG_ID_COLUMN})
+            )
+            static_lookup[AG_ID_COLUMN] = static_lookup[AG_ID_COLUMN].astype("string")
+            future_frame[AG_ID_COLUMN] = future_frame[AG_ID_COLUMN].astype("string")
+            future_frame = future_frame.merge(
+                static_lookup,
+                on=AG_ID_COLUMN,
+                how="left",
+                validate="many_to_one",
+            )
+            if future_frame[static_source_columns].isna().any().any():
+                raise TimeSeriesExperimentError(
+                    "Static regulation metadata is missing for at least one future entity."
+                )
+            future_frame, future_static_names = _expand_static_known_features(
+                future_frame,
+                static_spec,
+                entity_column=AG_ID_COLUMN,
+                timestamp_column=AG_TIME_COLUMN,
+                timezone=str(config.get("project", {}).get("timezone", "America/Lima")),
+                emit_features=True,
+            )
+            expected_static_names = _static_known_feature_names(static_spec)
+            if future_static_names != expected_static_names or not set(
+                future_static_names
+            ).issubset(known_features):
+                raise TimeSeriesExperimentError(
+                    "Future regulation known-covariate schema does not match training."
+                )
+        elif static_spec and static_delivery_mode == "native_static":
+            expected_items = set(train_ts.item_ids.astype(str))
+            future_items = set(future_frame[AG_ID_COLUMN].astype(str))
+            if expected_items != future_items or native_static_features is None:
+                raise TimeSeriesExperimentError(
+                    "Native AutoGluon static_features do not cover the forecast entities."
+                )
+        missing_future = set(known_features) - set(future_frame.columns)
+        if missing_future:
+            raise TimeSeriesExperimentError(
+                f"Future known-covariate frame is incomplete: {sorted(missing_future)}"
+            )
+
+        expected_test = test[[ID_COLUMN, timestamp_column]].rename(
+            columns={ID_COLUMN: AG_ID_COLUMN, timestamp_column: AG_TIME_COLUMN}
+        ).copy()
+        expected_test[AG_TIME_COLUMN] = _to_ag_timestamp(expected_test[AG_TIME_COLUMN])
+        expected_keys = {
+            (str(item_id), pd.Timestamp(timestamp))
+            for item_id, timestamp in expected_test[
+                [AG_ID_COLUMN, AG_TIME_COLUMN]
+            ].itertuples(index=False, name=None)
+        }
+        actual_keys = {
+            (str(item_id), pd.Timestamp(timestamp))
+            for item_id, timestamp in future_frame[
+                [AG_ID_COLUMN, AG_TIME_COLUMN]
+            ].itertuples(index=False, name=None)
+        }
+        if expected_keys != actual_keys:
+            raise TimeSeriesExperimentError(
+                "AutoGluon future timestamps do not exactly match the reserved test horizon."
+            )
+
+        known_ts = TimeSeriesDataFrame.from_data_frame(
+            future_frame[[AG_ID_COLUMN, AG_TIME_COLUMN, *known_features]],
+            id_column=AG_ID_COLUMN,
+            timestamp_column=AG_TIME_COLUMN,
+        )
+        # Omit the model argument intentionally: AutoGluon then uses predictor.model_best,
+        # which may be a weighted ensemble or the best named candidate variant.
+        best_model_name = str(predictor.model_best)
+        forecasts = predictor.predict(
+            train_ts,
+            known_covariates=known_ts,
+        ).reset_index()
+        forecasts = forecasts.rename(columns={
+            AG_ID_COLUMN: ID_COLUMN,
+            AG_TIME_COLUMN: timestamp_column,
+        })
+
+        actual = test[[ID_COLUMN, timestamp_column, target]].copy()
+        actual[timestamp_column] = _to_ag_timestamp(actual[timestamp_column])
+        predictions = actual.merge(
+            forecasts,
+            on=[ID_COLUMN, timestamp_column],
+            how="inner",
+            validate="one_to_one",
+        )
+        if len(predictions) != len(actual):
+            raise TimeSeriesExperimentError(
+                f"{model_name} forecast rows do not align one-to-one with holdout targets."
+            )
+        predictions, evaluated_predictions = _annotate_and_select_horizon_lead(
+            predictions,
+            horizon,
+            entity_column=ID_COLUMN,
+            timestamp_column=timestamp_column,
+        )
+
+        actual_values = evaluated_predictions[target].to_numpy(dtype=float)
+        quantile_frame = evaluated_predictions[[f"{q:g}" for q in quantiles]].copy()
+        if not np.isfinite(quantile_frame.to_numpy(dtype=float)).all():
+            raise TimeSeriesExperimentError(
+                f"{model_name} returned non-finite quantile predictions."
+            )
+        metrics = _interval_metrics(actual_values, quantile_frame, quantiles, unit)
+    except Exception as exc:
+        failure_path = _persist_run_failure(
+            output, failure_context, "forecast_and_evaluation", exc
+        )
+        raise TimeSeriesExperimentError(
+            f"AutoGluon {model_name} prediction/evaluation failed. Failure manifest: "
+            f"{failure_path}. Cause: {type(exc).__name__}: {exc}"
+        ) from exc
+
+    try:
+        torch.cuda.synchronize()
+        allocated_after = int(torch.cuda.memory_allocated())
+        peak_allocated = int(torch.cuda.max_memory_allocated())
+        if max(allocated_after, peak_allocated) <= allocated_before:
+            raise TimeSeriesExperimentError(
+                f"{model_name} CUDA execution was not evidenced by an increase in allocated GPU memory."
+            )
+    except Exception as exc:
+        failure_path = _persist_run_failure(output, failure_context, "postfit_cuda_audit", exc)
+        raise TimeSeriesExperimentError(
+            f"AutoGluon CUDA audit failed after fitting. Failure manifest: "
+            f"{failure_path}. Cause: {type(exc).__name__}: {exc}"
+        ) from exc
 
     predictions_path = output / "holdout_forecasts.csv"
     predictions.to_csv(predictions_path, index=False)
+    leaderboard_path = output / "autogluon_leaderboard.csv"
+    try:
+        leaderboard = predictor.leaderboard(silent=True)
+        if isinstance(leaderboard, pd.DataFrame):
+            leaderboard.to_csv(leaderboard_path, index=False)
+        else:
+            leaderboard_path = None
+    except Exception:
+        leaderboard_path = None
     manifest = {
         "status": "COMPLETED",
         "experiment_id": config["project"].get("experiment_id"),
@@ -1552,7 +2220,26 @@ def run_experiment(
         "past_covariates": past_features,
         "known_covariates": known_features,
         "future_observation_covariates_used": False,
+        "model": model_name,
         "models": fitted_models,
+        "best_model": best_model_name,
+        "model_hyperparameter_variant_count": configured_variant_count,
+        "model_hyperparameter_active_variant_count": len(hyperparameters[model_name]),
+        "model_candidate_filter": candidate_filter_report,
+        "enable_ensemble": enable_ensemble,
+        "num_val_windows": num_val_windows,
+        "weighted_ensemble_models": [
+            name for name in fitted_models if "weightedensemble" in name.casefold()
+        ],
+        "static_feature_delivery": static_delivery_mode,
+        "native_static_feature_columns": (
+            list(native_static_features.attrs.get("static_feature_columns", []))
+            if native_static_features is not None else []
+        ),
+        "skipped_optional_static_features": (
+            native_static_features.attrs.get("skipped_optional_features", {})
+            if native_static_features is not None else {}
+        ),
         "quantiles": quantiles,
         "metrics": metrics,
         "quality_control": {
@@ -1562,8 +2249,8 @@ def run_experiment(
             "row_missingness_path": qc_artifacts["row_missingness"],
             "calendar_gaps_path": qc_artifacts["calendar_gaps"],
         },
-        "data_sha256": hashlib.sha256(dataset_path.read_bytes()).hexdigest(),
-        "config_sha256": hashlib.sha256(config_path.read_bytes()).hexdigest(),
+        "data_sha256": data_sha256,
+        "config_sha256": config_sha256,
         "cuda": {
             "verified": True,
             "device": torch.cuda.get_device_name(0),
@@ -1575,7 +2262,11 @@ def run_experiment(
         },
         "elapsed_seconds": time.monotonic() - started,
         "scientific_gates": gates,
-        "artifacts": ["predictor/", "holdout_forecasts.csv"],
+        "artifacts": [
+            "predictor/",
+            "holdout_forecasts.csv",
+            *([] if leaderboard_path is None else ["autogluon_leaderboard.csv"]),
+        ],
         "limitations": [
             "One TimeSeriesPredictor contains exactly one target column and one prediction_length.",
             "The primary daily MWh target and exploratory 15-minute MW target require separate runs.",

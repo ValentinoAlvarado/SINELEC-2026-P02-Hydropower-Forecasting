@@ -1,3 +1,5 @@
+enabled: false
+disabled_reason: "Canonical Gold target is official daily COES energy (MWh/day); this legacy interval-power route is validation-only."
 project_id: SINELEC-2026-P02
 timezone: America/Lima
 status_root: outputs/daily_panel_build
@@ -5,7 +7,7 @@ status_root: outputs/daily_panel_build
 data:
   cohort_file: data/interim/cohort/approved_hydro_daily_cohort.csv
   interval_target_file: data/interim/coes_hydro_15min/coes_hydro_active_power_15min.csv
-  output_file: data/processed/coes_hydro_daily/multisource_training_table.csv
+  output_file: data/processed/legacy_interval_reconstruction/multisource_validation_only.csv
 
 target:
   variable: generation_energy_mwh
@@ -21,7 +23,7 @@ target:
   unit_status: UNVERIFIED
   measurement_boundary_status: UNVERIFIED
   target_availability_semantics_status: UNVERIFIED
-  aggregation_rule: sum(interval_average_MW * interval_duration_hours)
+  aggregation_rule: validation_only_not_canonical_target
   complete_day_required: true
   expected_intervals_per_day: 96
   missing_interval_policy: preserve_nan

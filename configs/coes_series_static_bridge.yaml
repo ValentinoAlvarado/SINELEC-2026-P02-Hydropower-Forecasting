@@ -1,0 +1,55 @@
+schema_version: "1.0.0"
+purpose: conservative_coes_series_to_central_static_candidate_bridge
+policy:
+  exact_group_and_rule_id_required: true
+  central_element_id_join_only: true
+  validate_central_name_company_and_raw_hashes: true
+  fuzzy_matching: false
+  equipment_suffix_matching: exact_token_only
+  bess_gets_hydro_static_attributes: false
+  unit_identity_promotion: false
+  meter_identity_promotion: false
+  static_predictors_authorized: false
+  gold_authorized: false
+  training_authorized: false
+
+# Element IDs refer to the central ficha inventory. The script validates the
+# fetched COES ficha identity/name/company and RAW SHA-256 before attaching
+# central-level attributes. None of these mappings identifies a unit or meter.
+mappings:
+  - rule_id: MANTARO_MRO
+    candidate_group: "ELECTROPERU -MRO1..MRO7"
+    technology_candidate: HYDRO
+    central_element_id: 277
+    expected_central_tokens: [MANTARO]
+    expected_company_tokens: [ELECTROPERU]
+  - rule_id: MACHUPICCHU_MACHU
+    candidate_group: "EGEMSA -MACHU1..MACHU4"
+    technology_candidate: HYDRO
+    central_element_id: 1203
+    expected_central_tokens: [MACHUPICCHU]
+    expected_company_tokens: [EGEMSA]
+  - rule_id: CHIMAY_UNITS
+    candidate_group: "CHINANGO -CHIMAYG1/G2"
+    technology_candidate: HYDRO
+    central_element_id: 1191
+    expected_central_tokens: [CHIMAY]
+    expected_company_tokens: [CHINANGO]
+  - rule_id: CHANCAY_UNITS
+    candidate_group: "SINERSA -CHANCAYG1/G2"
+    technology_candidate: HYDRO
+    central_element_id: 16277
+    expected_central_tokens: [CHANCAY]
+    expected_company_tokens: [SINERSA]
+  - rule_id: YARUCAYA_HYDRO
+    candidate_group: "HUAURA POWER GROUP -YARUCAYAG1/G2; -BESS-YARUCAYA"
+    technology_candidate: HYDRO
+    central_element_id: 17551
+    expected_central_tokens: [YARUCAYA]
+    expected_company_tokens: [HUAURA, POWER, GROUP]
+  - rule_id: MALPASO_UNITS
+    candidate_group: "STATKRAFT -MALPASO1..MALPASO4"
+    technology_candidate: HYDRO
+    central_element_id: 276
+    expected_central_tokens: [MALPASO]
+    expected_company_tokens: [STATKRAFT]

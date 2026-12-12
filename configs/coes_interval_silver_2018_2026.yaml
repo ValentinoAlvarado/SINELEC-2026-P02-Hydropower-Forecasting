@@ -1,0 +1,32 @@
+source_id: coes_portal_wide_timestamp_exports
+source_contract: COES_WIDE_TIMESTAMPED_CSV
+inputs:
+  - data/raw/coes/energy_daily/2018-2019.csv
+  - data/raw/coes/energy_daily/2020-2021.csv
+  - data/raw/coes/energy_daily/2022-2023.csv
+  - data/raw/coes/energy_daily/2024-2025.csv
+  - data/raw/coes/energy_daily/2026.csv
+timestamp_column: fechahora
+interval_minutes: 15
+diagnostic_shift_minutes: 15
+timezone: America/Lima_candidate_not_verified
+decimal_separator: "."
+output_dir: data/processed/coes_interval_silver_2018_2026
+
+# Review thresholds only. They flag observations; they do not delete or impute them.
+zero_run_review_intervals: 4
+daily_zero_ratio_review_threshold: 0.25
+
+# Same normalized headers + duplicate occurrence produce candidate keys only.
+identity_policy: normalized_exact_header_and_duplicate_occurrence_candidate_only
+operating_start_policy: first_positive_timestamp_proxy_only_not_official
+missing_policy: preserve_as_missing
+zero_policy: preserve_exact_zero_and_flag
+negative_policy: preserve_and_flag_for_review
+
+physical_unit: UNVERIFIED
+interval_statistic: UNVERIFIED
+measurement_boundary: UNVERIFIED
+daily_energy_derived: false
+gold_authorized: false
+training_authorized: false

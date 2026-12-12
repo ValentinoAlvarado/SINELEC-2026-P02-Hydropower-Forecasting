@@ -1,0 +1,20 @@
+source_id: coes_portal_wide_timestamp_exports
+source_contract: COES_WIDE_TIMESTAMPED_CSV
+inputs:
+  - data/raw/coes/energy_daily/2018-2019.csv
+  - data/raw/coes/energy_daily/2020-2021.csv
+  - data/raw/coes/energy_daily/2022-2023.csv
+  - data/raw/coes/energy_daily/2024-2025.csv
+  - data/raw/coes/energy_daily/2026.csv
+timestamp_column: fechahora
+expected_interval_minutes: 15
+expected_intervals_per_day: 96
+decimal_separator: "."
+output_dir: data/interim/coes_wide/bronze
+physical_unit: UNVERIFIED
+interval_statistic: UNVERIFIED
+timezone: UNVERIFIED
+measurement_boundary: UNVERIFIED
+identity_policy: distinct_source_series_per_file_and_column_position
+gold_authorized: false
+training_authorized: false

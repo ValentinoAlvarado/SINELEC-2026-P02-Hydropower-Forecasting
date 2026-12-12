@@ -1,0 +1,78 @@
+schema_version: "1.0"
+project_id: SINELEC-2026-P02
+frequency: 1D
+timezone: America/Lima
+timestamp_column: timestamp
+entity_column: entity_id
+
+known_future:
+  status: ENABLED_DETERMINISTIC_ONLY
+  generation: generated_for_every_historical_and_future_timestamp
+  columns:
+    - calendar__day_of_week_sin
+    - calendar__day_of_week_cos
+    - calendar__day_of_year_sin
+    - calendar__day_of_year_cos
+    - calendar__month_sin
+    - calendar__month_cos
+    - calendar__is_weekend
+  future_vintage_candidates:
+    status: DISABLED_PENDING_VINTAGE_VALIDATION
+    columns:
+      - senamhi_nwp_daily__precipitation_forecast_mm
+      - senamhi_nwp_daily__air_temperature_forecast_c
+      - ana_hydrology_forecast_daily__streamflow_forecast_m3_s
+      - coes_schedule_daily__planned_dispatch_mw
+      - coes_schedule_daily__planned_outage_flag
+      - reservoir_schedule_daily__planned_release_m3_s
+    required_fields: [issue_time, available_at, valid_time, source_ref]
+    rule: "issue_time <= forecast_origin AND available_at <= forecast_origin AND valid_time == target_timestamp"
+
+static_features:
+  registry_grain: one_row_per_entity_id
+  status: ENABLED_AS_VERIFIED_REGISTRY_ONLY
+  required_values:
+    - effective_capacity_mw
+    - gross_head_m
+    - regulation_regime
+  required_evidence:
+    - metadata_source_ref
+    - metadata_available_at
+    - metadata_valid_from
+    - metadata_valid_to
+    - regulation_regime_source_ref
+    - regulation_regime_classification_rationale
+  allowed_regulation_regimes:
+    - run_of_river
+    - intraday_pondage
+    - short_term_reservoir
+    - seasonal_reservoir
+    - multiannual_reservoir
+  optional_values:
+    - installed_capacity_mw
+    - useful_reservoir_capacity_m3
+    - turbine_type
+    - basin_area_km2
+    - technology
+  never_impute: true
+  validity_rule: "metadata_available_at <= forecast_origin AND metadata_valid_from <= target_date <= metadata_valid_to"
+  chronos2_native_static_features: false
+  chronos2_adapter: "Only time-expand verified static metadata into known covariates after vintage and validity checks."
+
+past_only:
+  definition: "Observed or retrospective values with event_time <= forecast_origin and available_at <= forecast_origin."
+  not_known_future:
+    - ana_observed_streamflow
+    - senamhi_observed_precipitation
+    - senamhi_observed_air_temperature
+    - pisco_retrospective_products
+    - era5_land_reanalysis
+    - reservoir_observed_level_storage_release
+    - generation_target_history
+
+governance:
+  require_timezone_aware_timestamps: true
+  require_complete_future_known_grid: true
+  reject_duplicate_entity_timestamp: true
+  no_random_split: true
+  target_training_authorized: false

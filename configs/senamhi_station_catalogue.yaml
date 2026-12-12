@@ -1,0 +1,38 @@
+dataset_id: senamhi_public_station_geospatial_inventory
+source_id: senamhi_public_wfs
+provider: "SENAMHI / IDESEP GeoServer"
+manual_url: "https://observatorio.senamhi.gob.pe/investigadores/interoperabilidad/guia/"
+authentication: PUBLIC_WFS_NO_ACCOUNT_OR_API_KEY_REQUIRED
+candidate_service_bases:
+  - "https://idesep.senamhi.gob.pe/geoserver/ows"
+  - "https://idesep.senamhi.gob.pe/geoserver/wfs"
+candidate_layer_keywords:
+  - estacion
+  - station
+  - hidrometeor
+  - meteorolog
+  - hidrolog
+  - aforo
+  - pluviometr
+  - pluviograf
+  - estación
+spatial_request:
+  output_format: application/json
+  srs_name: EPSG:4326
+  geometry_type_required: Point
+  require_unique_source_feature_id: true
+  page_size: 1000
+  maximum_features_per_layer: 10000
+identification:
+  native_key: source_feature_id
+  station_code_field: station_code_candidate
+  station_name_field: station_name_candidate
+  crosswalk_status: CANDIDATE_NOT_LINKED_TO_P02_BASINS
+reuse_status: SERVICE_METADATA_TERMS_REVIEW_REQUIRED
+panel_eligible: false
+historical_observations_acquired: false
+training_authorized: false
+limitations:
+  - "This product is station geospatial inventory only, not a station observation time series."
+  - "The SENAMHI REST data API requires an approved account, API key and caller public-IP allowlist."
+  - "Station-to-basin/central crosswalk requires independent hydrological/topological evidence."

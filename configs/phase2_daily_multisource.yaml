@@ -1,0 +1,41 @@
+phase: 2
+project: SINELEC-2026-P02
+timezone: America/Lima
+target:
+  source: COES
+  canonical_variable: generation_energy_mwh
+  canonical_unit: MWh/day
+  temporal_support: "[D 00:00, D+1 00:00)"
+  entity: canonical_plant_id
+  date_key: target_date
+  required_evidence:
+    - verified_generation_meter_or_official_daily_energy_point
+    - physical_boundary
+    - measurement_quantity_and_unit
+    - time_zone_and_day_boundary
+    - full_day_coverage
+    - publication_availability_policy
+    - rights_review
+    - validated_unit_to_plant_crosswalk
+  forbid:
+    - infer_energy_from_unverified_H1_H96
+    - convert_dispatch_power_to_measured_generation
+    - treat_flow_as_generation
+    - impute_partial_day_to_zero
+horizons_days: [1, 3, 7]
+observation_covariate_schema:
+  required: [entity_id, source_id, variable, value, unit, observed_at, available_at, forecast_origin, target_date]
+  observed_at_lte_forecast_origin: true
+  available_at_lte_forecast_origin: true
+forecast_covariate_schema:
+  required: [source_id, variable, value, unit, forecast_issue_at, available_at, valid_time, forecast_origin, target_date]
+  forecast_issue_at_lte_forecast_origin: true
+  available_at_lte_forecast_origin: true
+  valid_time_matches_target_date: true
+gold:
+  path: data/processed/gold/daily_generation_mwh.parquet
+  grain: [canonical_plant_id, target_date]
+  target: generation_energy_mwh
+  target_unit: MWh/day
+  require_all_target_evidence: true
+  training_authorized: false

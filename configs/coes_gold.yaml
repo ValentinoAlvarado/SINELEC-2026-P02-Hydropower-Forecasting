@@ -1,0 +1,16 @@
+enabled: false
+disabled_reason: "Existe un MWh/día candidato derivado de Potencia Activa (MW) y 21 asociaciones exactas serie→ficha de unidad en 6 centrales. Gold sigue HOLD: las cinco particiones wide no conservan Ptomedicodi, la frontera física PR-20 no está resuelta por punto, falta available_at histórico y 208 series siguen sin regla documental única. El panel candidato por unidad no sustituye la fuente target oficialmente validada."
+
+# Intentionally no official_daily_energy_csv path is configured.
+# The five COES interval partitions are prepared by notebook 01; they are not
+# silently substituted for an official daily MWh table.
+static_dimension_csv: data/interim/coes_static/unit_attributes.csv
+gold_csv: data/processed/coes_gold_daily/gold_daily_generation.csv
+status_json: outputs/coes_gold_daily/build_status.json
+target: generation_energy_mwh
+target_unit: MWh/day
+identity_policy: exact_verified_company_plant_unit_crosswalk
+allow_15min_substitution: false
+allow_target_imputation: false
+allow_synthetic_data: false
+external_sources: []

@@ -1,0 +1,71 @@
+schema_version: "1.0"
+project_id: SINELEC-2026-P02
+frequency: 1D
+timezone: America/Lima
+entity_column: entity_id
+timestamp_column: timestamp
+
+feature_families:
+  target:
+    grain: [entity_id, timestamp]
+    role: single_target_per_predictor
+    examples: [generation_energy_mwh, active_power_mw_15min, dispatch_mean_mw]
+    rule: never_mix_targets_or_units_in_one_predictor
+
+  past_observations:
+    rule: event_time <= forecast_origin AND available_at <= forecast_origin
+    max_age_required_per_source: true
+    families:
+      ana_hydrology: [streamflow_m3_s, river_stage_m]
+      senamhi_station: [precipitation_mm, air_temperature_mean_c, relative_humidity_pct]
+      reservoir_operations: [water_level_m, useful_storage_m3, release_m3_s, spill_m3_s]
+      coes_operations: [forced_outage_flag, available_capacity_mw, actual_dispatch_mw]
+
+  retrospective_sensitivity_only:
+    variables: [pisco_precipitation_mm, pisco_temperature_min_c, pisco_temperature_max_c, era5_land_total_precipitation_mm, era5_land_runoff_mm, era5_land_soil_water]
+    known_future_allowed: false
+
+  future_forecast_vintages:
+    rule: issue_time <= forecast_origin AND available_at <= forecast_origin AND valid_time == timestamp
+    families:
+      senamhi_nwp: [precipitation_forecast_mm, air_temperature_forecast_c, wind_speed_10m_forecast_m_s]
+      ana_hydrology_forecast: [streamflow_forecast_m3_s]
+      coes_schedule: [planned_dispatch_mw, planned_outage_flag]
+      reservoir_schedule: [planned_release_m3_s]
+
+  static_dimensions:
+    grain: one_row_per_entity_or_explicit_validity_epoch
+    required_evidence: [metadata_source_ref, metadata_available_at, metadata_valid_from, metadata_valid_to, metadata_status]
+    numeric: [effective_capacity_mw, gross_head_m, installed_capacity_mw, useful_reservoir_capacity_m3, basin_area_km2]
+    categorical: [regulation_regime, turbine_type, technology]
+    no_imputation: true
+    no_name_based_inference: true
+    no_keep_last_on_duplicates: true
+    changes_require_validity_epochs: true
+
+  deterministic_known:
+    generated_for_entire_forecast_grid: true
+    variables: [calendar__day_of_week_sin, calendar__day_of_week_cos, calendar__day_of_year_sin, calendar__day_of_year_cos, calendar__month_sin, calendar__month_cos, calendar__is_weekend]
+
+autogluon:
+  one_target_per_predictor: true
+  separate_run_per_prediction_length: true
+  chronos2:
+    covariates: [past_observations, deterministic_known, eligible_forecast_vintages]
+    native_static_features: false
+    static_delivery: validated_time_expansion_only
+  temporal_fusion_transformer:
+    covariates: [past_observations, deterministic_known, eligible_forecast_vintages]
+    native_static_features: true
+    static_table_grain: one_row_per_item_id
+
+quality:
+  preserve_target_rows: true
+  preserve_missing_values: true
+  imputation: disabled
+  row_dropping: disabled
+  retain_feature_family_audit: true
+
+scientific_authorization:
+  inherited_from_experiment_profile: true
+  training_enabled_by_this_contract: false

@@ -1,0 +1,93 @@
+name: p02-rebuild-existing-minem-osinergmin-silver
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/coes-meter-export-ingestion-gate]
+    paths:
+      - .github/workflows/rebuild-existing-multisource-silver.yml
+    inputs:
+      source_run_id:
+        description: Existing acquisition run ID (no portal download is performed)
+        required: true
+        default: "47971561569"
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  silver-from-existing-bronze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore original artifact from existing acquisition run
+        uses: actions/download-artifact@v4
+        with:
+          name: p02-official-multisource-data
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.source_run_id || '47971561569' }}
+          github-token: ${{ github.token }}
+          path: data
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install package dependencies
+        run: python -m pip install -e .
+      - name: Verify five originals and build Silver without source downloads
+        run: |
+          test -f data/manifests/external/multisource_ingestion_summary.json
+          test "$(find data/raw/external -maxdepth 1 -type f | wc -l)" -eq 5
+          python scripts/build_static_multisource_silver.py \
+            --raw-dir data/raw/external \
+            --summary data/manifests/external/multisource_ingestion_summary.json \
+            --output-dir data/interim/external/silver
+      - name: Upload OSINERGMIN original and Silver
+        uses: actions/upload-artifact@v4
+        with:
+          name: p02-osinergmin-bronze-silver-${{ github.run_id }}
+          path: |
+            data/raw/external/osinergmin_hydro_plants_2014.geojson
+            data/manifests/external/osinergmin_hydro_plants_2014.json
+            data/interim/external/silver/silver_osinergmin_hydro_inventory.csv
+            data/interim/external/silver/silver_manifest.json
+            data/interim/external/silver/quality_report.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload MINEM installed capacity original and Silver
+        uses: actions/upload-artifact@v4
+        with:
+          name: p02-minem-capacity-bronze-silver-${{ github.run_id }}
+          path: |
+            data/raw/external/minem_capacity_1_9_Capacidad_Instalada_de_Generaci_n_El_ctrica.csv
+            data/raw/external/minem_capacity_2_9_Capacidad_Instalada_de_Generaci_n_El_ctrica.xlsx
+            data/manifests/external/minem_capacity_1.json
+            data/manifests/external/minem_capacity_2.json
+            data/interim/external/silver/silver_minem_installed_capacity.csv
+            data/interim/external/silver/silver_manifest.json
+            data/interim/external/silver/quality_report.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload MINEM company directory original and Silver
+        uses: actions/upload-artifact@v4
+        with:
+          name: p02-minem-company-directory-bronze-silver-${{ github.run_id }}
+          path: |
+            data/raw/external/minem_company_directory_1_10_Directorio_de_Empresas_del_Sector_en_Energ_as_y_minas.csv
+            data/raw/external/minem_company_directory_2_10_Directorio_de_Empresas_del_Sector_en_Energ_as_y_minas.xlsx
+            data/manifests/external/minem_company_directory_1.json
+            data/manifests/external/minem_company_directory_2.json
+            data/interim/external/silver/silver_minem_company_directory_redacted.csv
+            data/interim/external/silver/silver_manifest.json
+            data/interim/external/silver/quality_report.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload crosswalk candidates and QC report
+        uses: actions/upload-artifact@v4
+        with:
+          name: p02-multisource-crosswalk-audit-${{ github.run_id }}
+          path: |
+            data/interim/external/silver/crosswalk_minem_osinergmin_candidates.csv
+            data/interim/external/silver/quality_report.json
+            data/interim/external/silver/silver_manifest.json
+          if-no-files-found: error
+          retention-days: 30

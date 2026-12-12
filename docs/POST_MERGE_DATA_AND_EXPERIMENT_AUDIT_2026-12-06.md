@@ -27,7 +27,7 @@ El PR #6 añadió un experimento distinto: potencia activa de 15 minutos en MW, 
 
 ## 3. COES: payloads originales y límite de uso científico
 
-Los payloads POST de `MedidoresGeneracion` están versionados en `outputs/coes_generation_probe/`. Se han leído y contado sus registros:
+Los payloads POST de MedidoresGeneracion se habían versionado originalmente en outputs/coes_generation_probe/, pero fueron retirados del árbol actual como datos RAW voluminosos. Las capturas exactas siguen siendo recuperables desde el commit histórico 7fb407a9aa8925b47a0492360cd8d74c4b1830a6; el resumen y sus hashes se conservan en docs/evidence/COES_POINT_CATALOG_CROSSWALK_2026-12-06.md. Se han leído y contado sus registros:
 
 | Año solicitado | Registros | `Medifecha` con valor | `DatePeriodo` centinela | `Equicodi` no nulo/cero | `Central` informado |
 |---|---:|---:|---:|---:|---:|

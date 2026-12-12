@@ -1,0 +1,394 @@
+{
+  "source": "COES Ficha Técnica",
+  "source_url": "https://www.coes.org.pe/Portal/equipamiento/fichatecnica",
+  "id_ficha": 31,
+  "inventory_count": 77,
+  "inventory_note": "Codes and labels transcribed from user-provided COES screenshots; verify against live source before scientific use.",
+  "elements": [
+    {
+      "id_elemento": 20581,
+      "name": "C.H. 8 DE AGOSTO",
+      "company": "GENERACIÓN ANDINA S.A.C."
+    },
+    {
+      "id_elemento": 24347,
+      "name": "C.H. ANASHIRONI",
+      "company": "VARI ENERGIA S.A.C."
+    },
+    {
+      "id_elemento": 1201,
+      "name": "C.H. ARICOTA I",
+      "company": "EGESUR"
+    },
+    {
+      "id_elemento": 1202,
+      "name": "C.H. ARICOTA II",
+      "company": "EGESUR"
+    },
+    {
+      "id_elemento": 260,
+      "name": "C.H. CAHUA",
+      "company": "STATKRAFT S.A"
+    },
+    {
+      "id_elemento": 261,
+      "name": "C.H. CALLAHUANCA",
+      "company": "ORYGEN PERU S.A.A."
+    },
+    {
+      "id_elemento": 14792,
+      "name": "C.H. CANCHAYLLO",
+      "company": "EMPRESA DE GENERACION ELECTRICA CANCHAYLLO SAC"
+    },
+    {
+      "id_elemento": 264,
+      "name": "C.H. CARHUAQUERO",
+      "company": "ORAZUL ENERGY PERÚ"
+    },
+    {
+      "id_elemento": 14909,
+      "name": "C.H. CARHUAQUERO IV",
+      "company": "ORAZUL ENERGY PERÚ"
+    },
+    {
+      "id_elemento": 11842,
+      "name": "C.H. CAÑA BRAVA",
+      "company": "ORAZUL ENERGY PERÚ"
+    },
+    {
+      "id_elemento": 267,
+      "name": "C.H. CAÑON DEL PATO",
+      "company": "ORAZUL ENERGY PERÚ"
+    },
+    {
+      "id_elemento": 15210,
+      "name": "C.H. CERRO DEL AGUILA",
+      "company": "KALLPA GENERACION S.A."
+    },
+    {
+      "id_elemento": 14970,
+      "name": "C.H. CHAGLLA",
+      "company": "EMPRESA DE GENERACION HUALLAGA"
+    },
+    {
+      "id_elemento": 16277,
+      "name": "C.H. CHANCAY",
+      "company": "SINERSA"
+    },
+    {
+      "id_elemento": 1195,
+      "name": "C.H. CHARCANI I",
+      "company": "EGASA"
+    },
+    {
+      "id_elemento": 1196,
+      "name": "C.H. CHARCANI II",
+      "company": "EGASA"
+    },
+    {
+      "id_elemento": 1197,
+      "name": "C.H. CHARCANI III",
+      "company": "EGASA"
+    },
+    {
+      "id_elemento": 1199,
+      "name": "C.H. CHARCANI V",
+      "company": "EGASA"
+    },
+    {
+      "id_elemento": 14964,
+      "name": "C.H. CHEVES",
+      "company": "STATKRAFT S.A"
+    },
+    {
+      "id_elemento": 1191,
+      "name": "C.H. CHIMAY",
+      "company": "CHINANGO S.A.C."
+    },
+    {
+      "id_elemento": 20589,
+      "name": "C.H. EL CARMEN",
+      "company": "GENERACIÓN ANDINA S.A.C."
+    },
+    {
+      "id_elemento": 12600,
+      "name": "C.H. EL PLATANAL",
+      "company": "CELEPSA"
+    },
+    {
+      "id_elemento": 269,
+      "name": "C.H. GALLITO CIEGO",
+      "company": "STATKRAFT S.A"
+    },
+    {
+      "id_elemento": 18790,
+      "name": "C.H. HER 1",
+      "company": "ORYGEN PERU S.A.A."
+    },
+    {
+      "id_elemento": 23678,
+      "name": "C.H. HUALLIN",
+      "company": "ASOCIACIÓN SANTA LUCIA DE CHACAS"
+    },
+    {
+      "id_elemento": 270,
+      "name": "C.H. HUAMPANI",
+      "company": "ORYGEN PERU S.A.A."
+    },
+    {
+      "id_elemento": 10609,
+      "name": "C.H. HUANCHOR",
+      "company": "HIDROELECTRICA HUANCHOR S.A.C."
+    },
+    {
+      "id_elemento": 14005,
+      "name": "C.H. HUANZA",
+      "company": "EMPRESA DE GENERACION HUANZA"
+    },
+    {
+      "id_elemento": 13302,
+      "name": "C.H. HUASAHUASI I",
+      "company": "EGEJUNIN"
+    },
+    {
+      "id_elemento": 13303,
+      "name": "C.H. HUASAHUASI II",
+      "company": "EGEJUNIN"
+    },
+    {
+      "id_elemento": 10691,
+      "name": "C.H. HUAYLLACHO",
+      "company": "INVERSIONES SHAQSHA S.A.C."
+    },
+    {
+      "id_elemento": 272,
+      "name": "C.H. HUINCO",
+      "company": "ORYGEN PERU S.A.A."
+    },
+    {
+      "id_elemento": 13368,
+      "name": "C.H. IMPERIAL",
+      "company": "HIDROCAÑETE S.A."
+    },
+    {
+      "id_elemento": 12201,
+      "name": "C.H. LA JOYA",
+      "company": "GENERADORA DE ENERGÍA DEL PERÚ"
+    },
+    {
+      "id_elemento": 18186,
+      "name": "C.H. LA VIRGEN",
+      "company": "LA VIRGEN"
+    },
+    {
+      "id_elemento": 13574,
+      "name": "C.H. LAS PIZARRAS",
+      "company": "EMPRESA ELECTRICA RIO DOBLE"
+    },
+    {
+      "id_elemento": 1203,
+      "name": "C.H. MACHUPICCHU",
+      "company": "EGEMSA"
+    },
+    {
+      "id_elemento": 276,
+      "name": "C.H. MALPASO",
+      "company": "STATKRAFT S.A"
+    },
+    {
+      "id_elemento": 20667,
+      "name": "C.H. MANTA I",
+      "company": "CELARIS ENERGY S.A."
+    },
+    {
+      "id_elemento": 277,
+      "name": "C.H. MANTARO",
+      "company": "ELECTROPERU"
+    },
+    {
+      "id_elemento": 17492,
+      "name": "C.H. MARAÑON",
+      "company": "CELEPSA RENOVABLES S.R.L."
+    },
+    {
+      "id_elemento": 280,
+      "name": "C.H. MATUCANA",
+      "company": "ORYGEN PERU S.A.A."
+    },
+    {
+      "id_elemento": 10692,
+      "name": "C.H. MISAPUQUIO",
+      "company": "INVERSIONES SHAQSHA S.A.C."
+    },
+    {
+      "id_elemento": 282,
+      "name": "C.H. MOYOPAMPA",
+      "company": "ORYGEN PERU S.A.A."
+    },
+    {
+      "id_elemento": 283,
+      "name": "C.H. OROYA",
+      "company": "TRANSMISION ANDINA DE GENERACION S.A.C."
+    },
+    {
+      "id_elemento": 285,
+      "name": "C.H. PACHACHACA",
+      "company": "TRANSMISION ANDINA DE GENERACION S.A.C."
+    },
+    {
+      "id_elemento": 57,
+      "name": "C.H. PARIAC",
+      "company": "INVERSIONES SHAQSHA S.A.C."
+    },
+    {
+      "id_elemento": 13143,
+      "name": "C.H. PIAS 1",
+      "company": "AGUAS Y ENERGIA PERU"
+    },
+    {
+      "id_elemento": 12193,
+      "name": "C.H. POECHOS II",
+      "company": "SINERSA"
+    },
+    {
+      "id_elemento": 17034,
+      "name": "C.H. POTRERO",
+      "company": "EMPRESA ELECTRICA AGUA AZUL"
+    },
+    {
+      "id_elemento": 13132,
+      "name": "C.H. PURMACANA",
+      "company": "ATRIA ENERGIA S.A.C."
+    },
+    {
+      "id_elemento": 14448,
+      "name": "C.H. QUITARACSA",
+      "company": "ENGIE ENERGIA PERU S.A.A."
+    },
+    {
+      "id_elemento": 18263,
+      "name": "C.H. RENOVANDES H1",
+      "company": "EMPRESA DE GENERACION ELECTRICA SANTA ANA S.A.C."
+    },
+    {
+      "id_elemento": 286,
+      "name": "C.H. RESTITUCION",
+      "company": "ELECTROPERU"
+    },
+    {
+      "id_elemento": 12722,
+      "name": "C.H. RONCADOR",
+      "company": "MAJA ENERGIA S.A.C."
+    },
+    {
+      "id_elemento": 16285,
+      "name": "C.H. RUCUY",
+      "company": "SINERSA"
+    },
+    {
+      "id_elemento": 14777,
+      "name": "C.H. RUNATULLO II",
+      "company": "EGEJUNIN"
+    },
+    {
+      "id_elemento": 14776,
+      "name": "C.H. RUNATULLO III",
+      "company": "EGEJUNIN"
+    },
+    {
+      "id_elemento": 10693,
+      "name": "C.H. SAN ANTONIO",
+      "company": "INVERSIONES SHAQSHA S.A.C."
+    },
+    {
+      "id_elemento": 1206,
+      "name": "C.H. SAN GABAN II",
+      "company": "SAN GABAN"
+    },
+    {
+      "id_elemento": 10694,
+      "name": "C.H. SAN IGNACIO",
+      "company": "INVERSIONES SHAQSHA S.A.C."
+    },
+    {
+      "id_elemento": 11877,
+      "name": "C.H. SANTA CRUZ I",
+      "company": "EGEJUNIN"
+    },
+    {
+      "id_elemento": 12652,
+      "name": "C.H. SANTA CRUZ II",
+      "company": "EGEJUNIN"
+    },
+    {
+      "id_elemento": 14844,
+      "name": "C.H. SANTA TERESA",
+      "company": "INLAND ENERGY SAC"
+    },
+    {
+      "id_elemento": 978,
+      "name": "C.H. YANANGO",
+      "company": "CHINANGO S.A.C."
+    },
+    {
+      "id_elemento": 13513,
+      "name": "C.H. YANAPAMPA",
+      "company": "ELECTRICA YANAPAMPA SAC"
+    },
+    {
+      "id_elemento": 17551,
+      "name": "C.H. YARUCAYA",
+      "company": "HUAURA POWER GROUP S.A."
+    },
+    {
+      "id_elemento": 291,
+      "name": "C.H. YAUPI",
+      "company": "STATKRAFT S.A"
+    },
+    {
+      "id_elemento": 11116,
+      "name": "C.H. YUNCAN",
+      "company": "ENGIE ENERGIA PERU S.A.A."
+    },
+    {
+      "id_elemento": 18949,
+      "name": "C.H. ÁNGEL I",
+      "company": "GENERADORA DE ENERGÍA DEL PERÚ"
+    },
+    {
+      "id_elemento": 18950,
+      "name": "C.H. ÁNGEL II",
+      "company": "GENERADORA DE ENERGÍA DEL PERÚ"
+    },
+    {
+      "id_elemento": 18951,
+      "name": "C.H. ÁNGEL III",
+      "company": "GENERADORA DE ENERGÍA DEL PERÚ"
+    },
+    {
+      "id_elemento": 18966,
+      "name": "C.H. CARHUAC",
+      "company": "ANDEAN POWER S.A.C."
+    },
+    {
+      "id_elemento": 22468,
+      "name": "CH SAN GABAN III",
+      "company": "HYDRO GLOBAL PERÚ S.A.C."
+    },
+    {
+      "id_elemento": 17965,
+      "name": "M.C.H. CERRO DEL AGUILA",
+      "company": "KALLPA GENERACION S.A."
+    },
+    {
+      "id_elemento": 15563,
+      "name": "P.C.H. CHAGLLA",
+      "company": "EMPRESA DE GENERACION HUALLAGA"
+    },
+    {
+      "id_elemento": 21890,
+      "name": "PCH TUPURI",
+      "company": "SAN GABAN"
+    }
+  ]
+}

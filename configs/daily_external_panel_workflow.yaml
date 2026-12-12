@@ -1,0 +1,44 @@
+schema_version: "1.0"
+project_id: SINELEC-2026-P02
+
+target:
+  gold_csv: data/processed/coes_gold_daily/gold_daily_generation.csv
+  status_json: outputs/coes_gold_daily/build_status.json
+  timezone: America/Lima
+  horizons_days: [1, 3, 7, 14]
+  required_entity_columns: [canonical_unit_id, canonical_plant_id]
+  force_rebuild: false
+
+daily_external:
+  registry: configs/daily_external_sources.yaml
+  target_entity_column: canonical_unit_id
+  target_date_column: target_date
+  target_value_column: generation_energy_mwh
+  # Add a file only after its Silver import, provenance and entity crosswalk pass.
+  static_files: []
+  observation_files: []
+  forecast_files: []
+
+paths:
+  output_root: data/interim/multisource
+  origin_targets: data/interim/multisource/daily_forecast_origin_targets.csv
+  candidate_panel: data/interim/multisource/daily_external_candidate_panel.csv
+  gold_feature_panel: data/processed/coes_gold_daily/gold_daily_forecasting_panel.csv
+  gold_feature_status: outputs/coes_gold_daily/forecasting_panel_status.json
+  workflow_report: outputs/daily_external_panel_workflow/workflow_report.json
+
+optional_stages:
+  institutional_stations:
+    normalized_silver_files: []
+    crosswalk: data/interim/institutional_crosswalk/institutional_crosswalk.csv
+    output_dir: data/interim/external/silver/institutional_stations
+  piscop_v3:
+    enabled: false
+    raw_dir: data/raw/pisco
+    manifest_dir: data/manifests/pisco
+  era5_land:
+    raw_dir: data/raw/era5_land
+    manifest_dir: data/manifests/era5_land
+    requests: []
+  # Retrospective PISCO/ERA5-Land aggregates remain separate from causal/operational inputs.
+  gridded_hydromet_silver: []

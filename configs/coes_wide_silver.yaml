@@ -1,0 +1,15 @@
+source_id: coes_portal_wide_timestamp_exports
+inputs:
+  - data/raw/coes/energy_daily/2018-2019.csv
+  - data/raw/coes/energy_daily/2020-2021.csv
+  - data/raw/coes/energy_daily/2022-2023.csv
+  - data/raw/coes/energy_daily/2024-2025.csv
+  - data/raw/coes/energy_daily/2026.csv
+output_dir: data/processed/coes_wide/silver
+timestamp_column: fechahora
+diagnostic_shift_minutes: 15
+inactivity_thresholds_days: [1, 7, 30, 90]
+identity_policy: source_file_and_column_position_not_unit_identity
+zero_policy: explicit_96_of_96_zero_intervals_only
+missing_policy: preserve_as_missing_not_zero
+daily_energy_derived: false
