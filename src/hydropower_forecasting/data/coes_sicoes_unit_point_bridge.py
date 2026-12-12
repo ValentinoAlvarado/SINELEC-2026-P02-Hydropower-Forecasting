@@ -171,14 +171,24 @@ def build_sicoes_unit_point_candidates(
     # The producer's real output carries the parent-ficha label as
     # static_central_name. Accept the explicit normalized field too for
     # compatibility with standalone fixtures/older hand-built inputs.
-    if "candidate_central_name" not in unit.columns:
-        if "static_central_name" not in unit.columns:
-            raise SicoesPointCandidateError(
-                "COES unit-ficha bridge requires one central-name field: "
-                "'static_central_name' (producer schema) or "
-                "'candidate_central_name' (normalized schema)."
+    if not {
+        "candidate_central_name",
+        "static_central_name",
+    }.intersection(unit.columns):
+        raise SicoesPointCandidateError(
+            "COES unit-ficha bridge requires one central-name field: "
+            "'static_central_name' (producer schema) or "
+            "'candidate_central_name' (normalized schema)."
+        )
+    if "static_central_name" in unit.columns:
+        static_name = unit["static_central_name"].astype(str).str.strip()
+        if "candidate_central_name" not in unit.columns:
+            unit["candidate_central_name"] = static_name
+        else:
+            candidate_name = unit["candidate_central_name"].astype(str).str.strip()
+            unit["candidate_central_name"] = candidate_name.mask(
+                candidate_name.eq(""), static_name
             )
-        unit["candidate_central_name"] = unit["static_central_name"]
     profiles = _read_csv(sicoes_profiles_path, SICOES_REQUIRED, "SICOES recovered daily profiles")
 
     if unit["source_series_id"].astype(str).duplicated().any():
