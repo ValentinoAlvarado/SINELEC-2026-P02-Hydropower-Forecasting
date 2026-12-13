@@ -103,3 +103,98 @@ Para procesos locales, suministrar los secretos mediante el almacén seguro del 
 - Mantener `available_at` nulo cuando el proveedor no lo publique o no exista evidencia de su política de disponibilidad.
 - Mantener los crosswalks estación-cuenca-central como candidatos hasta validación hidrográfica/documental.
 - La adquisición de una fuente nunca activa por sí sola Gold ni entrenamiento.
+
+
+## Instrucciones exactas de activación — solo dos secretos
+
+El proyecto requiere exactamente **dos valores secretos** actualmente identificados. La IP pública de SENAMHI es un dato de autorización de red, no una tercera clave.
+
+### 1. Obtener `SENAMHI_API_KEY`
+
+1. Consultar la IP pública desde el equipo Windows que ejecutará inicialmente las adquisiciones:
+
+   ```powershell
+   Invoke-RestMethod -Uri "https://api.ipify.org"
+   ```
+
+   Registrar el valor IPv4/IPv6 público devuelto. No usar direcciones privadas del tipo `192.168.x.x`, `10.x.x.x` o `127.x.x.x`.
+
+2. Abrir el formulario oficial de cuenta:
+   https://tendhis.sispac.net.pe/investigadores/interoperabilidad/cuenta/registro/
+
+3. Completar nacionalidad, DNI, correo, institución, motivo e IP pública de origen. Para el propósito del proyecto puede utilizarse esta descripción:
+
+   ```text
+   Investigación universitaria para el pronóstico probabilístico de generación hidroeléctrica en centrales seleccionadas del SEIN. Se requiere consultar automáticamente series históricas meteorológicas e hidrológicas de estaciones, conservando atribución, procedencia y límites de consulta del SENAMHI.
+   ```
+
+   Institución: Universidad Nacional de Ingeniería (UNI).
+
+4. En IP públicas de origen, introducir la IP pública obtenida en el paso 1. Si la ejecución se moverá a un servidor distinto, añadir también su IP pública fija. El formulario admite varias IP/rangos separados por comas; no admite IP privadas/locales.
+
+5. Confirmar el enlace recibido por correo y esperar la revisión/aprobación del SENAMHI.
+
+6. Iniciar sesión en la plataforma y abrir **Mi cuenta**. Copiar la API key personal.
+
+7. Crear un único GitHub Repository Secret:
+   - Name: `SENAMHI_API_KEY`
+   - Value: la API key copiada de Mi cuenta.
+
+La clave personal se envía al proveedor mediante la cabecera HTTP `apikey`. Nunca se copia al repositorio ni se pega en el chat.
+
+**Límite de IP:** si el programa corre localmente en este Windows, SENAMHI verá la IP pública de esta conexión. Un GitHub-hosted runner no comparte una única IP de salida fija: no se debe autorizar una IP aleatoria. Para ejecutar el workflow desde GitHub Actions, usar un self-hosted runner conectado a una red cuya IP esté registrada o un runner/servidor con egress IP estática. Si cambia la IP dinámica del ISP, hay que actualizar la lista autorizada en SENAMHI.
+
+**Estado de código:** el cliente SENAMHI todavía debe implementarse contra las operaciones concretas de la especificación OpenAPI del portal. Tener la API key no basta para inventar rutas o parámetros. La primera integración deberá importar el OpenAPI oficial y cubrir catálogo de estaciones, variables, observaciones históricas, paginación, límites y errores antes de ejecutar la descarga masiva.
+
+### 2. Obtener `CDSAPI_KEY`
+
+1. Crear/iniciar sesión en https://cds.climate.copernicus.eu/.
+2. Abrir el perfil de usuario y copiar el **Personal Access Token** que proporciona CDS.
+3. Abrir el producto ERA5-Land:
+   https://cds.climate.copernicus.eu/datasets/reanalysis-era5-land
+4. Aceptar una sola vez los Terms of Use del dataset desde su página.
+5. Crear el segundo GitHub Repository Secret:
+   - Name: `CDSAPI_KEY`
+   - Value: el Personal Access Token de CDS.
+
+No crear `CDSAPI_URL`: el script existente usa la URL estándar por defecto. El input `accept_terms=yes` del workflow (o `CDS_TERMS_ACCEPTED=YES` en una ejecución local) es una confirmación del operador de que ya se aceptaron los términos; no es otra clave.
+
+### 3. Crear exactamente los dos Repository Secrets
+
+Abrir:
+https://github.com/ValentinoAlvarado/SINELEC-2026-P02-Hydropower-Forecasting/settings/secrets/actions
+
+Seleccionar **New repository secret** dos veces y crear estos dos nombres, respetando mayúsculas y guiones bajos:
+
+| # | Secret name | Value |
+|---:|---|---|
+| 1 | `SENAMHI_API_KEY` | API key emitida por SENAMHI |
+| 2 | `CDSAPI_KEY` | Personal Access Token de CDS |
+
+No crear `ANA_API_KEY`, `SENAMHI_IP`, `CDSAPI_URL` ni un secreto adicional para la IP. La IP pública se registra en el formulario de autorización SENAMHI, no en GitHub Secrets.
+
+## ANA — qué sigue y qué no debe hacer el operador
+
+**ANA continúa en P02.** No se retira de la adquisición ni se sustituye por ERA5/PISCO.
+
+Ya adquiridos y reutilizables, sin repetir descargas:
+- Inventario geoespacial ANA de estaciones.
+- Geometrías hidrográficas ANA Pfafstetter y AOI candidatos.
+- Perfiles y cola de candidatos estación-cuenca generados en el pipeline.
+
+La serie histórica que falta debe buscarse en los servicios oficiales ANA:
+- Observatorio SNIRH por cuencas: https://snirh.ana.gob.pe/observatoriosnirh/Index.aspx
+- Reportes ONRH (reporte hidrológico y embalses): https://snirh.ana.gob.pe/onrh/Reportes.aspx?R=PRIOS
+- Portal SNIRH / servicio oficial: https://www.gob.pe/86460-acceder-al-sistema-nacional-de-informacion-de-recursos-hidricos
+- ANDREA, herramienta ANA de análisis de series hidrológicas: https://www.gob.pe/institucion/ana/noticias/729394-ana-lanza-herramienta-para-analisis-de-datos-y-recursos-estadisticos-para-el-agua
+
+Las páginas institucionales describen ONRH como fuente de información de niveles/caudales y embalses y ANDREA como herramienta que analiza series hidrológicas existentes en SNIRH. Sin embargo, no se ha verificado una especificación pública de API/credenciales para extraer en lote todo el histórico de ANA. Los WFS de estaciones y cuencas son inventarios/geometría; no equivalen a observaciones temporales.
+
+Por tanto, no hay ningún trámite de descarga manual que el operador deba realizar ahora ni existe una tercera clave que deba crear. La tarea pendiente del repositorio es verificar los servicios de datos temporales oficiales de ONRH/ANDREA, localizar su API/OpenAPI o mecanismo institucional de acceso y construir un adquiridor automatizado autenticado solo si ANA documenta ese mecanismo. Si ANA exige autorización institucional, se solicitará acceso técnico al servicio, no que el usuario descargue y procese CSV manualmente.
+
+## Reglas de ejecución del proyecto
+
+1. No repetir la adquisición ya completada de COES, PISCOp v3, PISCO-ARNOVIC, ANA Pfafstetter ni SENAMHI WFS.
+2. No ejecutar aún la adquisición SENAMHI desde GitHub-hosted runners hasta que exista egress IP autorizado y un cliente construido con el OpenAPI real.
+3. No lanzar ERA5-Land hasta que exista una AOI de cuenca aprobada; el secreto CDS por sí solo no define el área.
+4. Mantener Gold y training desautorizados hasta completar las compuertas del proyecto.
