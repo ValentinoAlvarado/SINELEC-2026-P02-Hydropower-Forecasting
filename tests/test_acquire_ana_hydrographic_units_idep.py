@@ -230,9 +230,13 @@ def test_refresh_archives_previous_ana_outputs_and_manifest_without_deleting_raw
     assert archived_geojson.read_bytes() == old_geojson_bytes
     assert archived_csv.read_bytes() == old_csv_bytes
     assert archived_manifests
+    archived_previous = json.loads(archived_manifests[0].read_text(encoding="utf-8"))
+    current_manifest = json.loads(old_manifest.read_text(encoding="utf-8"))
+    assert archived_previous["retrieved_at_utc"] == first["retrieved_at_utc"]
+    assert current_manifest["retrieved_at_utc"] == second["retrieved_at_utc"]
+    assert current_manifest["retrieved_at_utc"] != archived_previous["retrieved_at_utc"]
     assert all(path.is_file() for path in old_raw_paths)
     assert old_geojson.is_file() and old_csv.is_file()
-    assert not old_manifest.exists()
 
 
 def test_resolves_old_runner_absolute_manifest_paths_after_artifact_restore(tmp_path: Path) -> None:
