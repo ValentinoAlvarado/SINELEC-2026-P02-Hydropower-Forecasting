@@ -1,0 +1,105 @@
+# P02 — automatización de fuentes externas y credenciales
+
+**Fecha de corte:** 12 de diciembre de 2026  
+**Rama:** `feature/phase3-external-observation-completion`
+
+## Política de ejecución
+
+La adquisición, validación de integridad, almacenamiento RAW, manifiestos, normalización Silver, auditorías y publicación de artefactos deben ejecutarse por código y workflows. No se utilizarán descargas manuales de CSV ni automatización de navegador/Turnstile.
+
+La única intervención del operador es crear cuentas cuando el proveedor lo exige, aceptar los términos de uso y configurar los secretos requeridos. No se almacenan claves en Git, notebooks, manifests, archivos YAML o logs.
+
+## Credenciales que sí están documentadas
+
+### SENAMHI — API REST del Observatorio
+
+La plataforma oficial de interoperabilidad indica:
+- La API REST entrega respuestas JSON y requiere una cuenta aprobada y una API key.
+- La cuenta requiere confirmación de correo y revisión/aprobación de SENAMHI.
+- El formulario de registro solicita IP pública o rangos de IP públicos de origen. Las IP privadas/locales no se aceptan.
+- La key se envía en cada solicitud HTTP mediante la cabecera `apikey`.
+- La cuenta tiene cuotas de consultas por minuto y por día.
+
+Referencias oficiales:
+- Plataforma: https://observatorio.senamhi.gob.pe/investigadores/interoperabilidad/
+- Manual: https://observatorio.senamhi.gob.pe/investigadores/interoperabilidad/guia/
+- API: https://observatorio.senamhi.gob.pe/investigadores/interoperabilidad/apis/
+
+**Secret requerido:** `SENAMHI_API_KEY`.
+
+**Pendiente de ingeniería:** integrar el cliente contra las operaciones exactas de la especificación OpenAPI vigente. No inventar rutas, parámetros ni campos. El portal API renderiza su catálogo mediante JavaScript; la instantánea inspeccionada no expuso las operaciones OpenAPI. La key por sí sola no permite inferir la forma de las consultas.
+
+**Restricción de red:** registrar la IP pública desde la que realmente saldrán las solicitudes. Para GitHub Actions usar un self-hosted runner o un servidor con IP de salida fija. No asumir que los runners hospedados por GitHub tienen una IP única estable.
+
+Garúa y sus descargas interactivas quedan fuera del flujo de producción de P02. No se invocarán `garua`, Chrome ni Turnstile como pasos del pipeline.
+
+### Copernicus Climate Data Store — ERA5-Land
+
+La API CDS requiere:
+- Cuenta de Copernicus Climate Data Store.
+- Personal access token desde el perfil CDS.
+- Aceptación de los términos del dataset ERA5-Land.
+
+Referencias oficiales:
+- Registro/portal: https://cds.climate.copernicus.eu/
+- Configuración API: https://cds.climate.copernicus.eu/en/how-to-api
+- Dataset: https://cds.climate.copernicus.eu/datasets/reanalysis-era5-land
+
+**Secret requerido:** `CDSAPI_KEY`.
+
+El script existente `scripts/acquire_era5_land.py` consume `CDSAPI_KEY` y usa la URL CDS estándar por defecto. El workflow existente es `.github/workflows/era5-land-acquisition.yml`.
+
+El workflow solicita fechas y bbox. La bbox debe derivarse de AOI ANA aprobada; no usar coordenadas inventadas ni descargar toda la extensión nacional. La reanálisis no es un pronóstico archivado y no se le asigna `available_at` histórico sin evidencia.
+
+## ANA — no inventar una API key
+
+El acceso oficial actualmente identificado en este repositorio y en el catálogo nacional de servicios georreferenciados permite adquirir automáticamente capas geoespaciales públicas WMS/WFS. Ya existen adquiridores ANA para catálogos y geometrías.
+
+Referencias:
+- SNIRH: https://snirh.ana.gob.pe/observatoriosnirh/Index.aspx
+- Catálogo nacional GeoIDEP: https://www.geoidep.gob.pe/catalogo-nacional-de-servicios-web?id_institucion=172
+- Servicio ANA: https://www.gob.pe/86460-acceder-al-sistema-nacional-de-informacion-de-recursos-hidricos
+
+**No se ha verificado una API pública documentada ni un esquema de autenticación por API key para descargar las series históricas de observaciones ANA Perú.** Los servicios WFS de inventario no contienen por sí mismos series temporales.
+
+Por tanto:
+- No crear `ANA_API_KEY` sin documentación oficial.
+- No confundir la ANA de Perú con la ANA de Brasil ni reutilizar sus rutas, tokens o documentación.
+- No usar endpoints privados inferidos del HTML de SNIRH.
+- La automatización de series ANA queda bloqueada hasta identificar y validar el servicio de consulta oficial (OpenAPI/REST/WFS de datos temporales u otro mecanismo institucional autorizado). Una vez identificada la interfaz oficial, el conector deberá ejecutar las descargas en lotes, reintentos, checksum y manifiesto sin intervención manual.
+
+## Dónde configurar los secretos
+
+En GitHub:
+`Repository → Settings → Secrets and variables → Actions → Repository secrets → New repository secret`
+
+Crear:
+- `SENAMHI_API_KEY` — API key personal emitida tras aprobar la cuenta SENAMHI.
+- `CDSAPI_KEY` — personal access token de CDS.
+
+No crear `ANA_API_KEY` hasta que ANA publique/proporcione una credencial oficial y una especificación de consulta.
+
+Para procesos locales, suministrar los secretos mediante el almacén seguro del sistema o variables de entorno de la sesión; no escribirlos en el repositorio ni en un archivo versionado. Reiniciar PyCharm después de actualizar variables de entorno persistentes.
+
+## Estado de cada fuente
+
+| Fuente | Adquisición | Credencial | Estado actual |
+|---|---|---|---|
+| COES | Reutilizar activos adquiridos | Ninguna adicional | No volver a descargar |
+| PISCOp v3.0 | Reutilizar NetCDF/manifest/Silver | Ninguna | Adquirido |
+| PISCO-ARNOVIC v1.1 | Reutilizar NetCDF/manifest/Silver | Ninguna | Adquirido |
+| ANA inventarios y AOI | WFS/ArcGIS público automatizado | Ninguna | Adquirido |
+| ANA series históricas | Conector REST/servicio oficial por implementar tras validar interfaz | No confirmada | Bloqueado por interfaz/fuente |
+| SENAMHI WFS inventario | WFS público automatizado | Ninguna | Adquirido |
+| SENAMHI observaciones | REST JSON automatizado tras fijar OpenAPI y key | `SENAMHI_API_KEY` | Requiere cuenta aprobada y conector |
+| ERA5-Land | CDS API mensual automatizada | `CDSAPI_KEY` | Requiere token, aceptación de términos y AOI aprobada |
+
+## Reglas de calidad
+
+- No fabricar observaciones ni inferir unidades, frecuencia, zona horaria, IDs de estación o timestamps de publicación.
+- Conservar el payload fuente y SHA-256 por solicitud/archivo.
+- Aplicar paginación y límites de consulta según OpenAPI y cuotas del proveedor.
+- Respetar 429, `Retry-After`, backoff y timeouts.
+- Mantener `available_at` nulo cuando el proveedor no lo publique o no exista evidencia de su política de disponibilidad.
+- Mantener los crosswalks estación-cuenca-central como candidatos hasta validación hidrográfica/documental.
+- La adquisición de una fuente nunca activa por sí sola Gold ni entrenamiento.
