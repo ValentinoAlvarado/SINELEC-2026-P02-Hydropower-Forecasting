@@ -1,69 +1,154 @@
 name: p02-era5-land-acquisition
+
 on:
   workflow_dispatch:
     inputs:
       accept_terms:
-        description: Confirm manual acceptance of ERA5-Land terms in CDS
+        description: Confirm that ERA5-Land Terms of Use were accepted in CDS
         required: true
         type: choice
         options: [no, yes]
       date_from:
         description: Start date YYYY-MM-DD
         required: true
+        default: "2018-01-01"
         type: string
       date_to:
         description: End date YYYY-MM-DD
         required: true
+        default: "2025-12-31"
         type: string
-      north:
-        description: Northern latitude of an approved basin area
-        required: true
-        type: string
-      west:
-        description: Western longitude
-        required: true
-        type: string
-      south:
-        description: Southern latitude
-        required: true
-        type: string
-      east:
-        description: Eastern longitude
-        required: true
-        type: string
+
 permissions:
   contents: read
+  actions: read
+
 jobs:
   acquire-era5-land:
     if: ${{ inputs.accept_terms == 'yes' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+
+      - name: Locate latest successful ANA Pfafstetter artifact
+        id: ana_artifact
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const branches = [...new Set([
+              context.ref.replace(/^refs\/heads\//, ""),
+              "feature/coes-meter-export-ingestion-gate"
+            ])];
+            for (const branch of branches) {
+              const { data } = await github.rest.actions.listWorkflowRuns({
+                owner, repo, workflow_id: "p02-public-hydromet-parallel.yml",
+                branch, status: "success", per_page: 30
+              });
+              for (const run of data.workflow_runs) {
+                if (run.id === context.runId) continue;
+                const { data: artifactData } = await github.rest.actions.listWorkflowRunArtifacts({
+                  owner, repo, run_id: run.id, per_page: 100
+                });
+                const artifact = artifactData.artifacts.find(
+                  item => item.name.startsWith("p02-ana-pfafstetter-") && !item.expired
+                );
+                if (artifact) {
+                  core.setOutput("run_id", String(run.id));
+                  core.setOutput("artifact_name", artifact.name);
+                  core.info(`Restoring ANA AOI source artifact ${artifact.name} from run ${run.id}.`);
+                  return;
+                }
+              }
+            }
+            core.setOutput("run_id", "");
+            core.warning("No reusable ANA Pfafstetter artifact found.");
+
+      - name: Require existing ANA source artifact
+        if: steps.ana_artifact.outputs.run_id == ''
+        run: |
+          echo "::error::No reusable ANA Pfafstetter artifact exists. Run p02-public-hydromet-acquisition once with acquire_missing_sources=true first."
+          exit 1
+
+      - name: Restore ANA Pfafstetter originals, AOIs and manifests
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.ana_artifact.outputs.run_id }}
+          name: ${{ steps.ana_artifact.outputs.artifact_name }}
+          path: data
+
+      - name: Install ERA5-Land and AOI dependencies
+        run: python -m pip install "cdsapi>=0.7.7" "netCDF4>=1.7.2" "PyYAML>=6.0" "shapely>=2.0"
+
+      - name: Validate or build ANA layer-8 basin AOIs (no source download)
+        run: |
+          python - <<'PY'
+          import hashlib
+          import json
+          import subprocess
+          import sys
+          from pathlib import Path
+          import yaml
+
+          cfg = yaml.safe_load(Path("configs/era5_land_aoi.yaml").read_text(encoding="utf-8"))["era5_land"]
+          source = Path("data/interim/ana/hydrographic_units/ana_hydrographic_units_idep_candidate_aois.geojson")
+          source_manifest = Path("data/manifests/ana/ana_hydrographic_units_manifest.json")
+          output = Path(cfg["source_geojson"])
+          report = Path(cfg["source_manifest"])
+
+          def sha(path):
+              digest = hashlib.sha256()
+              with path.open("rb") as stream:
+                  for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                      digest.update(chunk)
+              return digest.hexdigest()
+
+          if output.exists() or report.exists():
+              if not output.is_file() or not report.is_file():
+                  raise SystemExit("Existing ANA layer-8 AOI pair is incomplete; preserving it.")
+              manifest = json.loads(report.read_text(encoding="utf-8"))
+              valid = (
+                  manifest.get("status") == "BUILT_BASIN_REFERENCE_AOIS"
+                  and manifest.get("output_geojson_sha256") == sha(output)
+              )
+              if valid:
+                  print("REUSED_VALID_CACHE: ANA layer-8 AOIs already exist and match their manifest.")
+                  sys.exit(0)
+              raise SystemExit("Existing ANA layer-8 AOI failed checksum/status validation; preserving it.")
+          if not source.is_file() or not source_manifest.is_file():
+              raise SystemExit("ANA original geometry/manifest is missing; no replacement download was attempted.")
+          subprocess.run([
+              sys.executable, "scripts/build_ana_pfafstetter_basin_aois.py",
+              "--input", str(source), "--source-manifest", str(source_manifest),
+              "--output", str(output),
+          ], check=True)
+          PY
+
       - name: Require CDS API token
         env:
           CDSAPI_KEY: ${{ secrets.CDSAPI_KEY }}
         run: |
           test -n "$CDSAPI_KEY" || { echo "::error::Missing repository secret CDSAPI_KEY"; exit 1; }
-      - name: Install ERA5-Land dependencies
-        run: python -m pip install "cdsapi>=0.7.7" "netCDF4>=1.7.2"
-      - name: Request monthly NetCDF files
+
+      - name: Request ERA5-Land for configured ANA basin AOI
         env:
           CDSAPI_KEY: ${{ secrets.CDSAPI_KEY }}
-          CDSAPI_URL: ${{ vars.CDSAPI_URL }}
-          CDS_TERMS_ACCEPTED: ${{ inputs.accept_terms == 'yes' && 'YES' || 'NO' }}
+          CDS_TERMS_ACCEPTED: YES
           START: ${{ inputs.date_from }}
           END: ${{ inputs.date_to }}
-          N: ${{ inputs.north }}
-          W: ${{ inputs.west }}
-          S: ${{ inputs.south }}
-          E: ${{ inputs.east }}
         run: |
+          BASIN_CODE=$(python -c "import yaml; print(yaml.safe_load(open('configs/era5_land_aoi.yaml', encoding='utf-8'))['era5_land']['basin_code'])")
+          AOI_FILE=$(python -c "import yaml; print(yaml.safe_load(open('configs/era5_land_aoi.yaml', encoding='utf-8'))['era5_land']['source_geojson'])")
+          AOI_MANIFEST=$(python -c "import yaml; print(yaml.safe_load(open('configs/era5_land_aoi.yaml', encoding='utf-8'))['era5_land']['source_manifest'])")
           python scripts/acquire_era5_land.py --date-from "$START" --date-to "$END" \
-            --north "$N" --west "$W" --south "$S" --east "$E"
+            --aoi-geojson "$AOI_FILE" --aoi-manifest "$AOI_MANIFEST" --basin-code "$BASIN_CODE"
+
       - name: Upload source-separated ERA5-Land files and manifests
         if: always()
         uses: actions/upload-artifact@v4

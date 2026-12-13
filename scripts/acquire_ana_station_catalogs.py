@@ -386,6 +386,96 @@ def write_candidate_csv(rows: list[dict[str, Any]], path: Path) -> None:
         writer.writerows(rows)
 
 
+def _manifest_record_is_valid(record: dict[str, Any]) -> bool:
+    """Validate an acquired file against its byte count and SHA-256."""
+    raw_path = record.get("relative_path") or record.get("path")
+    if not raw_path:
+        return False
+    path = Path(str(raw_path)).expanduser()
+    if not path.is_absolute():
+        path = (Path.cwd() / path).resolve()
+    try:
+        return (
+            path.is_file()
+            and path.stat().st_size == int(record.get("bytes", -1))
+            and sha256_file(path) == str(record.get("sha256") or "")
+        )
+    except (OSError, TypeError, ValueError):
+        return False
+
+
+def _find_reusable_acquisition(
+    *,
+    source_names: list[str],
+    raw_root: Path,
+    interim_root: Path,
+    manifest_root: Path,
+) -> dict[str, Any] | None:
+    """Return the newest checksum-valid catalogue run; never trust file size alone."""
+    candidates = sorted(
+        manifest_root.glob("ana_station_catalog_*.json"),
+        key=lambda path: path.stat().st_mtime,
+        reverse=True,
+    )
+    for manifest_path in candidates:
+        try:
+            cached = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            raise AcquisitionError(
+                f"Existing ANA station manifest is unreadable: {manifest_path}; "
+                "preserve it and use --refresh only after reviewing the run."
+            ) from exc
+        if cached.get("requested_sources") != source_names:
+            continue
+        results = cached.get("results") or []
+        if len(results) != len(source_names):
+            raise AcquisitionError(
+                f"ANA station manifest is incomplete: {manifest_path}; "
+                "preserve it and use --refresh to create a separate run."
+            )
+        for item in results:
+            if item.get("status") != "ACQUIRED_CANDIDATE_INVENTORY":
+                raise AcquisitionError(
+                    f"Latest ANA station run is partial ({item.get('source_id')}): "
+                    f"{manifest_path}. Use --refresh to create a new run without "
+                    "overwriting the previous files."
+                )
+            file_records = [
+                item.get("metadata_file") or {},
+                item.get("object_ids_file") or {},
+                *(item.get("raw_pages") or []),
+            ]
+            if not file_records or not all(_manifest_record_is_valid(record) for record in file_records):
+                raise AcquisitionError(
+                    f"ANA station RAW files do not match {manifest_path}; "
+                    "the original files were not overwritten. Use --refresh for a new run."
+                )
+        csv_record = cached.get("candidate_csv") or {}
+        if not _manifest_record_is_valid(csv_record):
+            raise AcquisitionError(
+                f"ANA station candidate CSV does not match {manifest_path}; "
+                "the original files were not overwritten. Use --refresh for a new run."
+            )
+        csv_path = Path(csv_record["relative_path"]).expanduser()
+        if not csv_path.is_absolute():
+            csv_path = (Path.cwd() / csv_path).resolve()
+        cached["execution_status"] = "REUSED_VALID_CACHE"
+        return {
+            "manifest": cached,
+            "manifest_path": manifest_path,
+            "candidate_csv_path": csv_path,
+            "execution_status": "REUSED_VALID_CACHE",
+        }
+    raw_catalogue_root = raw_root / "station_catalogs"
+    if raw_catalogue_root.is_dir() and any(raw_catalogue_root.iterdir()):
+        raise AcquisitionError(
+            "ANA station RAW run directories exist without a reusable matching manifest. "
+            "Nothing was downloaded or overwritten; inspect provenance or use --refresh "
+            "to create a separate timestamped acquisition."
+        )
+    return None
+
+
 def run_acquisition(
     *,
     source_names: list[str],
@@ -394,6 +484,7 @@ def run_acquisition(
     manifest_root: Path,
     session: requests.Session | None = None,
     batch_size: int = 500,
+    refresh: bool = False,
 ) -> dict[str, Any]:
     unknown = sorted(set(source_names) - set(SOURCES))
     if unknown:
@@ -402,6 +493,19 @@ def run_acquisition(
         raise ValueError("At least one source must be selected.")
     if len(source_names) != len(set(source_names)):
         raise ValueError("Source selections must be unique.")
+
+    manifest_root.mkdir(parents=True, exist_ok=True)
+    interim_root.mkdir(parents=True, exist_ok=True)
+    if not refresh:
+        cached = _find_reusable_acquisition(
+            source_names=source_names,
+            raw_root=raw_root,
+            interim_root=interim_root,
+            manifest_root=manifest_root,
+        )
+        if cached is not None:
+            LOG.info("Reusing checksum-valid ANA station catalogue run: %s", cached["manifest_path"])
+            return cached
 
     active_session = session or build_session()
     run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
@@ -522,6 +626,10 @@ def main(argv: list[str] | None = None) -> int:
         "--batch-size", type=int, default=500,
         help="Number of ArcGIS ObjectIDs per request (1..1000).",
     )
+    parser.add_argument(
+        "--refresh", action="store_true",
+        help="Acquire a new timestamped catalogue run; preserve all previous RAW/manifests.",
+    )
     parser.add_argument("--raw-dir", type=Path, default=Path("data/raw/ana"))
     parser.add_argument("--interim-dir", type=Path, default=Path("data/interim/ana"))
     parser.add_argument("--manifest-dir", type=Path, default=Path("data/manifests/ana"))
@@ -539,6 +647,7 @@ def main(argv: list[str] | None = None) -> int:
             interim_root=args.interim_dir,
             manifest_root=args.manifest_dir,
             batch_size=args.batch_size,
+            refresh=args.refresh,
         )
     except Exception as exc:
         LOG.error("ANA station acquisition failed: %s: %s", type(exc).__name__, exc)
@@ -546,6 +655,7 @@ def main(argv: list[str] | None = None) -> int:
     manifest = result["manifest"]
     print(json.dumps({
         "run_id": manifest["run_id"],
+        "execution_status": result.get("execution_status", manifest.get("execution_status", "BUILT")),
         "source_success_count": manifest["source_success_count"],
         "candidate_feature_count_total_before_deduplication": manifest[
             "candidate_feature_count_total_before_deduplication"

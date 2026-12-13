@@ -5,12 +5,14 @@ on:
     branches:
       - main
       - feature/coes-meter-export-ingestion-gate
+      - feature/phase3-external-observation-completion
       - feature/p02-coes-charcani-audit
       - feature/p02-multisource-data-ingestion
       - integration/p02-unified-research-pipeline
   pull_request:
     branches:
       - main
+      - feature/coes-meter-export-ingestion-gate
       - feature/p02-scientific-pipeline
       - feature/p02-coes-charcani-audit
 

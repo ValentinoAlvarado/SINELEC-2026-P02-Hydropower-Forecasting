@@ -394,6 +394,15 @@ def acquire(
             "PISCO-ARNOVIC RAW file exists without its provenance manifest; "
             "do not reuse it based only on file size."
         )
+    previous_components = (previous_manifest or {}).get("components") or {}
+    if previous_manifest is not None and all(name in previous_components for name in components):
+        # All requested immutable files passed the checksum checks above. Return
+        # the existing manifest unchanged so retrieved_at_utc and cache fingerprints
+        # remain stable across repeated pipeline executions.
+        reused = dict(previous_manifest)
+        reused["execution_status"] = "REUSED_VALID_CACHE"
+        return reused
+
     session = requests.Session()
     session.headers.update({
         "User-Agent": "SINELEC-P02-PISCO-ARNOVIC/1.0",

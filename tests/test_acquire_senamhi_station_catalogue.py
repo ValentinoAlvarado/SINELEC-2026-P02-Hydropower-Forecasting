@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from xml.etree import ElementTree as ET
 
 import pytest
@@ -8,6 +10,8 @@ from scripts.acquire_senamhi_station_catalogue import (
     AcquisitionError,
     _validate_feature_collection,
     discover_feature_types,
+    _archive_manifest,
+    resolve_manifest_path,
 )
 
 
@@ -163,3 +167,36 @@ def test_rejects_coordinates_outside_wgs84():
 
     with pytest.raises(AcquisitionError, match="outside EPSG:4326"):
         _validate_feature_collection("ide:estaciones", payload)
+
+
+
+def test_resolves_old_runner_absolute_wfs_path_after_artifact_restore(tmp_path: Path) -> None:
+    restored = tmp_path / "data/raw/senamhi/station_catalogue_wfs/old-run/page_0001.geojson"
+    restored.parent.mkdir(parents=True)
+    restored.write_bytes(b"restored SENAMHI page")
+    old_path = (
+        "/home/runner/work/P02/P02/data/raw/senamhi/"
+        "station_catalogue_wfs/old-run/page_0001.geojson"
+    )
+
+    assert resolve_manifest_path(old_path, tmp_path) == restored
+
+
+def test_refresh_archives_pointer_manifest_and_keeps_previous_source_pages(tmp_path: Path) -> None:
+    manifest = tmp_path / "data/manifests/senamhi/senamhi_station_catalogue_wfs.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text(json.dumps({"run_id": "previous-run"}), encoding="utf-8")
+    raw_page = tmp_path / "data/raw/senamhi/station_catalogue_wfs/previous-run/page.geojson"
+    raw_page.parent.mkdir(parents=True)
+    raw_page.write_bytes(b"previous page")
+    normalized = tmp_path / "data/interim/senamhi/senamhi_station_candidates_previous-run.csv"
+    normalized.parent.mkdir(parents=True)
+    normalized.write_bytes(b"previous,csv")
+
+    archived = _archive_manifest(manifest)
+
+    assert archived.is_file()
+    assert json.loads(archived.read_text(encoding="utf-8"))["run_id"] == "previous-run"
+    assert not manifest.exists()
+    assert raw_page.read_bytes() == b"previous page"
+    assert normalized.read_bytes() == b"previous,csv"

@@ -11,6 +11,7 @@ import csv
 import hashlib
 import json
 import logging
+import os
 import re
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,6 +19,40 @@ from typing import Any
 from xml.etree import ElementTree as ET
 
 import requests
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def resolve_manifest_path(value: Any, root: Path = ROOT) -> Path:
+    """Resolve absolute paths recorded by an older runner after artifact restore."""
+    raw_value = str(value or "").strip()
+    if not raw_value:
+        return Path("__missing_manifest_path__")
+    direct = Path(raw_value).expanduser()
+    if direct.is_file():
+        return direct
+    normalized = raw_value.replace(chr(92), "/")
+    parts = [part for part in normalized.split("/") if part not in {"", "."}]
+    indexes = [index for index, part in enumerate(parts) if part.casefold() == "data"]
+    if indexes:
+        relocated = root / Path(*parts[indexes[-1]:])
+        if relocated.is_file():
+            return relocated
+    if not direct.is_absolute():
+        relocated = root / direct
+        if relocated.is_file():
+            return relocated
+    return direct
+
+
+def _archive_manifest(manifest_path: Path) -> Path:
+    history_dir = manifest_path.parent / "history"
+    history_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
+    archived = history_dir / f"senamhi_station_catalogue_wfs_{stamp}.json"
+    os.replace(manifest_path, archived)
+    return archived
+
 
 LOG = logging.getLogger("p02.senamhi.station_catalogue")
 BASE_URLS = (
@@ -243,6 +278,7 @@ def acquire(
     max_features: int = MAX_FEATURES_DEFAULT,
     timeout: int = 90,
     session: requests.Session | None = None,
+    refresh: bool = False,
 ) -> dict[str, Any]:
     if max_layers < 1 or page_size < 1 or max_features < page_size:
         raise ValueError("Require max_layers>=1, page_size>=1 and max_features>=page_size.")
@@ -251,37 +287,36 @@ def acquire(
     manifest_dir.mkdir(parents=True, exist_ok=True)
     manifest_path = manifest_dir / "senamhi_station_catalogue_wfs.json"
     if manifest_path.exists():
-        old = json.loads(manifest_path.read_text(encoding="utf-8"))
-        old_raw = old.get("raw_files") or []
-        valid = bool(old_raw) and bool(old.get("layers"))
-        for record in old_raw:
-            raw_path = Path(str(record.get("path") or ""))
-            if not raw_path.is_absolute():
-                raw_path = raw_dir / raw_path.name
-            if (
-                not raw_path.is_file()
-                or raw_path.stat().st_size != int(record.get("bytes", -1))
-                or sha256_file(raw_path) != record.get("sha256")
-            ):
+        try:
+            old = json.loads(manifest_path.read_text(encoding="utf-8"))
+            old_raw = old.get("raw_files") or []
+            valid = bool(old_raw) and bool(old.get("layers"))
+            for record in old_raw:
+                raw_path = resolve_manifest_path(record.get("path") or record.get("relative_path"))
+                if not raw_path.is_file() or raw_path.stat().st_size != int(record.get("bytes", -1)) or sha256_file(raw_path) != record.get("sha256"):
+                    valid = False
+                    break
+            csv_record = old.get("normalized_csv") or {}
+            if csv_record:
+                csv_path = resolve_manifest_path(csv_record.get("path") or csv_record.get("relative_path"))
+                if not csv_path.is_file() or csv_path.stat().st_size != int(csv_record.get("bytes", -1)) or sha256_file(csv_path) != csv_record.get("sha256"):
+                    valid = False
+            else:
                 valid = False
-                break
-        csv_record = old.get("normalized_csv") or {}
-        if csv_record:
-            csv_path = Path(str(csv_record.get("path") or ""))
-            if not csv_path.is_absolute():
-                csv_path = interim_dir / csv_path.name
-            if (
-                not csv_path.is_file()
-                or csv_path.stat().st_size != int(csv_record.get("bytes", -1))
-                or sha256_file(csv_path) != csv_record.get("sha256")
-            ):
-                valid = False
-        else:
+        except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
             valid = False
-        if valid:
+            old = {}
+        if valid and not refresh:
             old["execution_status"] = "REUSED_VALID_CACHE"
             return old
-        raise AcquisitionError("Existing SENAMHI WFS raw/normalized files do not match their manifest; preserve and inspect.")
+        if not refresh:
+            raise AcquisitionError(
+                "Existing SENAMHI WFS raw/normalized files do not match their manifest; "
+                "preserve and inspect or use --refresh to create a new timestamped run."
+            )
+        # Raw GeoJSON pages and normalized CSV are run-specific. Only the
+        # fixed-name pointer manifest moves; no previous source bytes are deleted.
+        _archive_manifest(manifest_path)
 
     active_session = session or build_session()
     run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
@@ -452,6 +487,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--page-size", type=int, default=PAGE_SIZE_DEFAULT)
     parser.add_argument("--max-features", type=int, default=MAX_FEATURES_DEFAULT)
     parser.add_argument("--timeout", type=int, default=90)
+    parser.add_argument(
+        "--refresh", action="store_true",
+        help="Acquire a new timestamped WFS inventory run and archive the previous pointer manifest.",
+    )
     parser.add_argument("--log-level", choices=("DEBUG", "INFO", "WARNING"), default="INFO")
     args = parser.parse_args(argv)
     logging.basicConfig(
@@ -467,6 +506,7 @@ def main(argv: list[str] | None = None) -> int:
             page_size=args.page_size,
             max_features=args.max_features,
             timeout=args.timeout,
+            refresh=args.refresh,
         )
     except (AcquisitionError, OSError, requests.RequestException, ValueError, ET.ParseError) as exc:
         args.manifest_dir.mkdir(parents=True, exist_ok=True)

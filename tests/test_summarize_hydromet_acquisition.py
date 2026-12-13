@@ -4,7 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from scripts.summarize_hydromet_acquisition import build_summary
+from scripts.summarize_hydromet_acquisition import build_summary, resolve_manifest_path
 
 
 def _write_file(path: Path, content: bytes) -> dict[str, object]:
@@ -198,3 +198,77 @@ def test_summary_keeps_ana_polygons_distinct_from_observations(tmp_path):
         "ACQUIRED_CANDIDATE_AOI_GEOMETRY"
     )
     assert summary["source_results"]["ana_historical_observations"]["raw_files_present"] is False
+
+
+
+def test_manifest_absolute_path_is_rebased_to_restored_data_directory(tmp_path: Path) -> None:
+    restored_root = tmp_path / "restored-repository"
+    relative = Path("data/raw/ana/hydrographic_units_idep/20261212T061026.769317Z/layer_8_page_0001.geojson")
+    restored_file = restored_root / relative
+    restored_file.parent.mkdir(parents=True)
+    restored_file.write_bytes(b"restored source bytes")
+
+    previous_runner_path = (
+        "/home/runner/work/SINELEC-2026-P02-Hydropower-Forecasting/"
+        "SINELEC-2026-P02-Hydropower-Forecasting/"
+        + relative.as_posix()
+    )
+
+    resolved = resolve_manifest_path(previous_runner_path, restored_root)
+
+    assert resolved == restored_file
+    assert resolved.read_bytes() == b"restored source bytes"
+
+
+def test_manifest_windows_absolute_path_is_rebased_to_restored_data_directory(tmp_path: Path) -> None:
+    restored_root = tmp_path / "restored-repository"
+    relative = Path("data/raw/senamhi/station_catalogue_wfs/20261210T122740.199909Z/page_0001.geojson")
+    restored_file = restored_root / relative
+    restored_file.parent.mkdir(parents=True)
+    restored_file.write_bytes(b"restored SENAMHI page")
+
+    previous_windows_path = (
+        "C:/Users/runneradmin/work/SINELEC-2026-P02-Hydropower-Forecasting/"
+        "SINELEC-2026-P02-Hydropower-Forecasting/"
+        + relative.as_posix()
+    )
+
+    resolved = resolve_manifest_path(previous_windows_path, restored_root)
+
+    assert resolved == restored_file
+    assert resolved.read_bytes() == b"restored SENAMHI page"
+
+
+
+def test_summary_validates_era5_land_monthly_bronze_and_keeps_vintage_unverified(tmp_path: Path) -> None:
+    raw_path = tmp_path / "data/raw/era5_land/era5_land_201801_basin4996.nc"
+    raw_record = _write_file(raw_path, b"ERA5-Land monthly NetCDF test bytes")
+    manifest_dir = tmp_path / "data/manifests/era5_land"
+    manifest_dir.mkdir(parents=True)
+    (manifest_dir / "era5_land_201801.json").write_text(json.dumps({
+        "dataset_id": "era5_land_reanalysis",
+        "source_id": "era5_land_201801_basin4996",
+        "raw": {
+            "filename": raw_path.name,
+            "relative_path": "data/raw/era5_land/" + raw_path.name,
+            "bytes": raw_record["bytes"],
+            "sha256": raw_record["sha256"],
+        },
+        "aoi_provenance": {
+            "source": "ANA_IDEP_PFAFSTETTER_LAYER8",
+            "approval_status": "CANDIDATE_NOT_APPROVED",
+            "plant_crosswalk_status": "NOT_VALIDATED",
+        },
+        "temporal_availability": {
+            "available_at": None,
+            "availability_status": "HISTORICAL_REANALYSIS_VINTAGE_NOT_VERIFIED",
+        },
+    }), encoding="utf-8")
+
+    summary = build_summary(tmp_path)
+
+    result = summary["source_results"]["era5_land"]
+    assert result["status"] == "ACQUIRED_BRONZE"
+    assert result["raw_files_present"] is True
+    assert result["aoi_provenance"][0]["approval_status"] == "CANDIDATE_NOT_APPROVED"
+    assert result["panel_eligible"] is False

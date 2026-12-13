@@ -11,6 +11,7 @@ import argparse
 import csv
 import hashlib
 import json
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -61,6 +62,54 @@ def sha256_file(path: Path) -> str:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def resolve_manifest_path(value: Any, root: Path = ROOT) -> Path:
+    """Resolve a recorded path after an Actions artifact moves between runners."""
+    raw_value = str(value or "").strip()
+    if not raw_value:
+        return Path("__missing_manifest_path__")
+    direct = Path(raw_value).expanduser()
+    if direct.is_file():
+        return direct
+    normalized = raw_value.replace(chr(92), "/")
+    parts = [part for part in normalized.split("/") if part not in {"", "."}]
+    indexes = [index for index, part in enumerate(parts) if part.casefold() == "data"]
+    if indexes:
+        relocated = root / Path(*parts[indexes[-1]:])
+        if relocated.is_file():
+            return relocated
+    if not direct.is_absolute():
+        relocated = root / direct
+        if relocated.is_file():
+            return relocated
+    return direct
+
+
+def _archive_current_ana_release(
+    *,
+    manifest_path: Path,
+    geojson_path: Path,
+    csv_path: Path,
+    output_dir: Path,
+    manifest_dir: Path,
+) -> str:
+    """Move current normalized release/manifest into history without deleting RAW runs."""
+    archive_id = "refresh_" + datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
+    output_history = output_dir / "history" / archive_id
+    manifest_history = manifest_dir / "history"
+    existing_outputs = [path for path in (geojson_path, csv_path) if path.is_file()]
+    if existing_outputs:
+        output_history.mkdir(parents=True, exist_ok=False)
+        for old_path in existing_outputs:
+            os.replace(old_path, output_history / old_path.name)
+    if manifest_path.is_file():
+        manifest_history.mkdir(parents=True, exist_ok=True)
+        os.replace(
+            manifest_path,
+            manifest_history / f"ana_hydrographic_units_manifest_{archive_id}.json",
+        )
+    return archive_id
 
 
 def _safe_json(response: requests.Response, label: str) -> dict[str, Any]:
@@ -389,6 +438,7 @@ def acquire(
     page_size: int = PAGE_SIZE,
     timeout: int = 90,
     session: requests.Session | None = None,
+    refresh: bool = False,
 ) -> dict[str, Any]:
     if page_size < 1 or page_size > 1000:
         raise ValueError("page_size must be between 1 and 1000.")
@@ -399,29 +449,42 @@ def acquire(
     geojson_path = output_dir / "ana_hydrographic_units_idep_candidate_aois.geojson"
     csv_path = output_dir / "ana_hydrographic_units_idep_candidate_catalog.csv"
 
-    if manifest_path.is_file():
-        cached = json.loads(manifest_path.read_text(encoding="utf-8"))
-        raw_records = cached.get("raw_files") or []
-        output_records = cached.get("outputs") or {}
-        valid_raw = bool(raw_records) and all(
-            Path(record["path"]).is_file()
-            and Path(record["path"]).stat().st_size == int(record["bytes"])
-            and sha256_file(Path(record["path"])) == record["sha256"]
-            for record in raw_records
-        )
-        valid_outputs = bool(output_records) and all(
-            Path(record["path"]).is_file()
-            and Path(record["path"]).stat().st_size == int(record["bytes"])
-            and sha256_file(Path(record["path"])) == record["sha256"]
-            for record in output_records.values()
-        )
+    if manifest_path.is_file() and not refresh:
+        try:
+            cached = json.loads(manifest_path.read_text(encoding="utf-8"))
+            raw_records = cached.get("raw_files") or []
+            output_records = cached.get("outputs") or {}
+            valid_raw = bool(raw_records) and all(
+                (path := resolve_manifest_path(record.get("path"))).is_file()
+                and path.stat().st_size == int(record["bytes"])
+                and sha256_file(path) == record["sha256"]
+                for record in raw_records
+            )
+            valid_outputs = bool(output_records) and all(
+                (path := resolve_manifest_path(record.get("path"))).is_file()
+                and path.stat().st_size == int(record["bytes"])
+                and sha256_file(path) == record["sha256"]
+                for record in output_records.values()
+            )
+        except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
+            valid_raw, valid_outputs = False, False
+            cached = {}
         if valid_raw and valid_outputs:
             cached["execution_status"] = "REUSED_VALID_CACHE"
             return cached
         raise AcquisitionError(
-            "Existing ANA IDEP data do not match the prior manifest; preserve and inspect."
+            "Existing ANA IDEP data do not match the prior manifest; preserve and inspect. "
+            "Use --refresh to archive the old manifest/outputs and acquire a new release."
         )
-    if geojson_path.exists() or csv_path.exists():
+    if (manifest_path.exists() or geojson_path.exists() or csv_path.exists()) and refresh:
+        _archive_current_ana_release(
+            manifest_path=manifest_path,
+            geojson_path=geojson_path,
+            csv_path=csv_path,
+            output_dir=output_dir,
+            manifest_dir=manifest_dir,
+        )
+    elif geojson_path.exists() or csv_path.exists():
         raise AcquisitionError(
             "ANA IDEP normalized outputs exist without a valid manifest; preserve and inspect."
         )
@@ -544,6 +607,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--manifest-dir", type=Path, default=Path("data/manifests/ana"))
     parser.add_argument("--page-size", type=int, default=PAGE_SIZE)
     parser.add_argument("--timeout", type=int, default=90)
+    parser.add_argument(
+        "--refresh", action="store_true",
+        help="Acquire the current ANA IDEP release and archive prior normalized outputs/manifest.",
+    )
     args = parser.parse_args(argv)
     try:
         result = acquire(
@@ -552,6 +619,7 @@ def main(argv: list[str] | None = None) -> int:
             manifest_dir=args.manifest_dir,
             page_size=args.page_size,
             timeout=args.timeout,
+            refresh=args.refresh,
         )
     except (AcquisitionError, OSError, requests.RequestException, ValueError) as exc:
         args.manifest_dir.mkdir(parents=True, exist_ok=True)
