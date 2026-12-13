@@ -228,9 +228,9 @@ def test_manifest_windows_absolute_path_is_rebased_to_restored_data_directory(tm
     restored_file.write_bytes(b"restored SENAMHI page")
 
     previous_windows_path = (
-        r"C:\Users\runneradmin\work\SINELEC-2026-P02-Hydropower-Forecasting\"
-        r"SINELEC-2026-P02-Hydropower-Forecasting\"
-        + relative.as_posix().replace("/", "\\")
+        "C:/Users/runneradmin/work/SINELEC-2026-P02-Hydropower-Forecasting/"
+        "SINELEC-2026-P02-Hydropower-Forecasting/"
+        + relative.as_posix()
     )
 
     resolved = resolve_manifest_path(previous_windows_path, restored_root)
