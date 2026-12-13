@@ -246,7 +246,81 @@ def inspect_netcdf(path: Path) -> dict[str, Any]:
             "spatial_missingness_scanned": False,
         }
 
-def acquire(raw_dir: Path, manifest_dir: Path) -> dict[str, Any]:
+def _archive_valid_prior_release(
+    destination: Path,
+    manifest_path: Path,
+    *,
+    raw_dir: Path,
+    manifest_dir: Path,
+) -> dict[str, Any]:
+    """Move a checksum-valid prior Figshare edition into immutable history."""
+    if not destination.is_file() or not manifest_path.is_file():
+        raise AcquisitionError(
+            "PISCO RAW/manifest pair is incomplete; refusing to refresh an orphaned artifact."
+        )
+    try:
+        old_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        old_raw = old_manifest.get("raw") or {}
+        valid = (
+            old_manifest.get("dataset_id") == "senamhi_piscop_v3_daily_precipitation"
+            and old_raw.get("bytes") == destination.stat().st_size
+            and old_raw.get("md5") == digest(destination, "md5")
+            and old_raw.get("sha256") == digest(destination, "sha256")
+        )
+    except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+        raise AcquisitionError("Cannot validate the prior PISCO release for safe archiving.") from exc
+    if not valid:
+        raise AcquisitionError(
+            "Prior PISCO RAW does not match its own manifest; the file was preserved and not refreshed."
+        )
+
+    old_version = str(old_manifest.get("figshare_version") or "unknown")
+    old_file_id = str(old_manifest.get("figshare_file_id") or "unknown")
+    run_stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
+    archive_id = f"figshare-v{old_version}-file-{old_file_id}-{run_stamp}"
+    raw_archive_dir = raw_dir / "history" / archive_id
+    manifest_archive_dir = manifest_dir / "history"
+    raw_archive_dir.mkdir(parents=True, exist_ok=False)
+    manifest_archive_dir.mkdir(parents=True, exist_ok=True)
+    archived_raw = raw_archive_dir / destination.name
+    archived_manifest = manifest_archive_dir / f"piscop_v3_daily_{archive_id}.json"
+    status_path = manifest_dir / "acquisition_status.json"
+    archived_status = None
+    if status_path.is_file():
+        try:
+            old_status = json.loads(status_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            raise AcquisitionError(
+                "Prior PISCO acquisition status is unreadable; refusing to archive the release."
+            ) from exc
+        status_sha = str(old_status.get("sha256") or "")
+        if status_sha and status_sha != str(old_raw.get("sha256") or ""):
+            raise AcquisitionError(
+                "Prior PISCO status file SHA-256 differs from its RAW manifest; "
+                "preserving every existing file and refusing refresh."
+            )
+        archived_status = manifest_archive_dir / f"acquisition_status_{archive_id}.json"
+
+    # os.replace is atomic on the same filesystem; all previous provenance is retained.
+    os.replace(destination, archived_raw)
+    os.replace(manifest_path, archived_manifest)
+    if archived_status is not None:
+        os.replace(status_path, archived_status)
+    return {
+        "archive_id": archive_id,
+        "previous_figshare_version": old_version,
+        "previous_figshare_file_id": old_file_id,
+        "raw_archive_path": archived_raw.as_posix(),
+        "manifest_archive_path": archived_manifest.as_posix(),
+        "status_archive_path": archived_status.as_posix() if archived_status else None,
+        "raw_sha256": digest(archived_raw, "sha256"),
+        "archived_at_utc": datetime.now(UTC).isoformat(),
+    }
+
+
+def acquire(
+    raw_dir: Path, manifest_dir: Path, *, refresh: bool = False
+) -> dict[str, Any]:
     raw_dir.mkdir(parents=True, exist_ok=True)
     manifest_dir.mkdir(parents=True, exist_ok=True)
     session = requests.Session()
@@ -268,13 +342,12 @@ def acquire(raw_dir: Path, manifest_dir: Path) -> dict[str, Any]:
     destination = raw_dir / "PISCOp_d_v3.0_1981-2025.nc"
     manifest_path = manifest_dir / "piscop_v3_daily.json"
     status_path = manifest_dir / "acquisition_status.json"
-    if destination.exists() and (
-        destination.stat().st_size != file_info["expected_size"]
-        or digest(destination, "md5") != file_info["expected_md5"]
-    ):
-        raise AcquisitionError(f"Refusing to overwrite conflicting Bronze file: {destination}")
-
-    if destination.is_file() and manifest_path.is_file():
+    archived_previous_release = None
+    if destination.exists() or manifest_path.exists():
+        if not destination.is_file() or not manifest_path.is_file():
+            raise AcquisitionError(
+                "PISCO RAW/manifest cache is incomplete; preserving existing files and refusing refresh."
+            )
         try:
             cached = json.loads(manifest_path.read_text(encoding="utf-8"))
             cached_raw = cached.get("raw") or {}
@@ -295,13 +368,14 @@ def acquire(raw_dir: Path, manifest_dir: Path) -> dict[str, Any]:
         if cache_valid:
             cached["execution_status"] = "REUSED_VALID_CACHE"
             return cached
-        raise AcquisitionError(
-            "PISCO RAW exists but its manifest is stale or inconsistent with the current "
-            "Figshare record; preserve the source and review the version change manually."
-        )
-    if destination.exists() != manifest_path.exists() and manifest_path.exists():
-        raise AcquisitionError(
-            "PISCO RAW/manifest cache is incomplete; inspect the existing files before continuing."
+        if not refresh:
+            raise AcquisitionError(
+                "PISCO RAW/manifest is valid only for a different or older Figshare edition. "
+                "The immutable file was preserved. Re-run with --refresh to archive the prior "
+                "checksum-verified edition and acquire the current one."
+            )
+        archived_previous_release = _archive_valid_prior_release(
+            destination, manifest_path, raw_dir=raw_dir, manifest_dir=manifest_dir
         )
     if not destination.exists():
         with tempfile.NamedTemporaryFile(dir=raw_dir, suffix=".part", delete=False) as temp:
@@ -339,6 +413,7 @@ def acquire(raw_dir: Path, manifest_dir: Path) -> dict[str, Any]:
         "figshare_doi": article.get("doi"),
         "figshare_version": article.get("version"),
         "retrieved_at_utc": datetime.now(UTC).isoformat(),
+        "archived_previous_release": archived_previous_release,
         "requested_period": {"start": EXPECTED_START, "end": EXPECTED_END},
         "coverage": coverage,
         "spatial_support": "national/transboundary gridded coverage; not station observations",
@@ -385,9 +460,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--raw-dir", type=Path, default=Path("data/raw/pisco"))
     parser.add_argument("--manifest-dir", type=Path, default=Path("data/manifests/pisco"))
+    parser.add_argument(
+        "--refresh", action="store_true",
+        help="When Figshare has a new edition, archive the checksum-valid prior release before acquiring it.",
+    )
     args = parser.parse_args()
     try:
-        result = acquire(args.raw_dir, args.manifest_dir)
+        result = acquire(args.raw_dir, args.manifest_dir, refresh=args.refresh)
     except Exception as exc:
         args.manifest_dir.mkdir(parents=True, exist_ok=True)
         (args.manifest_dir / "acquisition_status.json").write_text(

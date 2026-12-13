@@ -2,28 +2,86 @@ name: p02-public-hydromet-products
 
 on:
   workflow_dispatch:
+    inputs:
+      acquire_missing_sources:
+        description: Download only when a validated artifact/cache is unavailable
+        required: false
+        default: false
+        type: boolean
+      refresh_ana_station_catalogue:
+        description: Create a new timestamped ANA station-catalogue run without overwriting prior RAW
+        required: false
+        default: false
+        type: boolean
+      refresh_ana_hydrographic_units:
+        description: Refresh ANA Pfafstetter source polygons and archive the prior outputs/manifest
+        required: false
+        default: false
+        type: boolean
+      refresh_senamhi_station_catalogue:
+        description: Refresh the public SENAMHI WFS station inventory and archive the prior manifest
+        required: false
+        default: false
+        type: boolean
+      refresh_piscop_v3:
+        description: If Figshare has published a newer PISCOp edition, archive the checksum-valid prior release before acquiring the new one
+        required: false
+        default: false
+        type: boolean
+  workflow_call:
+    inputs:
+      acquire_missing_sources:
+        description: Download only when a validated artifact/cache is unavailable
+        required: false
+        default: false
+        type: boolean
+      refresh_ana_station_catalogue:
+        description: Create a new timestamped ANA station-catalogue run without overwriting prior RAW
+        required: false
+        default: false
+        type: boolean
+      refresh_ana_hydrographic_units:
+        description: Refresh ANA Pfafstetter source polygons and archive the prior outputs/manifest
+        required: false
+        default: false
+        type: boolean
+      refresh_senamhi_station_catalogue:
+        description: Refresh the public SENAMHI WFS station inventory and archive the prior manifest
+        required: false
+        default: false
+        type: boolean
+      refresh_piscop_v3:
+        description: If Figshare has published a newer PISCOp edition, archive the checksum-valid prior release before acquiring the new one
+        required: false
+        default: false
+        type: boolean
   push:
     branches:
       - feature/coes-meter-export-ingestion-gate
+      - feature/phase3-external-observation-completion
     paths:
       - .github/workflows/p02-public-hydromet-parallel.yml
       - scripts/acquire_piscop_v3.py
       - scripts/acquire_pisco_arnovic.py
-      - scripts/acquire_ana_hydrographic_units.py
+      - scripts/acquire_ana_station_catalogs.py
       - scripts/acquire_ana_hydrographic_units_idep.py
       - scripts/build_ana_pfafstetter_basin_aois.py
-      - scripts/run_p02_local_data_pipeline.py
-      - tests/test_ana_pfafstetter_basin_aois.py
       - scripts/acquire_senamhi_station_catalogue.py
-      - tests/test_acquire_pisco_arnovic.py
+      - scripts/summarize_hydromet_acquisition.py
+      - tests/test_acquire_ana_station_catalogs.py
       - tests/test_acquire_ana_hydrographic_units_idep.py
+      - tests/test_acquire_pisco_arnovic.py
+      - tests/test_acquire_piscop_v3.py
+      - tests/test_acquire_senamhi_station_catalogue.py
+      - tests/test_summarize_hydromet_acquisition.py
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: p02-public-hydromet-products-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   acquire:
@@ -31,20 +89,369 @@ jobs:
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: feature/coes-meter-export-ingestion-gate
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - name: Install acquisition dependencies
-        run: python -m pip install "requests>=2.32" "netCDF4>=1.7.2" "pyshp>=2.3" "pyproj>=3.6"
 
-      - name: Acquire SENAMHI PISCOp v3.0 daily precipitation
+      - name: Restore immutable hydromet source cache
+        id: hydromet_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            data/raw/pisco
+            data/manifests/pisco
+            data/raw/pisco_arnovic_v1_1
+            data/manifests/pisco_arnovic
+            data/raw/ana
+            data/interim/ana
+            data/manifests/ana
+            data/raw/senamhi
+            data/interim/senamhi
+            data/manifests/senamhi
+          key: p02-hydromet-cache-${{ runner.os }}-restore-${{ github.run_id }}
+          restore-keys: |
+            p02-hydromet-cache-${{ runner.os }}-
+
+      - name: Locate latest successful source-artifact run
+        if: steps.hydromet_cache.outputs.cache-matched-key == ''
+        id: previous
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const branches = [...new Set([
+              context.ref.replace(/^refs\/heads\//, ""),
+              "feature/coes-meter-export-ingestion-gate"
+            ])];
+            const required = {
+              piscop: "p02-piscop-v3-",
+              arnovic: "p02-pisco-arnovic-v1-1-",
+              ana: "p02-ana-pfafstetter-",
+              senamhi: "p02-senamhi-station-inventory-"
+            };
+            for (const branch of branches) {
+              const { data } = await github.rest.actions.listWorkflowRuns({
+                owner, repo, workflow_id: "p02-public-hydromet-parallel.yml",
+                branch, status: "success", per_page: 30
+              });
+              for (const run of data.workflow_runs) {
+                if (run.id === context.runId) continue;
+                const { data: artifactData } = await github.rest.actions.listWorkflowRunArtifacts({
+                  owner, repo, run_id: run.id, per_page: 100
+                });
+                const artifacts = artifactData.artifacts.filter(item => !item.expired);
+                const selected = {};
+                let complete = true;
+                for (const [key, prefix] of Object.entries(required)) {
+                  const artifact = artifacts.find(item => item.name.startsWith(prefix));
+                  if (!artifact) { complete = false; break; }
+                  selected[key] = artifact.name;
+                }
+                if (complete) {
+                  core.setOutput("run_id", String(run.id));
+                  for (const [key, name] of Object.entries(selected)) core.setOutput(key, name);
+                  core.info(`Restoring four validated-source artifact groups from run ${run.id} on ${branch}.`);
+                  return;
+                }
+              }
+            }
+            core.setOutput("run_id", "");
+            core.warning("No recent successful run with all four source artifact groups was found.");
+
+      - name: Restore PISCOp Bronze and manifest
+        if: steps.hydromet_cache.outputs.cache-matched-key == '' && steps.previous.outputs.run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.previous.outputs.run_id }}
+          name: ${{ steps.previous.outputs.piscop }}
+          path: data
+      - name: Restore PISCO-ARNOVIC Bronze and manifest
+        if: steps.hydromet_cache.outputs.cache-matched-key == '' && steps.previous.outputs.run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.previous.outputs.run_id }}
+          name: ${{ steps.previous.outputs.arnovic }}
+          path: data
+      - name: Restore ANA station, basin geometries and manifests
+        if: steps.hydromet_cache.outputs.cache-matched-key == '' && steps.previous.outputs.run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.previous.outputs.run_id }}
+          name: ${{ steps.previous.outputs.ana }}
+          path: data
+      - name: Restore SENAMHI WFS inventory and manifest
+        if: steps.hydromet_cache.outputs.cache-matched-key == '' && steps.previous.outputs.run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.previous.outputs.run_id }}
+          name: ${{ steps.previous.outputs.senamhi }}
+          path: data
+
+      - name: Require acquisition mode when a refresh option is selected
+        if: always()
+        env:
+          ACQUIRE_MISSING: ${{ inputs.acquire_missing_sources }}
+          REFRESH_PISCOP: ${{ inputs.refresh_piscop_v3 }}
+          REFRESH_ANA_STATIONS: ${{ inputs.refresh_ana_station_catalogue }}
+          REFRESH_ANA_HYDRO: ${{ inputs.refresh_ana_hydrographic_units }}
+          REFRESH_SENAMHI: ${{ inputs.refresh_senamhi_station_catalogue }}
+        run: |
+          if [[ "$ACQUIRE_MISSING" != "true" && ( "$REFRESH_PISCOP" == "true" || "$REFRESH_ANA_STATIONS" == "true" || "$REFRESH_ANA_HYDRO" == "true" || "$REFRESH_SENAMHI" == "true" ) ]]; then
+            echo "::error::Refresh options require acquire_missing_sources=true."
+            exit 1
+          fi
+
+      - name: Require a prior artifact set or explicit acquisition
+        if: steps.hydromet_cache.outputs.cache-matched-key == '' && steps.previous.outputs.run_id == '' && inputs.acquire_missing_sources != true
+        run: |
+          echo "::error::No prior validated hydrometeorological artifact set is available. Run once with acquire_missing_sources=true to seed the cache."
+          exit 1
+
+      - name: Install acquisition and geospatial dependencies
+        run: python -m pip install "requests>=2.32" "netCDF4>=1.7.2" "pyshp>=2.3" "pyproj>=3.6" "shapely>=2.0"
+
+      - name: Acquire PISCOp only when explicitly requested
+        if: inputs.acquire_missing_sources == true
         id: piscop
         continue-on-error: true
-        run: python scripts/acquire_piscop_v3.py
-      - name: Upload PISCOp original NetCDF and provenance immediately
+        env:
+          REFRESH_PISCOP: ${{ inputs.refresh_piscop_v3 }}
+        run: |
+          if [[ "$REFRESH_PISCOP" == "true" ]]; then
+            python scripts/acquire_piscop_v3.py --refresh
+          else
+            python scripts/acquire_piscop_v3.py
+          fi
+
+      - name: Acquire PISCO-ARNOVIC only when explicitly requested
+        if: inputs.acquire_missing_sources == true
+        id: arnovic
+        continue-on-error: true
+        run: python scripts/acquire_pisco_arnovic.py --timeout 900
+
+      - name: Acquire ANA Pfafstetter only when explicitly requested
+        if: inputs.acquire_missing_sources == true
+        id: ana_basins
+        continue-on-error: true
+        env:
+          REFRESH_ANA_HYDRO: ${{ inputs.refresh_ana_hydrographic_units }}
+        run: |
+          if [[ "$REFRESH_ANA_HYDRO" == "true" ]]; then
+            timeout --signal=TERM --kill-after=30s 20m python scripts/acquire_ana_hydrographic_units_idep.py --page-size 25 --timeout 120 --refresh
+          else
+            timeout --signal=TERM --kill-after=30s 20m python scripts/acquire_ana_hydrographic_units_idep.py --page-size 25 --timeout 120
+          fi
+
+      - name: Acquire ANA station catalogue (validated cache by default)
+        if: inputs.acquire_missing_sources == true
+        id: ana_stations
+        continue-on-error: true
+        env:
+          REFRESH_ANA: ${{ inputs.refresh_ana_station_catalogue }}
+        run: |
+          if [[ "$REFRESH_ANA" == "true" ]]; then
+            python scripts/acquire_ana_station_catalogs.py --source all --refresh
+          else
+            python scripts/acquire_ana_station_catalogs.py --source all
+          fi
+
+      - name: Acquire SENAMHI WFS inventory only when explicitly requested
+        if: inputs.acquire_missing_sources == true
+        id: senamhi_wfs
+        continue-on-error: true
+        env:
+          REFRESH_SENAMHI: ${{ inputs.refresh_senamhi_station_catalogue }}
+        run: |
+          if [[ "$REFRESH_SENAMHI" == "true" ]]; then
+            timeout --signal=TERM --kill-after=30s 12m python scripts/acquire_senamhi_station_catalogue.py --max-layers 8 --page-size 1000 --max-features 5000 --refresh
+          else
+            timeout --signal=TERM --kill-after=30s 12m python scripts/acquire_senamhi_station_catalogue.py --max-layers 8 --page-size 1000 --max-features 5000
+          fi
+
+      - name: Build or reuse ANA layer-8 basin AOIs
         if: always()
+        env:
+          REFRESH_ANA_HYDRO: ${{ inputs.refresh_ana_hydrographic_units }}
+        run: |
+          python - <<'PY'
+          import hashlib
+          import json
+          import os
+          import subprocess
+          import sys
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          source = Path("data/interim/ana/hydrographic_units/ana_hydrographic_units_idep_candidate_aois.geojson")
+          source_manifest = Path("data/manifests/ana/ana_hydrographic_units_manifest.json")
+          output = Path("data/interim/ana/hydrographic_units/ana_pfafstetter_layer8_basin_aois.geojson")
+          report = output.with_suffix(".manifest.json")
+          refresh = os.environ.get("REFRESH_ANA_HYDRO", "false").lower() == "true"
+
+          def sha(path):
+              digest = hashlib.sha256()
+              with path.open("rb") as stream:
+                  for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                      digest.update(chunk)
+              return digest.hexdigest()
+
+          if not source.is_file() or not source_manifest.is_file():
+              raise SystemExit("ANA Pfafstetter source geometry/manifest is unavailable; source acquisition must pass first.")
+
+          existing = [path for path in (output, report) if path.exists()]
+          if existing:
+              pair_complete = output.is_file() and report.is_file()
+              valid = False
+              if pair_complete:
+                  current = json.loads(report.read_text(encoding="utf-8"))
+                  valid = (
+                      current.get("status") == "BUILT_BASIN_REFERENCE_AOIS"
+                      and current.get("source_geojson_sha256") == sha(source)
+                      and current.get("source_manifest_sha256") == sha(source_manifest)
+                      and current.get("output_geojson_sha256") == sha(output)
+                  )
+              if valid and not refresh:
+                  print("REUSED_VALID_CACHE: ANA layer-8 basin AOIs and checksums match.")
+                  sys.exit(0)
+              if not refresh:
+                  raise SystemExit("Existing ANA layer-8 AOI is stale/incomplete; preserved. Set refresh_ana_hydrographic_units=true to archive and rebuild.")
+              stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
+              history = output.parent / "history" / f"refresh_{stamp}"
+              history.mkdir(parents=True, exist_ok=False)
+              for path in existing:
+                  os.replace(path, history / path.name)
+
+          subprocess.run([
+              sys.executable, "scripts/build_ana_pfafstetter_basin_aois.py",
+              "--input", str(source), "--source-manifest", str(source_manifest),
+              "--output", str(output),
+          ], check=True)
+          PY
+
+      - name: Build checksum-verified hydromet acquisition summary
+        if: always()
+        id: summary
+        run: python scripts/summarize_hydromet_acquisition.py
+
+      - name: Write acquisition/restoration outcomes
+        if: always()
+        env:
+          PREVIOUS_RUN: ${{ steps.previous.outputs.run_id }}
+          ACQUIRE_MISSING: ${{ inputs.acquire_missing_sources }}
+        run: |
+          {
+            echo "# P02 public hydrometeorological acquisition"
+            echo
+            echo "- Restored prior validated artifacts from run: ${PREVIOUS_RUN:-none}"
+            echo "- New acquisition explicitly requested: ${ACQUIRE_MISSING:-false}"
+            echo
+            echo "| Source | Status |"
+            echo "|---|---|"
+            python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("data/manifests/external/hydromet_acquisition_summary.json").read_text())
+          for name, record in report["source_results"].items():
+              print(f"| {name} | {record.get('status', 'UNKNOWN')} |")
+          print()
+          print("Station inventories are not observations; PISCO-ARNOVIC is model-simulated flow.")
+          print("No Gold or model training authorization is inferred.")
+          PY
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Validate restored/acquired source manifests before publishing cache
+        if: always()
+        env:
+          ACQUIRE_MISSING: ${{ inputs.acquire_missing_sources }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          summary_path = Path("data/manifests/external/hydromet_acquisition_summary.json")
+          if not summary_path.is_file():
+              raise SystemExit("Hydromet acquisition summary is missing; refusing to publish a cache.")
+          report = json.loads(summary_path.read_text(encoding="utf-8"))
+          actual = report.get("source_results") or {}
+          required = {
+              "ana_hydrographic_units": {"ACQUIRED_CANDIDATE_AOI_GEOMETRY"},
+              "senamhi_station_catalogue": {"ACQUIRED_CANDIDATE_STATION_GEOMETRY"},
+              "piscop_v3": {"ACQUIRED_BRONZE"},
+              "pisco_arnovic_v1_1": {"ACQUIRED_BRONZE"},
+          }
+          if os.environ.get("ACQUIRE_MISSING", "false").lower() == "true":
+              required["ana_station_catalogues"] = {"ACQUIRED_CANDIDATE_INVENTORY"}
+          failed = {
+              source: actual.get(source, {}).get("status", "MISSING")
+              for source, accepted in required.items()
+              if actual.get(source, {}).get("status") not in accepted
+          }
+          if failed:
+              print("::error::Hydromet source set failed validation: " + json.dumps(failed))
+              raise SystemExit(1)
+          print("All required hydromet source manifests and local files passed the summary checks.")
+          PY
+
+      - name: Fingerprint restored source manifests
+        id: fingerprint
+        if: always()
+        run: |
+          python - <<'PY'
+          import hashlib
+          import os
+          from pathlib import Path
+
+          roots = [
+              Path("data/manifests/ana"),
+              Path("data/manifests/pisco"),
+              Path("data/manifests/pisco_arnovic"),
+              Path("data/manifests/senamhi"),
+              Path("data/interim/ana/hydrographic_units"),
+          ]
+          files = sorted(
+              path for root in roots if root.is_dir()
+              for path in root.glob("*.json")
+              if path.is_file()
+          )
+          if not files:
+              raise SystemExit("No hydromet source manifests available for cache fingerprint.")
+          digest = hashlib.sha256()
+          for path in files:
+              digest.update(path.as_posix().encode("utf-8"))
+              digest.update(b"\\0")
+              digest.update(hashlib.sha256(path.read_bytes()).digest())
+          fingerprint = digest.hexdigest()
+          print(f"Hydromet source manifest fingerprint: {fingerprint}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"hash={fingerprint}\\n")
+              output.write(f"key=p02-hydromet-cache-${{ runner.os }}-{fingerprint}\\n")
+          PY
+
+      - name: Save versioned hydromet source cache
+        if: steps.fingerprint.outputs.hash != '' && steps.hydromet_cache.outputs.cache-matched-key != steps.fingerprint.outputs.key
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            data/raw/pisco
+            data/manifests/pisco
+            data/raw/pisco_arnovic_v1_1
+            data/manifests/pisco_arnovic
+            data/raw/ana
+            data/interim/ana
+            data/manifests/ana
+            data/raw/senamhi
+            data/interim/senamhi
+            data/manifests/senamhi
+          key: ${{ steps.fingerprint.outputs.key }}
+
+      - name: Upload refreshed PISCOp source and manifest for future restoration
+        if: always() && hashFiles('data/raw/pisco/**') != ''
         uses: actions/upload-artifact@v4
         with:
           name: p02-piscop-v3-${{ github.run_id }}
@@ -55,12 +462,8 @@ jobs:
           compression-level: 0
           retention-days: 30
 
-      - name: Acquire PISCO-ARNOVIC v1.1 simulated daily discharge and geospatial network
-        id: arnovic
-        continue-on-error: true
-        run: python scripts/acquire_pisco_arnovic.py --timeout 900
-      - name: Upload PISCO-ARNOVIC originals and provenance immediately
-        if: always()
+      - name: Upload refreshed PISCO-ARNOVIC source and manifest for future restoration
+        if: always() && hashFiles('data/raw/pisco_arnovic_v1_1/**') != ''
         uses: actions/upload-artifact@v4
         with:
           name: p02-pisco-arnovic-v1-1-${{ github.run_id }}
@@ -71,30 +474,21 @@ jobs:
           compression-level: 0
           retention-days: 30
 
-      - name: Acquire ANA official Pfafstetter polygons from public IDEP FeatureServer
-        id: ana_basins
-        continue-on-error: true
-        run: timeout --signal=TERM --kill-after=30s 20m python scripts/acquire_ana_hydrographic_units_idep.py --page-size 25 --timeout 120
-      - name: Upload ANA polygons and provenance immediately
-        if: always()
+      - name: Upload ANA catalogues, geometries and manifests for future restoration
+        if: always() && hashFiles('data/raw/ana/**') != ''
         uses: actions/upload-artifact@v4
         with:
           name: p02-ana-pfafstetter-${{ github.run_id }}
           path: |
-            data/raw/ana/hydrographic_units/**
-            data/raw/ana/hydrographic_units_idep/**
-            data/interim/ana/hydrographic_units/**
+            data/raw/ana/**
+            data/interim/ana/**
             data/manifests/ana/**
           if-no-files-found: warn
           compression-level: 0
           retention-days: 30
 
-      - name: Acquire public SENAMHI WFS station inventory (bounded layer scope)
-        id: senamhi_wfs
-        continue-on-error: true
-        run: timeout --signal=TERM --kill-after=30s 12m python scripts/acquire_senamhi_station_catalogue.py --max-layers 8 --page-size 1000 --max-features 5000
-      - name: Upload SENAMHI station geospatial inventory immediately
-        if: always()
+      - name: Upload SENAMHI WFS inventory and manifest for future restoration
+        if: always() && hashFiles('data/raw/senamhi/**') != ''
         uses: actions/upload-artifact@v4
         with:
           name: p02-senamhi-station-inventory-${{ github.run_id }}
@@ -106,43 +500,10 @@ jobs:
           compression-level: 0
           retention-days: 30
 
-      - name: Report acquisition outcomes
-        if: always()
-        env:
-          PISCOP: ${{ steps.piscop.outcome }}
-          PISCO_ARNOVIC: ${{ steps.arnovic.outcome }}
-          ANA_BASINS: ${{ steps.ana_basins.outcome }}
-          SENAMHI_WFS: ${{ steps.senamhi_wfs.outcome }}
-        run: |
-          {
-            echo "# P02 public hydrometeorological acquisition"
-            echo
-            echo "| Source | Acquisition outcome |"
-            echo "|---|---|"
-            echo "| PISCOp v3.0 precipitation | $PISCOP |"
-            echo "| PISCO-ARNOVIC v1.1 simulated flow | $PISCO_ARNOVIC |"
-            echo "| ANA Pfafstetter polygons | $ANA_BASINS |"
-            echo "| SENAMHI WFS station inventory | $SENAMHI_WFS |"
-            echo
-            echo "Artifacts contain original source bytes and manifests. Station inventories are not observations; PISCO-ARNOVIC is modelled discharge."
-            echo "Gold and model training remain HOLD."
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Fail run when any public source acquisition did not validate
-        if: always()
-        env:
-          PISCOP: ${{ steps.piscop.outcome }}
-          PISCO_ARNOVIC: ${{ steps.arnovic.outcome }}
-          ANA_BASINS: ${{ steps.ana_basins.outcome }}
-          SENAMHI_WFS: ${{ steps.senamhi_wfs.outcome }}
-        run: |
-          failed=()
-          [[ "$PISCOP" == "success" ]] || failed+=("PISCOp=$PISCOP")
-          [[ "$PISCO_ARNOVIC" == "success" ]] || failed+=("PISCO-ARNOVIC=$PISCO_ARNOVIC")
-          [[ "$ANA_BASINS" == "success" ]] || failed+=("ANA_IDEP=$ANA_BASINS")
-          [[ "$SENAMHI_WFS" == "success" ]] || failed+=("SENAMHI_WFS=$SENAMHI_WFS")
-          if (( ${#failed[@]} )); then
-            printf '::error::Hydromet acquisition incomplete: %s\\n' "${failed[*]}"
-            exit 1
-          fi
-          echo "All required public source acquisition steps completed successfully."
+      - name: Upload hydromet acquisition summary
+        if: always() && hashFiles('data/manifests/external/hydromet_acquisition_summary.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: p02-hydromet-summary-${{ github.run_id }}
+          path: data/manifests/external/hydromet_acquisition_summary.json
+          retention-days: 30

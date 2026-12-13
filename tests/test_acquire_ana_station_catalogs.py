@@ -140,3 +140,83 @@ def test_run_acquisition_writes_csv_manifest_and_keeps_training_on_hold(tmp_path
     assert result["manifest_path"].is_file()
     stored = json.loads(result["manifest_path"].read_text(encoding="utf-8"))
     assert stored["scientific_use_status"] == "HOLD"
+
+
+
+def test_run_acquisition_reuses_checksum_valid_cache_without_network(tmp_path: Path) -> None:
+    first = run_acquisition(
+        source_names=["national"],
+        raw_root=tmp_path / "raw",
+        interim_root=tmp_path / "interim",
+        manifest_root=tmp_path / "manifests",
+        session=FakeSession(),
+        batch_size=2,
+    )
+
+    class NoNetworkSession:
+        def get(self, *args: Any, **kwargs: Any) -> Any:
+            raise AssertionError("A valid ANA cache must not issue another HTTP request.")
+
+    second = run_acquisition(
+        source_names=["national"],
+        raw_root=tmp_path / "raw",
+        interim_root=tmp_path / "interim",
+        manifest_root=tmp_path / "manifests",
+        session=NoNetworkSession(),  # type: ignore[arg-type]
+        batch_size=2,
+    )
+
+    assert second["execution_status"] == "REUSED_VALID_CACHE"
+    assert second["manifest_path"] == first["manifest_path"]
+    assert second["candidate_csv_path"] == first["candidate_csv_path"]
+
+
+def test_run_acquisition_fails_closed_when_cached_csv_checksum_changes(tmp_path: Path) -> None:
+    first = run_acquisition(
+        source_names=["national"],
+        raw_root=tmp_path / "raw",
+        interim_root=tmp_path / "interim",
+        manifest_root=tmp_path / "manifests",
+        session=FakeSession(),
+        batch_size=2,
+    )
+    first["candidate_csv_path"].write_text("tampered\\n", encoding="utf-8")
+
+    class NoNetworkSession:
+        def get(self, *args: Any, **kwargs: Any) -> Any:
+            raise AssertionError("A corrupt cache must fail closed, not silently redownload.")
+
+    with pytest.raises(AcquisitionError, match="candidate CSV does not match"):
+        run_acquisition(
+            source_names=["national"],
+            raw_root=tmp_path / "raw",
+            interim_root=tmp_path / "interim",
+            manifest_root=tmp_path / "manifests",
+            session=NoNetworkSession(),  # type: ignore[arg-type]
+            batch_size=2,
+        )
+
+
+def test_run_acquisition_refresh_creates_new_run_and_preserves_old_manifest(tmp_path: Path) -> None:
+    first = run_acquisition(
+        source_names=["national"],
+        raw_root=tmp_path / "raw",
+        interim_root=tmp_path / "interim",
+        manifest_root=tmp_path / "manifests",
+        session=FakeSession(),
+        batch_size=2,
+    )
+    second = run_acquisition(
+        source_names=["national"],
+        raw_root=tmp_path / "raw",
+        interim_root=tmp_path / "interim",
+        manifest_root=tmp_path / "manifests",
+        session=FakeSession(),
+        batch_size=2,
+        refresh=True,
+    )
+
+    assert second["manifest"]["run_id"] != first["manifest"]["run_id"]
+    assert first["manifest_path"].is_file()
+    assert second["manifest_path"].is_file()
+    assert len(list((tmp_path / "manifests").glob("ana_station_catalog_*.json"))) == 2

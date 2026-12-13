@@ -1,0 +1,14 @@
+# Geographic request extent for ERA5-Land.
+# This is a repeatable ANA basin-area candidate, not an approved plant crosswalk.
+era5_land:
+  enabled: true
+  aoi_source: "ANA_IDEP_PFAFSTETTER_LAYER8"
+  basin_code: "4996"
+  basin_label: "Unidad hidrográfica Mantaro (código Pfafstetter padre)"
+  selection_method: "OFFICIAL_PFAFSTETTER_DESCENDANT_CODE_PREFIX"
+  source_geojson: "data/interim/ana/hydrographic_units/ana_pfafstetter_layer8_basin_aois.geojson"
+  source_manifest: "data/interim/ana/hydrographic_units/ana_pfafstetter_layer8_basin_aois.manifest.json"
+  approval_status: "CANDIDATE_NOT_APPROVED"
+  plant_crosswalk_status: "NOT_VALIDATED"
+  station_crosswalk_status: "NOT_VALIDATED"
+  note: "La geometría determina únicamente el BBOX reproducible de la cuenca candidata; no autoriza inferir qué centrales o estaciones pertenecen a ella."

@@ -10,6 +10,7 @@ from scripts.acquire_ana_hydrographic_units_idep import (
     AcquisitionError,
     acquire,
     normalize_feature,
+    resolve_manifest_path,
 )
 
 
@@ -199,3 +200,50 @@ def test_rejects_feature_without_stable_code():
             layer_id=7,
             layer_name="Unidades Hidrográficas",
         )
+
+
+
+def test_refresh_archives_previous_ana_outputs_and_manifest_without_deleting_raw(tmp_path: Path) -> None:
+    kwargs = {
+        "raw_dir": tmp_path / "raw",
+        "output_dir": tmp_path / "interim",
+        "manifest_dir": tmp_path / "manifests",
+        "session": _FakeSession(),
+    }
+    first = acquire(**kwargs)
+    old_raw_paths = [Path(item["path"]) for item in first["raw_files"]]
+    old_geojson = kwargs["output_dir"] / "ana_hydrographic_units_idep_candidate_aois.geojson"
+    old_csv = kwargs["output_dir"] / "ana_hydrographic_units_idep_candidate_catalog.csv"
+    old_manifest = kwargs["manifest_dir"] / "ana_hydrographic_units_manifest.json"
+    old_geojson_bytes = old_geojson.read_bytes()
+    old_csv_bytes = old_csv.read_bytes()
+
+    second = acquire(**kwargs, refresh=True)
+
+    history_dirs = list((kwargs["output_dir"] / "history").glob("refresh_*"))
+    archived_geojson = history_dirs[0] / old_geojson.name
+    archived_csv = history_dirs[0] / old_csv.name
+    archived_manifests = list((kwargs["manifest_dir"] / "history").glob("ana_hydrographic_units_manifest_*.json"))
+
+    assert second["execution_status"] == "BUILT"
+    assert second["retrieved_at_utc"] != first["retrieved_at_utc"]
+    assert archived_geojson.read_bytes() == old_geojson_bytes
+    assert archived_csv.read_bytes() == old_csv_bytes
+    assert archived_manifests
+    assert all(path.is_file() for path in old_raw_paths)
+    assert old_geojson.is_file() and old_csv.is_file()
+    assert not old_manifest.exists()
+
+
+def test_resolves_old_runner_absolute_manifest_paths_after_artifact_restore(tmp_path: Path) -> None:
+    restored_file = tmp_path / "data/raw/ana/hydrographic_units_idep/previous-run/page.geojson"
+    restored_file.parent.mkdir(parents=True)
+    restored_file.write_bytes(b"ANA artifact bytes")
+    old_runner_path = (
+        "/home/runner/work/P02/P02/data/raw/ana/"
+        "hydrographic_units_idep/previous-run/page.geojson"
+    )
+
+    resolved = resolve_manifest_path(old_runner_path, tmp_path)
+
+    assert resolved == restored_file

@@ -49,7 +49,7 @@ Referencias oficiales:
 
 El script existente `scripts/acquire_era5_land.py` consume `CDSAPI_KEY` y usa la URL CDS estándar por defecto. El workflow existente es `.github/workflows/era5-land-acquisition.yml`.
 
-El workflow solicita fechas y bbox. La bbox debe derivarse de AOI ANA aprobada; no usar coordenadas inventadas ni descargar toda la extensión nacional. La reanálisis no es un pronóstico archivado y no se le asigna `available_at` histórico sin evidencia.
+El workflow solicita fechas, pero **no solicita coordenadas manuales**. Lee `configs/era5_land_aoi.yaml`, selecciona las geometrías ANA Pfafstetter de nivel 8 cuyo código desciende del prefijo configurado (por defecto `4996`, Mantaro) y calcula el BBOX reproducible. Esa geometría es una **AOI candidata**, no una aprobación de vínculo estación-cuenca ni cuenca-central; los manifiestos mantienen `CANDIDATE_NOT_APPROVED` y los crosswalks de planta/estación en `NOT_VALIDATED`. La reanálisis no equivale a un pronóstico archivado y no se le asigna `available_at` histórico sin evidencia.
 
 ## ANA — no inventar una API key
 
@@ -92,7 +92,7 @@ Para procesos locales, suministrar los secretos mediante el almacén seguro del 
 | ANA series históricas | Conector REST/servicio oficial por implementar tras validar interfaz | No confirmada | Bloqueado por interfaz/fuente |
 | SENAMHI WFS inventario | WFS público automatizado | Ninguna | Adquirido |
 | SENAMHI observaciones | REST JSON automatizado tras fijar OpenAPI y key | `SENAMHI_API_KEY` | Requiere cuenta aprobada y conector |
-| ERA5-Land | CDS API mensual automatizada | `CDSAPI_KEY` | Requiere token, aceptación de términos y AOI aprobada |
+| ERA5-Land | CDS API mensual automatizada y BBOX desde AOI Pfafstetter | `CDSAPI_KEY` | Requiere token, aceptación de términos y AOI candidata configurada; crosswalk aún no aprobado |
 
 ## Reglas de calidad
 
@@ -196,5 +196,31 @@ Por tanto, no hay ningún trámite de descarga manual que el operador deba reali
 
 1. No repetir la adquisición ya completada de COES, PISCOp v3, PISCO-ARNOVIC, ANA Pfafstetter ni SENAMHI WFS.
 2. No ejecutar aún la adquisición SENAMHI desde GitHub-hosted runners hasta que exista egress IP autorizado y un cliente construido con el OpenAPI real.
-3. No lanzar ERA5-Land hasta que exista una AOI de cuenca aprobada; el secreto CDS por sí solo no define el área.
+3. ERA5-Land puede adquirirse sobre la AOI geográfica candidata configurada sin introducir coordenadas; no interpretar esa descarga como aprobación de la vinculación con una central ni habilitar Gold/training.
 4. Mantener Gold y training desautorizados hasta completar las compuertas del proyecto.
+
+
+## Reutilización de archivos descargados y contingencia de versiones
+
+Los workflows `.github/workflows/p02-public-hydromet-acquisition.yml` y `.github/workflows/p02-public-hydromet-parallel.yml` restauran los artefactos de la última ejecución exitosa que conserva los cuatro grupos de fuentes (PISCOp, PISCO-ARNOVIC, ANA Pfafstetter y SENAMHI WFS). La caché persistente de GitHub Actions se guarda con una clave derivada de los SHA-256 de los manifiestos fuente. En ejecuciones posteriores se restaura esa caché antes de consultar artefactos antiguos; si cambia una edición o un manifiesto, se crea una clave nueva y se conserva la anterior.
+
+La descarga de productos se encuentra **desactivada por defecto**: una ejecución de consulta/restauración no vuelve a adquirir los NetCDF, GeoJSON ni catálogos ya validados.
+
+- `acquire_missing_sources=false`: restaura originales y manifiestos, verifica/reutiliza AOI y genera el resumen de estado. No inicia descargas nuevas.
+- `acquire_missing_sources=true`: ejecuta los adquiridores. Los que tienen una pareja RAW/manifest válida deben devolver `REUSED_VALID_CACHE`; no vuelven a transferir los datos.
+- `refresh_ana_station_catalogue=true`: crea un nuevo `run_id` y un manifiesto nuevo para los catálogos ANA. No sobrescribe los RAW ni manifiestos previos.
+- `refresh_piscop_v3=true`: solo es necesario cuando Figshare anuncia una edición distinta. El adquiridor verifica primero que el RAW anterior coincide con su manifiesto; lo mueve a `data/raw/pisco/history/` y su manifiesto a `data/manifests/pisco/history/`, y luego adquiere la edición nueva al path canónico. Si el RAW anterior no coincide con su propio checksum, se detiene sin tocarlo.
+- `refresh_ana_hydrographic_units=true`: descarga un nuevo run ANA IDEP; conserva los RAW por ejecución y mueve la geometría normalizada y su manifiesto anteriores a `data/interim/ana/hydrographic_units/history/` y `data/manifests/ana/history/`.
+- `refresh_senamhi_station_catalogue=true`: crea un run WFS nuevo; conserva los GeoJSON/CSV anteriores y archiva el manifiesto apuntador anterior en `data/manifests/senamhi/history/`.
+- Las cuatro opciones de refresh requieren `acquire_missing_sources=true`. Sin ese interruptor, el workflow solo restaura y verifica.
+
+PISCO-ARNOVIC, ANA IDEP y SENAMHI WFS también conservan sus compuertas de checksum/manifiesto. Si hay una pareja incompleta o un checksum incorrecto, la política es fallar cerradamente y preservar los archivos existentes; no se reutiliza un archivo solo porque tenga el tamaño esperado.
+
+Los manifiestos ANA/SENAMHI pueden contener rutas absolutas del runner que hizo la descarga. Los adquiridores y el auditor ahora reubican esos paths usando el sufijo relativo bajo `data/` después de restaurar un artifact en otro runner; validan bytes y SHA-256 antes de declarar `REUSED_VALID_CACHE`.
+
+En ejecución local, si no se proporcionan `--north/--west/--south/--east` ni una AOI explícita, `scripts/acquire_era5_land.py` lee automáticamente `configs/era5_land_aoi.yaml`. Para cambiar la cuenca se modifica esa configuración (no se inventan coordenadas):
+```powershell
+python scripts/acquire_era5_land.py --date-from 2018-01-01 --date-to 2025-12-31
+```
+
+Los artefactos de GitHub Actions tienen retención limitada. Si ya no existe un artefacto restaurable, el workflow lo informa y requiere una ejecución explícita con `acquire_missing_sources=true` para reconstruir el conjunto. No se versionan los datos grandes dentro de Git.

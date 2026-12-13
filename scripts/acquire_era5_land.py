@@ -99,12 +99,126 @@ def inspect_netcdf(path: Path, expected_hours: int) -> dict[str, Any]:
         }
 
 
+def _iter_geojson_xy(value: Any):
+    """Yield WGS84 coordinate pairs from nested Polygon/MultiPolygon arrays."""
+    if (
+        isinstance(value, (list, tuple))
+        and len(value) >= 2
+        and isinstance(value[0], (int, float))
+        and isinstance(value[1], (int, float))
+    ):
+        yield float(value[0]), float(value[1])
+        return
+    if isinstance(value, (list, tuple)):
+        for item in value:
+            yield from _iter_geojson_xy(item)
+
+
+def resolve_aoi_from_geojson(
+    geojson_path: Path,
+    basin_code: str,
+    manifest_path: Path | None = None,
+) -> tuple[tuple[float, float, float, float], dict[str, Any]]:
+    """Derive an ERA5 request bbox from official ANA Pfafstetter basin descendants.
+
+    This establishes a repeatable geographic request area only. It does not
+    approve a station-to-basin, basin-to-plant, or plant-to-AOI relationship.
+    """
+    if not geojson_path.is_file():
+        raise AcquisitionError(f"ANA basin AOI GeoJSON is missing: {geojson_path}")
+    basin_code = str(basin_code).strip()
+    if not basin_code or not basin_code.isdigit():
+        raise AcquisitionError("basin-code must be a non-empty numeric Pfafstetter code.")
+
+    geojson_sha256 = sha256_file(geojson_path)
+    manifest_sha256 = None
+    if manifest_path is not None:
+        if not manifest_path.is_file():
+            raise AcquisitionError(f"ANA basin AOI manifest is missing: {manifest_path}")
+        try:
+            source_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            raise AcquisitionError(f"Cannot read ANA basin AOI manifest: {manifest_path}") from exc
+        if source_manifest.get("status") != "BUILT_BASIN_REFERENCE_AOIS":
+            raise AcquisitionError("ANA basin AOI manifest has not passed its geometry build.")
+        if source_manifest.get("output_geojson_sha256") != geojson_sha256:
+            raise AcquisitionError("ANA basin AOI GeoJSON does not match its manifest SHA-256.")
+        manifest_sha256 = sha256_file(manifest_path)
+
+    try:
+        document = json.loads(geojson_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        raise AcquisitionError(f"Cannot read ANA basin AOI GeoJSON: {geojson_path}") from exc
+    if document.get("type") != "FeatureCollection":
+        raise AcquisitionError("ANA basin AOI must be a GeoJSON FeatureCollection.")
+
+    selected_codes: set[str] = set()
+    longitudes: list[float] = []
+    latitudes: list[float] = []
+    selected_count = 0
+    for feature in document.get("features") or []:
+        properties = feature.get("properties") or {}
+        if properties.get("crosswalk_status") != "VALIDATED":
+            continue
+        code = str(
+            properties.get("basin_id")
+            or properties.get("source_hydrographic_unit_code")
+            or ""
+        ).strip()
+        if not code.startswith(basin_code):
+            continue
+        geometry = feature.get("geometry") or {}
+        if geometry.get("type") not in {"Polygon", "MultiPolygon"}:
+            raise AcquisitionError(
+                f"ANA basin AOI {code} is not Polygon/MultiPolygon; refusing to derive bbox."
+            )
+        coordinates = list(_iter_geojson_xy(geometry.get("coordinates")))
+        if not coordinates:
+            raise AcquisitionError(f"ANA basin AOI {code} has no coordinates.")
+        for longitude, latitude in coordinates:
+            if not (-180 <= longitude <= 180 and -90 <= latitude <= 90):
+                raise AcquisitionError(
+                    f"ANA basin AOI {code} has an out-of-range WGS84 coordinate."
+                )
+            longitudes.append(longitude)
+            latitudes.append(latitude)
+        selected_codes.add(code)
+        selected_count += 1
+
+    if not selected_count or not longitudes or not latitudes:
+        raise AcquisitionError(
+            f"No validated ANA Pfafstetter layer-8 AOIs belong to basin-code prefix {basin_code}. "
+            "No bbox was guessed and no CDS request was made."
+        )
+    area = (max(latitudes), min(longitudes), min(latitudes), max(longitudes))
+    north, west, south, east = area
+    if not (-90 <= south < north <= 90 and -180 <= west < east <= 180):
+        raise AcquisitionError(f"Derived ANA AOI bbox is degenerate or invalid: {area!r}.")
+    metadata = {
+        "source": "ANA_IDEP_PFAFSTETTER_LAYER8",
+        "geojson_path": geojson_path.as_posix(),
+        "geojson_sha256": geojson_sha256,
+        "manifest_path": manifest_path.as_posix() if manifest_path else None,
+        "manifest_sha256": manifest_sha256,
+        "parent_basin_code": basin_code,
+        "selected_feature_count": selected_count,
+        "selected_basin_codes": sorted(selected_codes),
+        "selection_method": "OFFICIAL_PFAFSTETTER_DESCENDANT_CODE_PREFIX",
+        "area_north_west_south_east": list(area),
+        "approval_status": "CANDIDATE_NOT_APPROVED",
+        "plant_crosswalk_status": "NOT_VALIDATED",
+        "station_crosswalk_status": "NOT_VALIDATED",
+    }
+    return area, metadata
+
+
 def acquire(
     start: date,
     end: date,
     area: tuple[float, float, float, float],
     raw_dir: Path,
     manifest_dir: Path,
+    aoi_metadata: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     north, west, south, east = area
     if not (-90 <= south < north <= 90 and -180 <= west < east <= 180):
@@ -113,6 +227,12 @@ def acquire(
     raw_dir.mkdir(parents=True, exist_ok=True)
     manifest_dir.mkdir(parents=True, exist_ok=True)
     area_tag = f"N{north}_W{west}_S{south}_E{east}".replace("-", "m").replace(".", "p")
+    if aoi_metadata:
+        basin_code = str(aoi_metadata.get("parent_basin_code") or "unknown")
+        geometry_hash = str(aoi_metadata.get("geojson_sha256") or "")[:12]
+        if not geometry_hash:
+            raise AcquisitionError("ANA AOI provenance is missing its geometry SHA-256.")
+        area_tag += f"_AOI{basin_code}_{geometry_hash}"
 
     results: list[dict[str, Any]] = []
     client = None
@@ -214,6 +334,10 @@ def acquire(
             "retrieved_at_utc": datetime.now(UTC).isoformat(),
             "requested_period": {"start": first.isoformat(), "end": last.isoformat()},
             "area_north_west_south_east": list(area),
+            "aoi_provenance": aoi_metadata or {
+                "source": "EXPLICIT_COORDINATE_INPUT",
+                "approval_status": "OPERATOR_SUPPLIED_AREA_NOT_INDEPENDENTLY_VERIFIED",
+            },
             "variables_requested": VARIABLES,
             "request": request,
             "coverage": coverage,
@@ -252,15 +376,61 @@ def main() -> int:
     parser.add_argument("--date-from", required=True, type=date.fromisoformat)
     parser.add_argument("--date-to", required=True, type=date.fromisoformat)
     for field in ("north", "west", "south", "east"):
-        parser.add_argument(f"--{field}", required=True, type=float)
+        parser.add_argument(f"--{field}", type=float, default=None)
+    parser.add_argument("--aoi-geojson", type=Path)
+    parser.add_argument("--aoi-manifest", type=Path)
+    parser.add_argument("--basin-code", help="Parent Pfafstetter basin code; descendant layer-8 AOIs are selected by prefix.")
+    parser.add_argument(
+        "--aoi-config", type=Path,
+        default=Path("configs/era5_land_aoi.yaml"),
+        help="Default geographic AOI configuration used when no explicit bbox/AOI is supplied.",
+    )
     parser.add_argument("--raw-dir", type=Path, default=Path("data/raw/era5_land"))
     parser.add_argument("--manifest-dir", type=Path, default=Path("data/manifests/era5_land"))
     args = parser.parse_args()
     try:
+        coordinate_values = (args.north, args.west, args.south, args.east)
+        has_any_coordinate = any(value is not None for value in coordinate_values)
+        aoi_geojson = args.aoi_geojson
+        aoi_manifest = args.aoi_manifest
+        basin_code = args.basin_code
+        aoi_metadata = None
+        if not any((aoi_geojson, aoi_manifest, basin_code)) and not has_any_coordinate:
+            if not args.aoi_config.is_file():
+                raise AcquisitionError(
+                    f"Default ERA5-Land AOI configuration is missing: {args.aoi_config}"
+                )
+            try:
+                import yaml
+                config = yaml.safe_load(args.aoi_config.read_text(encoding="utf-8"))
+                config = (config or {}).get("era5_land") or {}
+            except (OSError, ValueError, ImportError) as exc:
+                raise AcquisitionError(f"Cannot read ERA5-Land AOI configuration: {args.aoi_config}") from exc
+            if config.get("enabled") is not True:
+                raise AcquisitionError("ERA5-Land AOI configuration is disabled.")
+            aoi_geojson = Path(str(config.get("source_geojson") or ""))
+            aoi_manifest = Path(str(config.get("source_manifest") or ""))
+            basin_code = str(config.get("basin_code") or "")
+        if aoi_geojson or basin_code or aoi_manifest:
+            if not aoi_geojson or not basin_code or has_any_coordinate:
+                raise AcquisitionError(
+                    "Use --aoi-geojson + --basin-code (+ optional --aoi-manifest), "
+                    "or use all four manual bbox coordinates; do not mix the modes."
+                )
+            area, aoi_metadata = resolve_aoi_from_geojson(
+                aoi_geojson, basin_code, aoi_manifest
+            )
+        else:
+            if any(value is None for value in coordinate_values):
+                raise AcquisitionError(
+                    "Provide the configured ANA Pfafstetter AOI or all four bbox coordinates."
+                )
+            area = tuple(float(value) for value in coordinate_values)
         results = acquire(
             args.date_from, args.date_to,
-            (args.north, args.west, args.south, args.east),
+            area,
             args.raw_dir, args.manifest_dir,
+            aoi_metadata=aoi_metadata,
         )
     except Exception as exc:
         args.manifest_dir.mkdir(parents=True, exist_ok=True)

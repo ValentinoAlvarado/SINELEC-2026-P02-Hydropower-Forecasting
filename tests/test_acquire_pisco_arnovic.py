@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -310,3 +311,39 @@ variables:
 
     with pytest.raises(acquisition.AcquisitionError, match="source header metadata"):
         acquisition.validate_header_info(path)
+
+
+
+def test_reuses_checksum_valid_arnovic_without_rewriting_manifest(tmp_path: Path) -> None:
+    raw_dir = tmp_path / "raw"
+    manifest_dir = tmp_path / "manifests"
+    raw_dir.mkdir()
+    manifest_dir.mkdir()
+    file_name = "PISCO_ARNOVIC_v1.1.nc"
+    raw_path = raw_dir / file_name
+    raw_path.write_bytes(b"verified cached ARNO/VIC source bytes")
+    manifest_path = manifest_dir / "pisco_arnovic_daily.json"
+    original = {
+        "dataset_id": "senamhi_pisco_arnovic_v1_1_daily_simulated_streamflow",
+        "retrieved_at_utc": "2026-12-01T00:00:00+00:00",
+        "components": {
+            file_name: {
+                "path": str(raw_path),
+                "bytes": raw_path.stat().st_size,
+                "sha256": acquisition.sha256_file(raw_path),
+            }
+        },
+        "validation": {},
+    }
+    original_text = json.dumps(original, ensure_ascii=False, indent=2) + "\n"
+    manifest_path.write_text(original_text, encoding="utf-8")
+
+    result = acquisition.acquire(
+        raw_dir,
+        manifest_dir,
+        components=[file_name],
+    )
+
+    assert result["execution_status"] == "REUSED_VALID_CACHE"
+    assert result["retrieved_at_utc"] == original["retrieved_at_utc"]
+    assert manifest_path.read_text(encoding="utf-8") == original_text

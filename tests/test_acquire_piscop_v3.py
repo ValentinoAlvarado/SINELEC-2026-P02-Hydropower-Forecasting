@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+import hashlib
+import json
 from pathlib import Path
 
 import pytest
@@ -10,6 +12,7 @@ from scripts.acquire_piscop_v3 import (
     AcquisitionError,
     inspect_netcdf,
     resolve_license,
+    _archive_valid_prior_release,
 )
 class _FakeResponse:
     def __init__(self, payload):
@@ -177,3 +180,69 @@ def test_rejects_piscop_with_wrong_daily_layer_count(monkeypatch, tmp_path):
 
     with pytest.raises(AcquisitionError, match="ambiguous"):
         inspect_netcdf(path)
+
+
+
+def test_archives_checksum_valid_prior_release_without_overwriting(tmp_path: Path) -> None:
+    raw_dir = tmp_path / "raw"
+    manifest_dir = tmp_path / "manifests"
+    raw_dir.mkdir()
+    manifest_dir.mkdir()
+    raw_path = raw_dir / "PISCOp_d_v3.0_1981-2025.nc"
+    manifest_path = manifest_dir / "piscop_v3_daily.json"
+    payload = b"verified prior PISCOp edition"
+    raw_path.write_bytes(payload)
+    manifest_path.write_text(json.dumps({
+        "dataset_id": "senamhi_piscop_v3_daily_precipitation",
+        "figshare_version": 2,
+        "figshare_file_id": 123456,
+        "raw": {
+            "bytes": len(payload),
+            "md5": hashlib.md5(payload, usedforsecurity=False).hexdigest(),
+            "sha256": hashlib.sha256(payload).hexdigest(),
+        },
+    }), encoding="utf-8")
+    status_path = manifest_dir / "acquisition_status.json"
+    status_path.write_text(json.dumps({
+        "status": "ACQUIRED_BRONZE",
+        "sha256": hashlib.sha256(payload).hexdigest(),
+    }), encoding="utf-8")
+
+    archived = _archive_valid_prior_release(
+        raw_path, manifest_path, raw_dir=raw_dir, manifest_dir=manifest_dir
+    )
+
+    archived_raw = Path(archived["raw_archive_path"])
+    archived_manifest = Path(archived["manifest_archive_path"])
+    assert archived_raw.read_bytes() == payload
+    assert json.loads(archived_manifest.read_text(encoding="utf-8"))["figshare_version"] == 2
+    archived_status = Path(archived["status_archive_path"])
+    assert json.loads(archived_status.read_text(encoding="utf-8"))["sha256"] == hashlib.sha256(payload).hexdigest()
+    assert not raw_path.exists()
+    assert not manifest_path.exists()
+    assert not status_path.exists()
+    assert archived["raw_sha256"] == hashlib.sha256(payload).hexdigest()
+
+
+def test_refuses_to_archive_piscop_raw_that_does_not_match_its_manifest(tmp_path: Path) -> None:
+    raw_dir = tmp_path / "raw"
+    manifest_dir = tmp_path / "manifests"
+    raw_dir.mkdir()
+    manifest_dir.mkdir()
+    raw_path = raw_dir / "PISCOp_d_v3.0_1981-2025.nc"
+    manifest_path = manifest_dir / "piscop_v3_daily.json"
+    raw_path.write_bytes(b"changed bytes")
+    manifest_path.write_text(json.dumps({
+        "dataset_id": "senamhi_piscop_v3_daily_precipitation",
+        "figshare_version": 2,
+        "figshare_file_id": 123456,
+        "raw": {"bytes": 1, "md5": "bad", "sha256": "bad"},
+    }), encoding="utf-8")
+
+    with pytest.raises(AcquisitionError, match="does not match its own manifest"):
+        _archive_valid_prior_release(
+            raw_path, manifest_path, raw_dir=raw_dir, manifest_dir=manifest_dir
+        )
+
+    assert raw_path.read_bytes() == b"changed bytes"
+    assert manifest_path.is_file()

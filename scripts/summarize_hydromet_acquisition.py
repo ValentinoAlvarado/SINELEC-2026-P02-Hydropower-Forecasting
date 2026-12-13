@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -34,6 +35,36 @@ def validate_file_record(path: Path, record: dict[str, Any]) -> tuple[bool, str]
     if not expected_sha or sha256_file(path) != expected_sha:
         return False, "SHA256_MISMATCH_OR_MISSING"
     return True, "PASS"
+
+
+def resolve_manifest_path(value: Any, root: Path) -> Path:
+    """Resolve manifest paths after an Actions artifact moves to a new runner.
+
+    Older acquisition manifests may contain absolute paths from the original
+    Windows/Linux runner. Preserve the path below the repository data root
+    when that absolute path no longer exists.
+    """
+    raw_value = str(value or "").strip()
+    if not raw_value:
+        return Path("__missing_manifest_path__")
+    direct = Path(raw_value).expanduser()
+    if direct.is_file():
+        return direct
+
+    normalized = raw_value.replace(chr(92), "/")
+    parts = [part for part in normalized.split("/") if part not in {"", "."}]
+    data_indexes = [index for index, part in enumerate(parts) if part.casefold() == "data"]
+    if data_indexes:
+        relative = Path(*parts[data_indexes[-1]:])
+        relocated = root / relative
+        if relocated.is_file():
+            return relocated
+
+    if not direct.is_absolute():
+        rooted = root / direct
+        if rooted.is_file():
+            return rooted
+    return direct
 
 
 def latest_ana_station_manifest(manifest_dir: Path) -> tuple[Path | None, dict[str, Any] | None]:
@@ -62,13 +93,43 @@ def build_summary(root: Path) -> dict[str, Any]:
         item for item in station_results
         if item.get("status") == "ACQUIRED_CANDIDATE_INVENTORY"
     ]
+    station_file_checks: dict[str, Any] = {}
+    if ana_station_manifest:
+        for item in station_successes:
+            source_id = str(item.get("source_id") or "unknown")
+            records_to_check = [
+                item.get("metadata_file") or {},
+                item.get("object_ids_file") or {},
+                *(item.get("raw_pages") or []),
+            ]
+            for file_record in records_to_check:
+                file_path = resolve_manifest_path(
+                    file_record.get("relative_path") or file_record.get("path"), root
+                )
+                valid, state = validate_file_record(file_path, file_record)
+                station_file_checks[f"{source_id}:{file_path.name}"] = {
+                    "valid": valid, "status": state
+                }
+        csv_record = ana_station_manifest.get("candidate_csv") or {}
+        csv_path = resolve_manifest_path(
+            csv_record.get("relative_path") or csv_record.get("path"), root
+        )
+        csv_valid, csv_state = validate_file_record(csv_path, csv_record)
+        station_file_checks["candidate_csv"] = {
+            "valid": csv_valid, "status": csv_state
+        }
+    station_files_valid = bool(station_file_checks) and all(
+        item["valid"] for item in station_file_checks.values()
+    )
     records["ana_station_catalogues"] = {
         "status": (
             "NOT_ACQUIRED"
             if not ana_station_manifest
             else (
                 "ACQUIRED_CANDIDATE_INVENTORY"
-                if len(station_successes) == len(station_results) and station_results
+                if len(station_successes) == len(station_results)
+                and station_results
+                and station_files_valid
                 else "PARTIAL_OR_NOT_ACQUIRED"
             )
         ),
@@ -79,6 +140,7 @@ def build_summary(root: Path) -> dict[str, Any]:
         "candidate_feature_count": (
             (ana_station_manifest or {}).get("candidate_feature_count_total_before_deduplication", 0)
         ),
+        "file_validation": station_file_checks,
         "historical_observations_acquired": False,
         "limitations": [
             "These are station inventories, not station observation time series.",
@@ -93,17 +155,13 @@ def build_summary(root: Path) -> dict[str, Any]:
             payload = json.loads(ana_units_manifest.read_text(encoding="utf-8"))
             output_status = {}
             for name, record in (payload.get("outputs") or {}).items():
-                path = Path(str(record.get("path") or ""))
-                if not path.is_absolute():
-                    path = root / path
+                path = resolve_manifest_path(record.get("path") or record.get("relative_path"), root)
                 output_status[name] = validate_file_record(path, record)
 
             if payload.get("raw_files"):
                 raw_status = {}
                 for record in payload.get("raw_files", []):
-                    path = Path(str(record.get("path") or ""))
-                    if not path.is_absolute():
-                        path = root / path
+                    path = resolve_manifest_path(record.get("path") or record.get("relative_path"), root)
                     raw_status[str(record.get("name") or path.name)] = validate_file_record(path, record)
                 raw_valid = bool(raw_status) and all(ok for ok, _ in raw_status.values())
                 raw_validation = {
@@ -150,15 +208,23 @@ def build_summary(root: Path) -> dict[str, Any]:
             payload = json.loads(senamhi_manifest_path.read_text(encoding="utf-8"))
             raw_status = {}
             for record in payload.get("raw_files", []):
-                item_path = Path(str(record.get("path") or ""))
-                if not item_path.is_absolute():
-                    item_path = raw / "senamhi" / "station_catalogue_wfs" / item_path.name
+                item_path = resolve_manifest_path(
+                    record.get("path") or record.get("relative_path"), root
+                )
+                if not item_path.is_file():
+                    fallback = raw / "senamhi" / "station_catalogue_wfs" / item_path.name
+                    if fallback.is_file():
+                        item_path = fallback
                 ok, validation = validate_file_record(item_path, record)
                 raw_status[item_path.name] = {"valid": ok, "validation": validation}
             csv_record = payload.get("normalized_csv") or {}
-            csv_path = Path(str(csv_record.get("path") or ""))
-            if not csv_path.is_absolute():
-                csv_path = root / "data" / "interim" / "senamhi" / csv_path.name
+            csv_path = resolve_manifest_path(
+                csv_record.get("path") or csv_record.get("relative_path"), root
+            )
+            if not csv_path.is_file():
+                fallback = root / "data" / "interim" / "senamhi" / csv_path.name
+                if fallback.is_file():
+                    csv_path = fallback
             csv_valid, csv_validation = validate_file_record(csv_path, csv_record)
             complete = bool(raw_status) and all(
                 item["valid"] for item in raw_status.values()
@@ -228,9 +294,9 @@ def build_summary(root: Path) -> dict[str, Any]:
             payload = json.loads(arno_manifest_path.read_text(encoding="utf-8"))
             component_status = {}
             for name, record in (payload.get("components") or {}).items():
-                component = Path(str(record.get("path") or ""))
-                if not component.is_absolute():
-                    component = root / component
+                component = resolve_manifest_path(
+                    record.get("path") or record.get("relative_path"), root
+                )
                 ok, validation = validate_file_record(component, record)
                 component_status[name] = {
                     "valid": ok,
@@ -298,13 +364,55 @@ def build_summary(root: Path) -> dict[str, Any]:
             "not historical observations. API access also restricts caller public IPs."
         ),
     }
+    era5_manifest_dir = manifests / "era5_land"
+    era5_manifest_paths = sorted(
+        path for path in era5_manifest_dir.glob("*.json")
+        if path.name != "acquisition_error.json"
+    ) if era5_manifest_dir.is_dir() else []
+    era5_file_checks: dict[str, Any] = {}
+    era5_aoi_provenance = []
+    for era5_manifest_path in era5_manifest_paths:
+        try:
+            era5_payload = json.loads(era5_manifest_path.read_text(encoding="utf-8"))
+            raw_record = era5_payload.get("raw") or {}
+            raw_path = resolve_manifest_path(
+                raw_record.get("relative_path") or raw_record.get("path"), root
+            )
+            valid, state = validate_file_record(raw_path, raw_record)
+            era5_file_checks[era5_manifest_path.name] = {
+                "valid": valid,
+                "status": state,
+                "bytes": raw_path.stat().st_size if raw_path.exists() else None,
+                "sha256": sha256_file(raw_path) if raw_path.exists() else None,
+            }
+            era5_aoi_provenance.append(era5_payload.get("aoi_provenance") or {})
+        except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+            era5_file_checks[era5_manifest_path.name] = {
+                "valid": False, "status": "INVALID_MANIFEST", "error": str(exc)
+            }
+    era5_any_raw = bool(era5_file_checks) and any(
+        item.get("valid") for item in era5_file_checks.values()
+    )
+    era5_all_valid = bool(era5_file_checks) and all(
+        item.get("valid") for item in era5_file_checks.values()
+    )
     records["era5_land"] = {
-        "status": "CDS_TOKEN_TERMS_AND_AOI_REQUIRED",
-        "raw_files_present": any((raw / "era5_land").rglob("*")) if (raw / "era5_land").exists() else False,
-        "reason": (
-            "CDS API requires an account token, manual acceptance of dataset terms, "
-            "and a defined basin AOI/date/variable request."
+        "status": (
+            "ACQUIRED_BRONZE" if era5_all_valid
+            else "INVALID_OR_INCOMPLETE" if era5_file_checks
+            else "CDS_TOKEN_TERMS_AND_AOI_REQUIRED"
         ),
+        "raw_files_present": era5_any_raw,
+        "manifest_count": len(era5_manifest_paths),
+        "file_validation": era5_file_checks,
+        "aoi_provenance": era5_aoi_provenance,
+        "reason": (
+            "ERA5-Land monthly NetCDF files are reanalysis, not archived forecasts. "
+            "Historical available_at/vintage remains unverified."
+            if era5_any_raw else
+            "CDS API requires an account token, accepted dataset terms, and a configured basin AOI/date/variable request."
+        ),
+        "panel_eligible": False,
     }
 
     public_sources = (
@@ -327,7 +435,7 @@ def build_summary(root: Path) -> dict[str, Any]:
     return {
         "dataset_id": "P02_PUBLIC_HYDROMET_ACQUISITION_STATUS",
         "created_at_utc": datetime.now(UTC).isoformat(),
-        "repository_branch": "feature/coes-meter-export-ingestion-gate",
+        "repository_branch": os.environ.get("GITHUB_REF_NAME", "LOCAL_OR_UNSPECIFIED"),
         "source_results": records,
         "public_source_acquisition_count": len(acquired_public),
         "public_source_partial_or_failed_count": len(partial_public),
